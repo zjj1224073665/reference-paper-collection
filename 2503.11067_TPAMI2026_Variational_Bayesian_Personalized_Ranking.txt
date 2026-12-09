@@ -1,0 +1,2046 @@
+
+--- PAGE 1 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 1
+Variational Bayesian Personalized Ranking
+Bin Liu , Xiaohong Liu , Member, IEEE, Qin Luo , Ziqiao Shang , Jielei Chu , Lin Ma ,
+Zhaoyu Li , Fei Teng , Guangtao Zhai , Fellow, IEEE and Tianrui Li , Senior Member, IEEE
+arXiv:2503.11067v3 [cs.IR] 24 Mar 2026
+Abstract—Pairwise learning underpins implicit collaborative filtering, yet its effectiveness is often hindered by sparse supervision, noisy
+interactions, and popularity-driven exposure bias. In this paper, we propose Variational Bayesian Personalized Ranking (VarBPR),
+a tractable variational framework for implicit-feedback pairwise learning that offers principled exposure controllability and theoretical
+interpretability. VarBPR reformulates pairwise learning as variational inference over discrete latent indexing variables, explicitly modeling
+noise and indexing uncertainty, and divides training into two stages: variational inference, which solve variational posteriors, and variational
+learning, which updates model parameters based on these posteriors. In the variational inference stage, we develop a variational
+formulation that integrates preference alignment, denoising, and popularity debiasing under a unified ELBO/regularization objective,
+deriving closed-form posteriors with clear control semantics: the prior encodes a target exposure pattern, while temperature/regularization
+strength controls posterior-prior adherence. As a result, exposure controllability becomes an endogenous and interpretable outcome
+of variational inference. In the variational learning stage, we propose a posterior-compression objective that reduces the ideal ELBO’s
+computational complexity from polynomial to linear, with the approximation justified by an explicit Jensen-gap upper bound. Theoretically,
+we provide interpretable generalization guarantees by identifying a structural error component and revealing the opportunity cost
+of prioritizing certain exposure patterns (e.g., long-tail), offering a concrete analytical lens for designing controllable recommender
+systems. Empirically, We validate VarBPR across popular backbones; it demonstrates consistent gains in ranking accuracy, enables
+controlled longtail exposure, and preserves the linear-time complexity of BPR. Code and data are available at: https://github.com/liubin06/
+VariationalBPR.
+Index Terms—Bayesian personalized ranking, variational inference, pairwise learning, self-supervised learning, contrastive learning,
+controllable recommendation.
+✦
+1 INTRODUCTION
+PAIRWISE learning is a fundamental paradigm for implicit
+collaborative filtering and has been widely adopted
+across a broad range of applications, including e-commerce,
+social media, and online entertainment, where user feedback
+is typically implicit , and personalized content delivery is
+required [1]–[4]. Implicit feedback (e.g., clicks, purchases, and
+likes), which represents the most common form of interaction
+data [5], provides only indirect preference signals, unlike
+explicit ratings that directly indicate user preferences. As a
+result, traditional supervised learning paradigms, which min-
+imize discrepancies between predicted and actual ratings, are
+not directly applicable in this context. In response, Bayesian
+Personalized Ranking (BPR) [6] introduced the shift from
+rating prediction to ranking optimization. By maximizing the
+likelihood of correctly ordered item pairs, BPR optimizes a
+Fig. 1: Illustration of VarBPR. Unobservable preferences
+complicate the likelihood estimation. We establish a unified
+variational framework that integrates preference alignment,
+denoising, debiasing from ELBO with closed-form variational
+posteriors. This yields VarBPR objective for indirect likeli-
+hood maximization, featuring analytical inference procedures
+with explicit exposure control mechanisms.
+Corresponding authors: Xiaohong Liu, Tianrui Li.
+Bin Liu, Jielei Chu, Zhaoyu Li, Fei Teng, Tianrui Li are with School of
+Computing and Artificial Intelligence, Southwest Jiaotong University (SWJTU),
+Chengdu, China. (e-mail: {binliu,jieleichu,lizhaoyu,fteng,trli}@swjtu.edu.cn)
+Xiaohong Liu, Guangtao Zhai are with School of Electronic Information
+and Electrical Engineering, Shanghai Jiao Tong University (SJTU), Shanghai,
+China. (e-mail: {xiaohongliu, zhaiguangtao}@sjtu.edu.cn)
+Qin Luo, Ziqiao Shang are with School of Electronic Information and
+Communications, Huazhong University of Science and Technology (HUST),
+Wuhan, China. (e-mail: luo_qin@hust.edu.cn, ziqiaosh@gmail.com)
+Lin Ma is with School of Transportation and Logistics, Southwest Jiaotong
+University, Chengdu, China. (e-mail:malin@swjtu.edu.cn)
+This research was supported by the National Natural Science Foundation of
+China (Nos. U2468207, 62572317, 62276218, 62272398 62176221, 61572407,
+52472333), the Fundamental Research Funds for the Central Universities
+No.2682025CX082, Sichuan Science and Technology Program (Nos. 2024NS-
+FTD0036, 2024ZHCG0166), Science and Technology R&D Program of China
+Railway Group Limited (2023-Major-23).
+pairwise ranking objective aligned with the Area Under the
+Curve (AUC), thereby better matching the training objective
+to ranking-based evaluation. BPR has since become a widely
+used ranking objective for training recommender models [7]–
+[10] and is often combined with self-supervised learning
+to further improve performance [9], [11]. More recently,
+pairwise ranking principles related to BPR have informed
+preference modeling in reinforcement learning from human
+feedback (RLHF), where they are used to align large language
+models (LLMs) with human preferences, demonstrating
+the broad applicability of ranking-based techniques beyond
+recommender systems [12], [13].
+Implicit feedback, as a form of incomplete data [14],
+allows us to observe only part of user interactions, without
+
+--- PAGE 2 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 2
+revealing their actual preferences. BPR leverages the co-
+occurrence input [15] of user-item interactions to automat-
+ically label interacted items as positive examples and non-
+interacted items as negative examples. By introducing the
+assumption that users prefer positive items over negative
+ones (self-supervised signal) [11], BPR constructs ordered
+pairs and performs maximum likelihood estimation on
+these observed pairs. This automated labeling reduces the
+dependence on intensive manual annotation, making it
+feasible to learn rankings from user behavior data. However,
+this approach also introduces the problem of false positive
+(FP) and false negative (FN) samples [16]–[19]. FP examples
+occur when users interact with but do not actually like an
+item (e.g., accidental clicks), while FN examples are items
+users prefer but have not interacted with yet.
+The inherent limitations of implicit feedback give rise to
+three fundamental challenges in recommender systems. First,
+the parameter estimation challenge stems from the lack of
+explicit preference labels, which makes likelihood estimation
+intrinsically ill-posed. Since implicit feedback provides only
+partial and exposure-dependent observations of user prefer-
+ence, the resulting missing data mechanism [14] complicates
+accurate estimation of pairwise preference likelihoods. Sec-
+ond, the noise challenge arises from label contamination,
+including false positive interactions as well as unobserved
+but truly preferred false negatives. Such noise violates the
+clean pairwise-comparison assumption underlying BPR, dis-
+torts the learning trajectory, and ultimately degrades ranking
+quality [18]. Third, the exposure bias challenge reflects a
+systematic mismatch between observed interactions and the
+underlying preference distribution [20]–[23]. In particular,
+the exposure-driven interaction paradigm induces a systemic
+imbalance where unobserved false negative samples remain
+statistically underrepresented, while observed interactions
+become skewed toward a limited subset of dominant popular
+items. This imbalance initiates a self-reinforcing feedback
+loop that systematically amplifies popularity bias in recom-
+mendation outcomes [20].
+Significant research has been devoted to improving im-
+plicit collaborative filtering for accurate preference ranking.
+On the front of parameter estimation, inverse propensity
+scoring (IPS) [24] reweighting is a key statistical debiasing
+approach, aiming to yield unbiased loss estimates. However,
+their practical efficacy remains contingent upon precise
+propensity score estimation—a notoriously ill-posed prob-
+lem that persists as an open challenge [25]. Recent work
+reveals that slight estimation errors can severely compromise
+its unbiasedness [26]. In dealing with noise, noise-label
+learning methods [27] attempt to differentiate clean from
+noisy samples by exploiting heuristics in neural networks’
+memorization dynamics [28] or gradient-fitting characteris-
+tics [16]. While these approaches modulate training to reduce
+noise propagation, their performance is often architecture-
+dependent, limiting their robustness in real-world applica-
+tions. Concerning popularity bias, prevalent approaches [29],
+[30] suppress exposure of popular items via adaptive score
+calibration. However, score calibration is inherently heuristic
+and post-hoc, providing opaque control over the final
+exposure profile. Together, these limitations motivate the
+pursuit of a unified and lightweight alternative capable of
+handling practical challenges in parameter estimation, noise
+mitigation, and popularity debiasing.
+To address these challenges, we propose Variational
+Bayesian Personalized Ranking (VarBPR). VarBPR reformu-
+lates pairwise learning as variational inference over discrete
+latent indexing variables that explicitly model the inherent
+noise and indexing uncertainty in implicit feedback, and it
+optimizes the evidence lower bound (ELBO), as illustrated in
+Fig. 1. This formulation naturally separates training into two
+stages: variational inference, which solves for the variational
+posteriors, and variational learning, which updates model
+parameters given the inferred posteriors. Within this infer-
+ence structure, VarBPR unifies three practical concerns in
+implicit collaborative filtering—preference alignment, noise
+reduction, and popularity debiasing (exposure control)—
+under a single ELBO/regularization objective, yielding
+closed-form optimal posteriors. Crucially, the variational
+inference mechanism provides explicit and interpretable
+control semantics for exposure: the prior encodes the desired
+exposure pattern, while temperature/regularization hyper-
+parameters continuously control posterior–prior compliance,
+enabling controllable long-tail exposure. To enable large-scale
+learning, we introduce a posterior-compression objective
+that reduces the ideal ELBO computation from polynomial
+to linear complexity, and we justify the approximation
+via an explicit Jensen-gap upper bound. Theoretically, we
+provide interpretable generalization guarantees by identi-
+fying a structural error component induced by variational
+inference and analyzing its management strategy, thereby
+revealing the inherent opportunity cost of prioritizing certain
+exposure patterns. This analysis further yields a unified
+tuning principle centered on managing this cost and offers
+a concrete analytical lens for understanding and designing
+controllable recommender systems. Empirically, we validate
+VarBPR on several popular backbones, including MF [31],
+LightGCN [8], and XSimGCL [9]. Across these models,
+VarBPR demonstrates consistent gains in ranking accuracy,
+enables controlled long-tail exposure. The key contributions
+of this paper are as follows:
+• Unified variational framework. We develop a varia-
+tional inference framework that integrates preference
+alignment, popularity debiasing (exposure control),
+and noise reduction, yielding the novel VarBPR as the
+variational learning objective and providing a robust
+lower bound for ranking optimization.
+• Analytical inference and endogenous exposure con-
+trol mechanism. We derived closed-form posteriors.
+Exposure controllability becomes an endogenous and
+interpretable outcome of the analytical variational
+inference process: the priors specify the desired
+exposure pattern, while the temperatures control the
+strength of posterior adherence to the prior.
+• Generalization insight for exposure control. We
+derive generalization bounds for VarBPR and reveal
+the inherent “opportunity cost” of prioritizing cer-
+tain exposure patterns, establishing a unified tuning
+principle and providing a concrete analytical lens for
+designing controllable recommender systems.
+• Effectiveness, controllability, and scalability. Our
+experiments on popular backbones show that VarBPR
+consistently improves ranking accuracy, enables con-
+
+--- PAGE 3 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 3
+trolled long-tail exposure, and preserves the linear-
+time complexity of pairwise loss.
+2 RELATED WORK
+2.1 Pairwise Learning for Recommendation
+Early recommender systems were primarily designed
+to solve the rating prediction problem [32], [33], where the
+goal was to predict users’ ratings on items based on explicit
+feedback data, such as star ratings or reviews. While this
+approach worked well with explicit feedback, it encountered
+significant challenges when applied to implicit feedback,
+such as clicks, purchases, or views [34]. In these cases, directly
+optimizing for rating prediction does not accurately capture
+users’ true preferences, as implicit feedback only indicates
+whether an interaction occurred, without revealing explicit
+satisfaction levels. To address this limitation, the seminal
+work on Bayesian Personalized Ranking (BPR) [6] introduced
+pairwise learning for recommendation, reformulating the
+task from rating prediction to ranking prediction. By focusing
+on ranking instead of direct prediction, BPR effectively
+models users’ relative preferences between interacted and
+non-interacted items. This paradigm shift has since domi-
+nated the field of implicit collaborative filtering [35], leading
+many state-of-the-art recommendation models to adopt BPR
+as their primary optimization objective. Notable examples
+include NGCF [7], LightGCN [8], and XSimGCL [9]. Building
+on BPR, researchers have proposed various enhancements
+to improve the model’s performance [35]–[38]. For instance,
+Group Bayesian Personalized Ranking (GBPR) [39] extends
+BPR by incorporating group preferences, allowing it to
+better model collective user behavior. Meanwhile, MPR [37]
+introduces the integration of negative feedback to learn
+more fine-grained user preferences. However, despite these
+advancements, many of these improvements fail to sys-
+tematically address the noise introduced by false positive
+(FP) and false negative (FN) samples. The lack of effective
+handling of these noisy signals limits the overall accuracy
+and reliability of the recommendations, particularly in the
+context of implicit feedback data.
+2.2 Self-supervised Learning for Recommendation
+Self-supervised learning (SSL) [40]–[42] has gained sig-
+nificant traction in recommendation systems, giving rise to
+what is now referred to as Self-Supervised Recommendation
+(SSR) [11]. SSR encompasses a range of techniques, including
+generative models [43], [44] and contrastive models [45],
+[46]. Among these, Bayesian Personalized Ranking (BPR)
+is closely related to contrastive SSR [38]. When it comes to
+data labeling, BPR automatically assigns positive or negative
+labels to items based on the co-occurrence of user-item in-
+teractions [15]. BPR assumes that users prefer positive items
+over negative ones, pulling positive items closer to the user
+(the anchor) while pushing negative items further away [38].
+This strategy aligns with the optimization of ranking metrics
+such as the Area Under the Curve (AUC) [6] and Normalized
+Discounted Cumulative Gain (NDCG) [47], both of which are
+critical to the ranking task. Furthermore, the BPR objective is
+intrinsically connected to contrastive learning. Specifically,
+it is equivalent to the InfoNCE [48] loss with exactly one
+negative sample [38]. Another prominent approach within
+SSR is graph contrastive learning [49], [50], which utilizes
+self-supervised signals derived from slight perturbations
+in graph structures [51] to maintain semantic consistency.
+Despite the distinctiveness of graph contrastive learning,
+it is often combined with BPR for optimization [9], [52],
+underscoring the complementary nature of these techniques.
+The successful application of BPR in implicit collaborative
+filtering highlights the value and potential of SSR in enhanc-
+ing recommendation models. However, the effectiveness of
+BPR and its extensions is hindered by key challenges in
+implicit feedback data—namely, sparse supervision, noise,
+and popularity-induced exposure bias—which continues to
+be a vital area of research for improving the robustness and
+performance of these approaches.
+3 METHODOLOGY
+3.1 Pairwise Learning as MLE
+Given a user set U, an item set I, and their interactions,
+the objective of personalized recommendation is to learn an
+embedding function fθ that maps a user u ∈Uto a user
+feature representation u = f(u) and an item i∈Ito an item
+feature representation i= f(i). These feature representations
+should effectively capture the characteristics of the respective
+user or item. The user’s preference for an item is modeled by
+the similarity between their feature representations. The top-
+krecommendations for a user uare determined by selecting
+the kitems most similar to u’s feature representation.
+For each user u, let I+
+u denote the set of items with which
+the user has interacted, and I−
+u the set of items the user has
+not interacted with. The training set can then be defined as:
+D= {(u,i,j) |u∈U,i∈I+
+u ,j ∈I−
+u }. (1)
+Each training triplet (u,i,j) represents an observed user
+preference order i >u j, indicating that user uprefers the
+positive item i∈I+
+u over the negative item j ∈I−
+u [6].
+Given the preference order i >u j, the likelihood is
+modeled using the Bradley-Terry function [53]:
+P(i>u j|θ) = σ(ˆxui−
+ˆ
+xuj), (2)
+where σ(·) is the sigmoid function, andˆ
+xui = sim(u,i) repre-
+sents the similarity between the user and the item, typically
+measured using inner product similarity. The maximum
+likelihood estimation is then achieved by minimizing the
+Bayesian Personalized Ranking (BPR) loss:
+1
+LBPR =−
+|D|(u,i,j)
+ln σ(ˆxui−
+ˆ
+xuj). (3)
+Thus, pairwise learning can be framed as a maximum
+likelihood estimation (MLE) problem, where the goal is to
+find the optimal model parameters θ that maximize the
+likelihood of the preference outcome corresponding to all
+ordered pairs in the dataset D. In practice, regularization
+terms are introduced to prevent overfitting, often interpreted
+as the logarithm of Gaussian prior densities. Consequently,
+the BPR estimator in Eq. (3) can be viewed through the lens of
+posterior probability. In this context, we do not differentiate
+between the interpretations of BPR that arise due to the
+semantics of the regularization term. However, the inherent
+
+--- PAGE 4 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 4
+noise in implicit feedback poses a significant challenge to
+reliable preference learning.
+We next revisit pairwise learning from a variational
+perspective and show how it leads to the proposed VarBPR
+formulation.
+Substituting Eq. (7) into Eq. (6) and using H(q(h)) =
+H(α) + H(β) and H(q(h),P(h)) = H(α,π+) + H(β,π−),
+we obtain the final variational lower bound of the form
+J(θ) =
+M
+N
+αmβnlog σ ⟨u,i+
+m⟩−⟨u,j−
+n⟩
+m=1
+n=1
++ H(α)−H(α,π+) + H(β)−H(β,π−). (8)
+3.2 Variational Lower Bound
+To account for the noisy nature of implicit feedback, we
+enrich each BPR triplet (u,i,j) into an enriched interaction
+x = (u,i1:M,j1:N) that denotes the corresponding preference
+outcome, where {i1,...,iM}⊂I+
+u and {j1,...,jN}⊂I−
+u.
+For a given enriched interaction x, we introduce a discrete
+latent index variable to explicitly capture the inherent noise
+and the indexing uncertainty
+h = [h+,h−], (4)
+where h+ ∈{1,...,M}indexes the positive sample that
+best reflects the user’s underlying positive interest, and h−∈
+{1,...,N}indexes the negative sample that best reflects the
+user’s underlying negative interest.
+We denote the prior over h by P(h) = P+(h+) P−(h−),
+and the variational distribution by q(h) = q+(h+) q−(h−).
+The likelihood admits following ELBO-KL decomposition:
+ln P(x |θ) =
+q(h) ln P(x |θ)
+h
+=
+h
+q(h) ln P(x,h |θ)
+P(h |x,θ)
+=
+h
+q(h) ln P(x,h |θ)
+q(h) +
+h
+q(h) ln q(h)
+P(h |x,θ)
+= J(θ) + KL q(h) ∥P(h |x,θ), (5)
+where
+3.3 Variational Inference
+This subsection describes the variational inference step,
+i.e., how we solve for the variational posteriors α =
+(α1,...,αM) and β = (β1,...,βN). Throughout, α and
+β lie on the probability simplices ∆M = {α : αm ≥
+0,
+M
+m=1 αm = 1}and ∆N = {β: βn ≥0,
+N
+n=1 βn = 1},
+respectively. In principle, variational inference selects (α,β)
+by maximizing the ELBO in Eq. (8). However, the ELBO
+likelihood term m,nαmβnlog σ(γmn), with margin γmn =
+⟨u,im⟩−⟨u,jn⟩, couples α and β through the nonlinear
+log σ(·) and yields a constrained, non-separable optimization
+problem. As a result, a direct E-step typically requires an
+inner-loop iterative solver per enriched interaction, which
+increases computation and may introduce additional opti-
+mization instability.
+Linearization surrogate. Our key modeling signal is
+margin-based ranking: we want to increase user-positive
+similarity and decrease user-negative similarity, as encoded
+by the pairwise margin γmn = ⟨u,im⟩−⟨u,jn⟩. Since
+AUC depends only on the ordering induced by γ, and
+log σ(γ) is strictly increasing in γ, replacing log σ(γmn) by its
+linear margin surrogate preserves ranking consistency.More
+importantly, the log-likelihood admits the Maclaurin expan-
+sion log σ(γ) =−log 2 + γ/2 + ϵ(γ), with approximation
+error bounded by |ϵ(γ)|≤γ2/8. Therefore, maximizing the
+expected margin captures the first-order ranking signal of the
+ELBO likelihood term while incurring a controlled second-
+order approximation error. We therefore adopt the following
+margin-based variational inference objective.
+V(α,β) =
+M
+N
+αmβn ⟨u,im⟩−⟨u,jn⟩
+m=1
+n=1
++ H(α)−H(α,π+) + H(β)−H(β,π−). (9)
+Crucially, the bilinear summation m nαmβn ⟨u,im⟩−
+⟨u,jn⟩=
+mαm⟨u,im⟩− nβn⟨u,jn⟩in Eq. (9) separates
+into a positive term depending only on αand a negative term
+depending only on β. By further introducing coefficients
+cpos,cneg to control the strength of the prior-matching effect,
+the original problem decomposes into two independent
+variational subproblems.
+Variational subproblems. On the positive side:
+V+ : max
+α∈∆M
+M
+m=1
+αm⟨u,im⟩
++ cposH(α)
+−cposH(α,π+)
+denoising
+popularity debiasing
+,
+preference alignment
+and
+(10)
+Variational subproblem (10) can be viewed as a regular-
+ized maximum alignment problem: the M
+m=1 αm⟨u,im⟩
+term encourages the variational distribution αto maximize
+preference alignment. The entropy term H(α) promotes
+a smooth assignment of variational distributuion α and
+prevents over-reliance on any single, potentially noisy sample
+(denoising). While the cross-entropy term H(α,π+) com-
+pares the variational distribution αwith the desired exposure
+J(θ) =
+q(h) ln P(x,h |θ)
+h
+q(h)
+= Eq(h) ln P(x|h,θ) + H(q)−H(q,P(h)) (6)
+is the evidence lower bound (ELBO). Here H(q) denotes
+the entropy of the variational distribution, and H(q,P(h))
+denotes the cross-entropy of variational distribution q(h)
+with respect to the prior P(h). Since the KL term in Eq. (5)
+is nonnegative, J(θ) lower bounds ln P(x |θ).
+We now specify the generative model. Given positive
+index variable h+ = mand negative index variable h−
+= n,
+the latent mapping selects the clean pair (im,jn) from the
+enriched candidate set x, and the preference outcome is
+modeled in the same way as BPR:
+P(x |h,θ) = σ ⟨u,i+
+m⟩−⟨u,j−
+n⟩, (7)
+where u = fθ(u), i+
+m
+= fθ(im), and j−
+n
+= fθ(jn).
+For notational convenience, we represent the variational
+distribution and the priors in vector form:
+α= (α1,...,αM), αm ≜ q+(h+ = m),
+β= (β1,...,βN), βn ≜ q−(h−
+= n),
+π+ = (π+
+1 ,...,π+
+M), π+
+m
+π−= (π−
+1 ,...,π−
+N), π−
+n
+≜ P+(h+ = m),
+≜ P−(h−
+= n).
+
+--- PAGE 5 ---
+−cnegH(β,π−)
+popularity debiasing
+,
+, (12)
+βn =
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 5
+prior π+. Because it appears in the objective as−H(α,π+),
+it penalizes assignments that deviate from this exposure
+profile (popularity debiasing). The hyperparameter cpos >0
+(introduced herein) controls the overall strength of these
+regularization effects, allowing the inference step to balance
+these effects in a controlled manner.
+On the negative side:
+V−
+: max
+β∈∆N
+−
+N
+βn⟨u,jn⟩
+n=1
++ cnegH(β)
+denoising
+preference alignment
+(11)
+Analogously, the−
+N
+n=1 βn⟨u,jn⟩ term encourages the
+variational distribution βto maximize preference alignment.
+H(β) encourages a smooth assignment (denoising), while
+the term−cnegH(β,π−) penalizes deviations from the
+suppression prior π−, thereby modulating the suppression
+pattern. The hyperparameter cneg > 0 (introduced herein)
+controls the overall strength of regularization effects.
+Lemma 1 (Variational optimum). The closed-form optima of
+Eqs. (10) and (11) are
+π+
+αm =
+mexp uTim/cpos
+M
+r=1 π+
+r exp uTir/cpos
+π−
+n exp−uTjn/cneg
+N
+. (13)
+r=1 π−
+r exp−uTjr/cneg
+Proof 1. On the positive side, introducing a Lagrange
+multiplier λ for the variational distribution constraint
+mαm = 1 in Eq. (10), we obtain the Lagrangian
+V+
+=
+M
+αm⟨u,im⟩−cpos
+M
+αmlog αm
+π+
+m
++ λ
+M
+αm−1.
+m=1
+m=1
+m=1
+Taking derivatives with respect to each αm and setting
+them to zero gives
+∂V+(α,λ)
+∂αm
+= ⟨u,im⟩−cpos log αm
+π+
+m
+Rearranging yields
+log αm
+π+
+m
+1
+=
+cpos
+⟨u,im⟩+ λ−cpos ,
+where λ−cpos is independent of m. Exponentiating yields:
+uTim
+αm ∝π+
+mexp
+cpos
+Normalizing over m yields the claimed equality in
+Eq. (12). Symmetrically, the same procedure applied to
+the negative side is omitted for brevity.
+Tractable inference. Lemma 1 shows that the variational
+posteriors (α,β) admit closed-form solutions. This analytical
+form provides three key advantages: (i) interpretability, as it
+allows for a direct understanding of the posterior derivation
+and the role of each parameter in the inference process,
+thereby providing an analytical interface to the inference
+procedure; (ii) computational efficiency, by enabling constant-
+time inference; and (iii) numerical stability, ensuring reliable
+posterior estimates without the convergence risks inherent
+in iterative optimization methods. Moreover, when solving
+Eqs. (12)–(13), no additional bag-wise normalization of
+(π+
+,π−) is required, since (α,β) are normalized over the
+simplex, and their optimal solutions remain invariant under
+any common scaling of the constrained prior within a bag.
+Exposure control mechanism. The variational posteri-
+ors α and β represent the calibrated preference signals,
+refined through debiasing and denoising regularization. The
+analytical nature of the inference process makes exposure
+controllability an endogenous and interpretable outcome.
+(i) The priors serve as policy-shape knobs: π+ specifies the
+desired exposure profile for the positive side (e.g., promoting
+diversity or category balance), shaping how α allocates
+mass across the M positive items. π−defines the intended
+suppression profile for the negative side (e.g., suppressing
+popular items or low-quality content), shaping how β
+allocates mass over the N negative samples. Thus, the priors
+(π+
+,π−) enable practitioners to instantiate task-specific
+exposure and suppression targets based on available signals,
+such as category, quality, novelty, and popularity. A simple
+example of prior encoding is provided in Eq. (33) and (34).
+(ii) The temperature coefficients cpos and cneg act as strength
+knobs, controlling the degree to which the posteriors adhere
+to the corresponding priors during inference. When cpos and
+cneg are small, inference is more influenced by preference-
+alignment signals, resulting in preference-driven inference;
+when they are large, the priors exert greater influence, pulling
+the posteriors closer to the prescribed priors, resulting in
+policy-driven inference. Consequently, VarBPR implements
+exposure control in an interpretable and analytically trans-
+parent manner: the priors specify what pattern is desired,
+while the temperatures specify how strongly the posterior
+should conform to it.
+3.4 Variational Learning Objective
+With the variational inference step completed, each
+enriched interaction x = (u,i1:M,j1:N) is associated with
+fixed mean-field variational posteriors α∈∆M and β∈∆N
+.
+We now describe the variational learning stage (M-step),
+where we optimize the ranking parameters θwhile keeping
+(α,β) fixed. Since the priors π+
+,π−are independent of θ,
+and (α,β) are fixed in this stage, the regularization term
+in Eq. (8) is constant w.r.t. θand can be omitted. Therefore,
+the θ-dependent ELBO contribution for a single enriched
+interaction reduces to
+J=
+M
+N
+αmβnlog σ ⟨u,i+
+m⟩−⟨u,j−
+n⟩ (14)
+m=1
+n=1
+Evaluating (14) naïvely scales as O(MN) per interaction,
+which is undesirable in large-scale recommendation settings.
+Next we show how to perform posterior compression via
+plug-in summarization.
+Posterior compression. Let (m,n)∼(α,β) and define
+the induced random margin Γ ≜ γmn(θ), where γmn(θ) =
+⟨u,i+
+m⟩−⟨u,j−
+n⟩. Then the summarized margin admits a
+separable form:
+E[Γ] = ⟨u,c+
+u⟩−⟨u,c−
+u⟩, (15)
+where the variational posterior-summarized centers are
+c+
+u
+≜
+M
+αmi+
+m, c−
+u
+≜
+N
+βnj−
+n. (16)
+m=1
+n=1
++ 1 + λ= 0.
+
+--- PAGE 6 ---
+Algorithm 1: Pseudocode of VarBPR
+1 Input: Training set Swith entries x = (u,i1:M,j1:N),
+encoder fθ, prior (π+
+,π−), scaling factors
+(cpos,cneg), learning rate η.
+2 Output: θ.
+1: Randomly initialize θ.
+2: for each x ∈Sdo
+3: // Feature Extraction
+4: u ←fθ(u).
+5: i1,···
+,iM ←fθ(i1),···,fθ(iM).
+6: j1,···
+,jN ←fθ(j1),···,fθ(jN).
+7: // Variational Inference
+8: Solve variational posteriors α,βvia Eqs. (12)-(13).
+9: // Variational Learning
+10: Calculate VarBPR via Eq. (19).// or Eq.(14)
+ˆ
+11: θ←θ−η∇θ
+LVarBPR(θ).
+12: end for
+13: Return θ.
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 6
+Importantly, Eq. (15) reduces the complexity of the summa-
+rized margin to O(M + N). We next investigate the error
+bound arising from approximating the ELBO term E[ℓ(Γ)]
+with the summarized margin ℓE(Γ), where ℓ(γ) ≜ log σ(γ).
+Proposition 1 (Controlled Jensen gap). Let Γ = γmn(θ) with
+(m,n)∼(α,β). If Var(Γ) <∞, then
+ℓE[Γ]−
+1
+8 Var(Γ) ≤E[ℓ(Γ)] ≤ℓE[Γ]. (17)
+Proof sketch. Since ℓ′′(γ) =−σ(γ)σ(−γ) ∈ [−
+1
+4 ,0], ℓ is
+concave, hence E[ℓ(Γ)] ≤ℓ(E[Γ]) by Jensen’s inequality. For
+the lower bound, apply a second-order Taylor expansion
+of ℓ(Γ) around E[Γ]: ℓ(Γ) = ℓ(E[Γ]) + ℓ′(E[Γ])(Γ−E[Γ]) +
+1
+2 ℓ′′(ξ)(Γ−E[Γ])2, where ξlies between Γ and E[Γ]. Taking
+expectations, the linear term vanishes and ℓ′′(ξ) ≥−1
+4 yields
+E[ℓ(Γ)] ≥ℓ(E[Γ])−
+1
+8 E[(Γ−E[Γ])2], which gives Eq. (17).
+Proposition 1 shows that the plug-in summarization
+E[ℓ(Γ)] ≈ ℓ(E[Γ]) incurs a second-order controlled error
+governed by Var(Γ). Motivated by this bound, we introduce
+a linearly scaled objective as
+˜
+J≜ ℓ(E[Γ]) = log σ ⟨u,c+
+u⟩−⟨u,c−
+u⟩, (18)
+Eq. (18) introduces a deployment-friendly plug-in ap-
+proximation: it replace the expected log-likelihood E[ℓ(γ)] by
+its summarized form ℓ(E[Γ]), incurring a controlled second-
+order error governed by the posterior margin variance, while
+reduces the per-interaction computation from O(MN) to
+O(M + N).
+Aggregating over the enriched training set Sand min-
+imizing the negative average yields the Variational BPR
+objective of the empirical form:
+ˆ
+1
+LVarBPR(θ) =−
+|S|x∈S
+log σ ⟨u,c+
+u⟩−⟨u,c−
+u⟩, (19)
+where (α,β) are fixed during learning stage, while c±
+u still
+depend on θthrough the encoder outputs in Eq. (16).
+3.5 Implementation
+VarBPR requires M positive and N negative items per
+user for variational inference. Following the BPR data format,
+we organize each training instance as (u,i1:M,j1:N), which
+can be easily implemented by rewriting the collate_fn
+in the DataLoader. Algorithm 1 summarizes the training
+procedure for a single epoch. (i) extract user/item represen-
+tations; (ii) solve the variational posteriors α,βvia Eqs. (12)–
+(13); and (iii) compute the VarBPR loss using Eq. (19).
+Complexity Analysis: For each data entry, VarBPR encodes
+one user along with M + N items, and computes scores
+for M positive and N negative samples. The variational
+inference (line 8), loss calculation (line 10), and even the prior
+construction for encoding hardness all reuse the scores ob-
+tained from these M+N items. Therefore, aside from feature
+extraction, the additional computational overhead is virtually
+negligible. In contrast, BPR only requires encoding one user
+and two items. Thus, the main overhead of VarBPR lies in
+the feature extraction step, which processes M + N items.
+Nevertheless, this additional computation remains strictly
+linear in time complexity, consistent with the computational
+overhead comparisons reported in the Section 5.4.
+4 ANALYSIS OF VARIATIONAL BPR
+4.1 Generalization Analysis
+Let Xbe the space of interactions x, and suppose training
+samples S= {xt}n
+t=1 are drawn i.i.d. from some unknown
+distribution Pover X. Given θ, the VarBPR margin on x is
+γv(x; θ) = ⟨u,c+
+u(x)⟩−⟨u,c−
+u(x)⟩,
+where u, c+
+u(x) = αm(x) im and c−
+u(x) = βn(x) jn,
+are all induced by fθ, and the pairwise logistic loss is
+ℓ(γ) =−log σ(γ). So ℓ′(γ) = σ(γ)−1 ∈[−1,0], hence
+ℓis 1-Lipschitz in γ. We define the population and empirical
+VarBPR risks as
+Lv(θ) = Ex∼P ℓ(γv(x; θ)), Lv(θ) = 1
+n
+n
+t=1
+ℓ(γv(xt; θ)).
+Let the function class be
+G= gθ(x) := ℓ(γv(x; θ)) : θ∈Θ.
+Without loss of generality, we assume that user and item em-
+beddings are normalized. Since c±
+u are convex combinations
+of unit-norm item embeddings, ∥c±
+u∥≤1, so that |γ(x; θ)|≤
+2 for all x and θ, and hence the loss is uniformly bounded:
+0 ≤gθ(x) = ℓ(γv(x; θ)) ≤Bℓ := log(1 + e2), ∀gθ ∈G.
+Given training set S= {x1,...,xn}, its empirical
+Rademacher complexity is
+RS(G) = Eσ sup
+n
+θ∈Θ
+n
+σtgθ(xt),
+t=1
+where σt are i.i.d. Rademacher random variables taking val-
+ues ±1 with equal probability. The population Rademacher
+complexity is
+Rn(G) = ES∼(P)n RS(G).
+We further introduce the clean-center risk as an idealized
+objective, evaluated using an unobservable clean-center pair
+associated with each enriched interaction x:
+L∗(θ) = Ex∼P ℓ(γ∗(x; θ)),
+1
+
+--- PAGE 7 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 7
+where γ∗(x; θ) = ⟨u,c∗+
+u (x)⟩−⟨u,c∗−
+u (x)⟩is the clean
+margin evaluated on clean centers:
+c∗+
+u (x) = α∗
+m(x) im, c∗−
+u (x) = β∗
+n(x) jn.
+Here α∗(x) ∈ ∆M and β∗(x) ∈ ∆N denote oracle
+variational posteriors over bag indices that ideally place
+their probability mass on the clean samples. Because the
+variational family spans the entire simplex over bag indices,
+we can equivalently view (α∗
+,β∗) as the optima of the same
+variational subproblems in Eqs. (10) and (11) under oracle
+variational-inference parameters (c∗
+pos,c∗
+neg) and oracle priors
+(π∗+
+,π∗−).
+Variational inference can then be viewed as an indexing
+map that projects a noisy bag of samples to a surrogate
+center approximating this ideal target. Next, we establish a
+generalization bound that relates the empirical VarBPR risk
+to this ideal clean-center objective.
+Theorem 1 (Generalization bound). Let Gbe the function
+class induced by the encoder fθ and the scoring margin
+γ. For any δ∈(0,1), with probability at least 1−δ,
+L∗(θ)−Lv(θ) ≤CKL + 2Rn(G) + Bℓ
+ln(1/δ)
+, (20)
+2n
+where CKL = c∗
+posExKL (α∥π∗+) + c∗
+negExKL (β∥π∗−) is
+the expected posterior–oracle-prior KL penalty with fixed
+constants c∗
+pos,c∗
+neg.
+Proof 2. We decompose the gap between the ideal risk and
+the empirical VarBPR risk as
+L∗(θ)−Lv(θ) = L∗(θ) −Lv(θ)
++ Lv(θ)−Lv(θ)
+. (21)
+indexing error
+generalization error
+(i) Indexing error. We first bound the structural mis-
+match between the clean-center objective and the VarBPR
+objective through a concise variational argument. On
+the positive side, consider an oracle poster α∗over bag
+indices that ideally place their probability mass on clean
+samples. Because the variational family spans the full
+simplex, we can equivalently view α∗ as the optima
+of an oracle variational problem in the same form as
+Eq. (10), but parameterized by oracle variational-inference
+parameter c∗
+pos and oracle prior π∗+, for which the
+oracle variational posterior α∗is the unique maximizer.
+Plugging the VarBPR variational posterior αas a feasible
+candidate into this oracle variational problem gives
+V+(α∗) ≥ V+(α).
+Substituting mαm⟨u,im⟩= ⟨u,c+
+u⟩and expanding the
+regularizer as a KL divergence yields
+⟨u,c∗+
+u ⟩−⟨u,c+
+u⟩ ≥ c∗
+pos KL(α∗∥π∗+)−KL(α∥π∗+).
+(22)
+Analogously, on the negative side we consider an oracle
+variational subproblem of the same form as Eq. (11),
+parameterized by oracle variational-inference parameters
+c∗
+neg and oracle prior π∗−. Using the VarBPR posterior β
+as a feasible candidate yields
+⟨u,c∗−
+u ⟩−⟨u,c−
+u⟩ ≤ c∗
+neg KL(β∥π∗−)−KL(β∗∥π∗−).
+(23)
+Combining (22)–(23) gives a lower bound on the margin
+difference:
+γv(x)−γ
+∗(x) = ⟨u,c+
+u⟩−⟨u,c−
+u⟩−⟨u,c
+∗+
+u ⟩+ ⟨u,c
+∗−
+u ⟩
+≤−c
+∗
+pos KL(α
+∗∥π
+∗+)−KL(α∥π
+∗+)
+∗
++ c
+neg KL(β∥π
+∗−)−KL(β∗∥π
+∗−). (24)
+Since the oracle hyperparameters are fixed and satisfy
+c∗
+pos > 0, c∗
+neg > 0, and KL(·∥·) ≥0, dropping the non-
+positive terms yields
+γv(x)−γ∗(x) + ≤c∗
+posKL(α∥π∗+) + c∗
+negKL(β∥π∗−),
+(25)
+where (x)+ = max{x,0}denotes the positive part. Recall
+that ℓ(γ) =−log σ(γ) is monotonically decreasing and
+1-Lipschitz in γ. Thus,
+ℓ(γ∗(x))−ℓ(γv(x)) ≤ γv(x)−γ∗(x) +. (26)
+Taking expectation over x yields
+L∗−Lv ≤ Ex γv(x)−γ∗(x) +. (27)
+Substituting Eq. (25) into Eq. (27) yields
+L∗−Lv ≤ c∗
+posExKL(α∥π∗+) + c∗
+negExKL(β∥π∗−).
+(28)
+(ii) Generalization error. We next employ the
+Rademacher complexity to derive the high-probability
+bound for the generalization error. Recall that 0 ≤gθ(·) ≤
+Bℓ. Define
+Φ(S) = sup
+θ∈Θ
+Lv(θ)−Lv(θ)
+1
+= sup
+θ∈Θ
+Ex[gθ(x)]−
+n
+gθ(xt). (29)
+n
+t=1
+Let S= {x1,...,xt,...,xn} and˜
+S=
+{x1,...,˜
+xt,...,xn} differ only at index t. Noting
+that Lv(θ) does not depend on S, and using
+|supθaθ−supθbθ|≤supθ|aθ−bθ|, we have
+˜
+|Φ(S)−Φ(
+S)|≤sup
+θ∈Θ
+Lv(θ; S)−Lv(θ;
+˜
+S)
+1
+= sup
+θ∈Θ
+n
+gθ(xt)−gθ(˜
+xt)
+≤Bℓ/n. (30)
+Thus Φ(S) satisfies a bounded differences condition with
+constants ct = Bℓ/n for t = 1,...,n. By McDiarmid’s
+inequality in the one-sided form
+P Φ(S)−E[Φ(S)] ≥ε ≤ exp−
+2ε2
+n
+t=1 c2
+t
+,
+and usingn
+t=1 c2
+t = n·(Bℓ/n)2 = B2
+ℓ/n, we obtain
+P Φ(S)−E[Φ(S)] ≥ε ≤ exp−
+2nε2
+B2
+ℓ
+.
+Setting the right-hand side equal to δ and solving for
+εyields ε = Bℓ ln(1/δ)
+2n . Therefore, with probability at
+least 1−δ,
+Φ(S) ≤ E[Φ(S)] + Bℓ
+ln(1/δ)
+2n
+.
+
+--- PAGE 8 ---
+n
+n
+1
+1
+n
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 8
+We next introduce an independent "ghost sample"
+S′
+= {x′
+1,...,x′
+n}with x′
+t ∼Pi.i.d., along with i.i.d.
+Rademacher variables σ1,...,σn. We then derive a bound
+on E[Φ(S)] in terms of Rademacher complexity using the
+standard symmetrization procedure.
+ES[Φ(S)] = ESsup
+θ∈Θ
+Ex[gθ(x)]−
+1
+n
+n
+gθ(xt)
+t=1
+π+ instead of the oracle π∗+. Consequently, overly strong
+regularization no longer learns from data, but instead
+locks in the residual determined by prior quality. Thus,
+the regularization strength induces a trade-off between
+compromising toward the prior (e.g., for fairness/debiasing
+exposure control) and the opportunity cost due to prior
+mismatch. Excessively strong regularization (implementing
+stronger exposure control) may reduce the first term, but it
+= ESsup
+θ∈Θ
+ES′
+1
+n
+1
+gθ(x
+′
+t)−
+t=1
+≤ES,S′sup
+θ∈Θ
+1
+n
+n
+gθ(x
+′
+t)−
+n
+t=1
+n
+t=1
+n
+t=1
+gθ(xt)
+also makes the irreducible opportunity cost stemming from
+prior bias the dominant source of error.
+Practically, this yields a clear tuning principle: when
+gθ(xt)
+the designed prior πis trusted (e.g., a reliable long-tail or
+fairness policy), one can safely strengthen regularization
+1
+= ES,S′
+,σ sup
+θ∈Θ
+n
+σt gθ(x
+′
+t)−gθ(xt)
+so that the remaining indexing error is dominated by a
+n
+t=1
+small opportunity-cost floor; when πis uncertain, moderate
+1
+≤ES′
+,σ sup
+n
+σtgθ(x
+′
+t) + ES,σ sup
+n
+regularization is preferable to avoid locking in a potentially
+σtgθ(xt)
+θ∈Θ
+n
+large “opportunity cost” incurred by prior mismatch .
+θ∈Θ
+t=1
+t=1
+= 2Rn(G).
+So, with probability at least 1−δ,
+Lv(θ)−Lv(θ) ≤Φ(S) ≤2Rn(G) + Bℓ
+ln(1/δ)
+. (31)
+2n
+Since the indexing error bound in Eq. (28) holds deter-
+ministically for any S, intersecting it with the 1−δhigh-
+probability event in Eq. (31) yields the claimed bound
+with probability at least 1−δ.
+Generalization insight. Our bound decomposes the gap
+to the clean-center risk of VarBPR into two parts: (i) an
+indexing/structural error term that captures the structural
+bias induced by the variational inference, and (ii) a statistical
+generalization term governed by the bag-level Rademacher
+complexity of the function class Gtogether with a˜
+O(1/√n)
+concentration term. Thus, with sufficiently many samples
+and an approximately optimized VarBPR objective, the clean-
+center risk approaches the best achievable level within the
+hypothesis class up to a residual offset governed solely by
+the posterior–oracle-prior KL complexity term.
+We next examine the KL divergence term between the
+posterior and the oracle prior. Focusing on the positive
+side (with the negative side term KL (β∥π∗−) following
+analogously), it admits the decomposition
+KL(α∥π
+∗+) = KL(α∥π+)
++ H(α,π
+∗+)−H(α,π+)
+.
+variational misspecification
+prior misspecification
+(32)
+This decomposition makes the KL complexity inter-
+pretable as two distinct failure modes. The first term is a
+compliance gap: it quantifies how much the learned posterior
+still “overrides” the prescribed exposure policy (e.g., long-tail
+oriented). Increasing the regularization strengths cpos,cneg
+(and the bag sizes M,N) progressively suppresses this
+gap by pulling αtoward π+, i.e., shrinking the effective
+degrees of freedom of variational posterior. The second term,
+H(α,π∗+)−H(α,π+) = Eα logπ+
+π∗ , is a policy-quality
+gap: it measures the cost of enforcing an imperfect prior
+on the mass locations where α concentrates. In the high-
+compliance regime where α≃π+, it is well approximated
+by KL(π+∥π∗), reflecting an irreducible “opportunity cost”
+incurred by using a hand-specified (potentially imperfect)
+4.2 Counteracting Popularity Bias
+In the variational inference step of VarBPR, the core pro-
+cess involves inferring the true intent signal—represented by
+the variational posterior (α,β)—from a bag of noisy samples,
+guided by a regularized preference alignment principle that
+incorporates both debiasing and denoising. This inference
+mechanism introduces two directly controllable factors that
+enable the precise regulation of long-tail item exposure: the
+prior distribution shape and the regularization strength.
+(i) Prior distribution: By defining exposure profiles π+
+and suppression profiles π−, the prior directly steers the
+inferred variational posteriors (α,β) towards the desired
+exposure and suppression patterns, thereby shaping both
+the true positive and negative interest distributions. Specif-
+ically, in positive interest modeling, π+ prevents α from
+concentrating too heavily on popular positives, thereby
+increasing the representation of niche, long-tail items. In
+negative interest modeling, π− allocates more weight to
+popular negative items, enhancing their suppression and
+reducing their interference with the true preference structure.
+(ii) Regularization strength: The temperature parameters
+cpos and cneg control the extent to which (α,β) adhere to
+these prior distributions. This mechanism provides a smooth
+trade-off between preference-driven inference and policy-
+driven inference, ultimately enabling controlled long-tail
+exposure.
+4.3 Noise Mitigation
+A straightforward algebraic manipulation of the VarBPR
+objective then yields:
+1
+L=
+|S| ln exp⟨u,c+
+u⟩
+exp⟨u,c+
+u⟩+ exp⟨u,c−
+u⟩.
+Mathematically, this formulation is equivalent to a con-
+trastive learning objective with the user embedding u as
+the anchor, pulling the positive interest center c+
+u closer and
+pushing the negative center c−
+u away. In contrast to instance-
+level contrastive learning that treats all samples equally,
+Variational BPR employs entropy-regularized variational
+objectives in Eq. (10) and Eq. (11) to regulate sample in-
+fluence. Thus, as illustrated in Fig. 2, each sample is assigned
+an weight smaller than 1, thereby reducing its potential
+
+--- PAGE 9 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 9
+disruptive effect on optimization. Viewed through the lens
+of self-supervised learning, VarBPR evolves the learning
+signal from a rigid binary rule (“any interacted item is
+preferred”) to a smooth hypothesis: “the inferred positive
+center is preferred over a inferred negative center.” Thus, the
+model learns to differentiate genuine preference signals from
+noise, resulting in a more refined and robust characterization
+of user preferences.
+and computational efficiency, with the ultimate aim of
+approximately optimizing the evidence lower bound (ELBO).
+Finally, VarBPR shares similarities with the Expectation-
+Maximization (EM) algorithm [14], where the variational
+inference step for αand βcorresponds to the E-step, and
+the gradient update in VarBPR corresponds to the M-step.
+Fig. 2: Noise mitigation effect. Left: Instance-level contrast.
+Right: Variational attention-based prototype contrast, entropy
+regularization constrains the impact of noisy samples by
+limiting their weights smaller than 1.
+4.4 Mining Hard Samples
+By sorting candidate items by their similarity to the user
+embedding, we expose the ambiguous region near the deci-
+sion boundary (white area in Fig. 3(a)), where informative
+hard samples reside. Concretely, for a set of M sampled
+positive candidates {im}M
+m=1 ordered by ⟨u,im⟩in ascending
+order, i1 corresponds to the hardest positive and iM to the
+easiest one. Recall that VarBPR infers posterior intent signals
+from a bag of samples. In its variational inference procedure,
+this naturally incorporates two complementary mechanisms
+for mining hard samples—on both the positive and negative
+sides: (i) The scaling factors cpos and cneg explicitly control
+the posterior mass assigned to the informative samples
+(Fig. 3(b)); and (ii) Sample hardness can be directly encoded
+in the priors π+ and π−(for a concrete instantiation, see
+Eqs. (33)–(34)), thereby guiding the variational posteriors
+toward hard samples in a principled way.
+Fig. 3: Variational inference enables controllable hard sample
+mining for both positive and negative sample.
+4.5 Relationship to Previous Work
+VarBPR builds upon yet meaningfully departs from sev-
+eral related lines of work. Unlike prototype-based contrastive
+methods (e.g., NCL [54]) that suppress noise through cluster-
+ing, VarBPR leverages the entropy regularization inherent in
+variational inference for noise reduction. Compared to virtual
+sample synthesis method like MixGCF [55], the interest
+centers in VarBPR result from a plug-in approximation,
+which serves as a practical trade-off between performance
+5 EXPERIMENTS
+In the experimental section, we address the following
+research questions. RQ1 (Effectiveness): Does VarBPR out-
+perform strong baselines in top-K ranking accuracy? RQ2
+(Exposure controllability): Can VarBPR provide controllable
+long-tail exposure via its analytical variational inference
+mechanism? RQ3 (Scalability): How do the training costs
+of VarBPR compare with standard BPR? RQ4 (Ablation):
+What is the contribution of each component—priors, vari-
+ational posteriors (α,β), and plug-in compression? RQ5
+(Compression validity): Is the plug-in approximation error
+(Jensen gap) consistent with the theoretical bound? RQ6
+(Robustness): Is VarBPR more robust to noisy interactions?
+5.1 Experimental Setup
+5.1.1 Datasets
+To ensure a comprehensive evaluation, we conduct
+experiments on four widely-used public benchmarks from
+the recommendation literature, covering both explicit ratings
+and implicit feedback scenarios. Specifically, we include two
+rating datasets: MovieLens-100K and MovieLens-1M [56].
+In addition, we adopt two implicit feedback datasets: Yelp
+2018 [8], and Gowalla [7]. These datasets vary in domain,
+scale, and interaction sparsity, allowing us to assess the
+robustness and generalizability of the proposed approach
+across different recommendation settings.
+5.1.2 Evaluation protocols
+For the MovieLens100k and MovieLens1M datasets, we
+randomly selected 50% of the items rated 4 or higher by
+each user as a “clean" test set [16]. The remaining data
+was converted into implicit feedback for model training.
+The training set included false-positive examples (low-rated
+items) and false-negative examples (items the user might like
+but has not seen). For the Yelp2018 and Gowalla datasets,
+we randomly selected 20% of interactions for testing, with
+the remaining 80% used for training. Similar to the rating
+datasets, the training set included false-positive and false-
+negative examples. Although we couldn’t create a perfectly
+clean test set from implicit feedback, the noise level is low
+enough to reasonably assess personalized recommendation
+accuracy, which is a common practice [8], [9], [57], [58].
+In line with existing studies [7], [8], we evaluated ranking
+accuracy using Recall@20 and NDCG@20. Additionally, we
+assessed the Average Proportional Long-tail items in top-k
+recommendations using APLT@20, where long-tail items are
+defined as the bottom 85% of items in the item popularity
+distribution.
+
+--- PAGE 10 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 10
+TABLE 1: The performance comparison is conducted using the Matrix Factorization (MF) backbone. The best results are
+highlighted in bold, while the second-best results are underlined. The improvement of VarBPR is calculated relative to the
+second-best results. The improvement achieved by VarBPR is statistically significant (p-value <0.01).
+Method MovieLens100K MovieLens1M Gowalla Yelp2018
+Recall@20 NDCG@20 Recall@20 NDCG@20 Recall@20 NDCG@20 Recall@20 NDCG@20
+BPR [6] 0.3226 0.4374 GBPR [39] 0.3049 0.4046 InfoNCE [48] 0.3265 0.4436 UBPR [60] 0.3253 0.4392 DCL [59] 0.3265 0.4446 HCL [61] 0.3270 0.4482 ADT [16] 0.3260 0.4432 SGLD [28] 0.3264 0.4442 BC Loss [30] 0.3268 0.4452 CPR [58] 0.3263 0.4408 PopDCL [29] 0.3264 0.4458 AdvInfoNCE [62] 0.3260 0.4473 PUPL [26] 0.3265 0.4468 VarBPR 0.3566 0.4919 Improv. +9.05% +9.75% 0.2175 0.4153 0.2195 0.4157 0.2210 0.4214 0.2168 0.4172 0.2216 0.4228 0.2225 0.4239 0.2209 0.4209 0.2230 0.4212 0.2120 0.4239 0.2190 0.4176 0.2235 0.4223 0.2232 0.4241 0.2233 0.4233 0.2396 0.4586 + 7.30% +8.13% 0.1408 0.1063 0.1543 0.1185 0.1691 0.1273 0.1411 0.1082 0.1712 0.1293 0.1754 0.1318 0.1688 0.1270 0.1721 0.1302 0.1724 0.1290 0.1421 0.1075 0.1726 0.1308 0.1750 0.1325 0.1739 0.1315 0.2032 0.1482 +15.85% +11.85% 0.0704 0.0584
+0.0723 0.0593
+0.0876 0.0723
+0.0719 0.0592
+0.0881 0.0725
+0.0885 0.0728
+0.0871 0.0726
+0.0880 0.0721
+0.0882 0.0726
+0.0717 0.0596
+0.0883 0.0724
+0.0889 0.0732
+0.0888 0.0731
+0.0991 0.0822
++11.47% + 12.30 %
+5.1.3 Baseline methods
+We systematically evaluate Variational BPR (VarBPR)
+through a carefully designed set of comparative experiments.
+The selected baselines cover major technical lines in rank-
+ing optimization, which we organize into six categories
+to ensure both breadth and depth in the comparison: (i)
+Foundational Ranking Losses: including the classic Bayesian
+Personalized Ranking (BPR) [6] and the contrastive-learning-
+based InfoNCE (also called Sampled Softmax) [47], [48]. (ii)
+Improved Pairwise Losses: covering group-behavior-aware
+GBPR [39] and cross-domain contrastive CPR [58]. (iii) Noise-
+Reduction Methods: including denoising-oriented ADT [16]
+and self-guiding SGDL [28]. (iv) Statistical Debiasing Tech-
+niques: involving causality-disentangling DCL [59], unbiased
+UBPR [60], and practical-debiasing PUPL [26]. (v) Popularity
+Debiasing Approaches: including popularity-disentangled
+PopDCL [29] and bias-combining BC Loss [30]. (vi) Hard
+Negative Mining Strategies: represented by hard contrastive
+loss HCL [61] and adversarially-enhanced AdvInfoNCE [62].
+This multi-faceted comparison framework is designed to
+clearly delineate the advantages and limitations of VarBPR
+relative to existing paradigms.
+5.1.4 Prior encoding
+We hereby introduce a practical implementation of prior
+encoding based on three intuitive signals: popularity, quality,
+and hardness. For an enriched interaction x = (u,i1:M,j1:N),
+we define the exposure and suppression priors as follows:
+π+
+i ∝rar(i)λ+
+1 ·qual(i)λ+
+2 ·hard+(i)λ+
+3
+, (33)
+π−
+j ∝pop(j)λ−
+1 ·bad
+_qual(j)λ−
+3
+2 ·hard−(j)λ−
+. (34)
+Here, rar(i) = 1−pop(i) measures the rarity of an
+item, and pop(i) ∈ [0,1] represents the log-normalized
+interaction count. In cases where ratings are available, we
+convert them into a bounded quality score qual(j) ∈(0,1)
+using mean-centered sigmoid normalization. Additionally,
+bad
+_qual(j) = 1−qual(j). For datasets without ratings
+(e.g., Gowalla and Yelp2018), this term is omitted. Hardness
+is evaluated bag-wise from model scores to identify samples
+that lie close to the decision boundary. Specifically, the
+hardness of a positive sample i is defined as: hard+(i) =
+softmax((¯s+
+−si)/τ), and the hardness of a negative sample
+j is defined as: hard−(j) = softmax((sj−
+¯
+s−)/τ), where
+¯
+s+ and¯
+s−are the mean scores of the positive and negative
+samples in the bag, respectively.
+Intuitively, π+ encodes the exposure profile of rare, hard,
+high-quality items, while π−encodes the suppression profile
+of popular, hard, low-quality items. The prior exponents
+{λ±
+· }provide an intuitive control interface: each weight
+determines the strength of its corresponding signal (e.g.,
+rarity), enabling the flexible encoding of tailored exposure or
+suppression profiles based on application requirements.
+The popularity and quality signals are precomputed
+and stored in a buffer, while the hardness signal relies on
+similarity scores for items in the bag. These scores are not
+computed separately for hardness evaluation but are reused
+during both variational inference and loss computation. As
+a result, the additional computational overhead from prior
+encoding is minimal. Furthermore, the prior encoding does
+not require normalization, as the softmax in the variational
+posterior is invariant to constant scaling. What truly matters
+is the relative magnitude of these priors within bag.
+5.1.5 Hyper-parameter settings
+VarBPR was implemented in PyTorch. For fair compari-
+son, all methods used the same backbone encoder and the
+same training protocol (including uniform random sampling
+of training pairs), and were optimized with Adam (learning
+rate 10−3). All VarBPR-specific hyperparameters, including
+bag size (M,N), regularization strength (cpos,cneg), and
+prior exponents λ±
+·, are reported in the released code for
+reproducibility.
+5.2 Ranking Performance
+We first examine whether VarBPR outperforms strong
+baselines in top-Kranking accuracy (RQ1). First, using MF as
+the backbone, Table 1 compares a range of training objectives.
+
+--- PAGE 11 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 TABLE 2: Performance w.r.t. different backbones. The improvement is statistically significant (p-value <0.01).
+11
+Dataset LossFunc Recall@20 MF NDCG@20 LightGCN Recall@20 NDCG@20 XSimGCL
+Recall@20 NDCG@20
+MovieLens100K
+BPR VarBPR Improv. 0.3226 0.4374 0.3566 0.4919 +10.53% +12.46% MovieLens1M
+BPR VarBPR Improv. 0.2175 0.4153 0.2396 0.4586 +10.16% +10.43% Gowalla
+BPR VarBPR Improv. 0.1408 0.1063 0.2032 0.1482 +44.32% +39.41% Yelp2018
+BPR VarBPR Improv. 0.0704 0.0584 0.0991 0.0822 +40.76% +40.75% 0.3217 0.4469 0.3649 0.5005 +13.43% +11.99% 0.2207 0.4369 0.2428 0.4704 +10.01% +9.56% 0.1756 0.1314 0.2123 0.1567 +20.90% +19.25% 0.0818 0.0677 0.1097 0.0912 +34.11% +34.71% 0.3290 0.4489
+0.3641 0.5001
++10.66% +11.40%
+0.2232 0.4395
+0.2445 0.4815
++9.54% +6.51%
+0.1791 0.1365
+0.2152 0.1618
++20.16% +18.53%
+0.0902 0.0741
+0.1118 0.0928
++23.95% +25.23%
+Popularity debiasing, denoising, and hard negative mining
+consistently improve over vanilla BPR. VarBPR achieves the
+best accuracy by integrating these effective mechanisms—
+hardness-aware learning via prior design, denoising via soft-
+ened assignments, and popularity-aware debiasing via prior
+matching—within a unified variational objective. Second,
+we replace the BPR loss with VarBPR in widely adopted
+backbones (MF [31], LightGCN [8], and XSimGCL [9]) while
+keeping backbone hyperparameters unchanged. Table 2
+shows consistent gains across architectures, with relative
+improvements of up to 40%.
+Fig. 6: VarBPR enables a controllable long-tail exposure
+through a flexible direction-strength variational mechanism.
+(a) Within-bag KL divergence. (b) Global KL divergence.
+Fig. 4: Variational posterior-prior alignment controlled by
+regulation strength (cpos,cneg) and bag size (M,N).
+(a) Long-tail oriented exposure. (b) Quality oriented exposure.
+Fig. 5: The prior exposure pattern determines the empirical
+exposure distribution under high-compliance settings, with
+two notable orientations: long-tail oriented (a) and high-
+quality oriented (b).
+5.3 Controllable Long-tail Exposure
+We demonstrate that VarBPR enables controllable long-
+tail exposure via its variational inference procedure (RQ2).
+We decompose controllability into two orthogonal factors:
+(i) the target exposure profile encoded by the prior (direc-
+tion), and (ii) posterior–prior compliance controlled by the
+inference hyperparameters (cpos,cneg,M,N) (strength).
+Inference hyperparameters (cpos,cneg,M,N) control the
+strength of posterior–prior compliance. We quantify posterior–
+prior adherence at two scales. (i) Bag-level compliance.
+Fixing M= N = 4, we vary (cpos,cneg) and re-
+port KL+
+1
+bag=
+|S| x KL(α(x)∥π+
+B(x)) and KL−
+bag=
+1
+|S| x KL(β(x)∥π−
+B(x)) , where π±
+B(x) is the prior re-
+stricted to the sampled items in x and renormalized.
+Fig. 4(a) shows that (cpos,cneg) provides a smooth handle
+on within-bag divergence. (ii) Global compliance. Fixing
+cpos = cneg = 4 and varying (M,N), we report KL+
+global=
+1
+|U| u KL(αu∥π+
+u) and KL−
+1
+global=
+|U| u KL(βu∥π−
+u).
+Here, π+
+u (resp. π−
+u) is the normalized prior on I+
+u (resp.
+I−
+u ), and αu,βu are user-level posteriors formed by pooling
+variational mass across bags (with zero fill for unsampled
+items) and renormalizing on I±
+u . Fig. 4(b) shows that bag size
+
+--- PAGE 12 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 12
+Fig. 7: With an increase in the strength parameters (cpos,cneg) for the long-tail exposure oriented prior, the representations of
+head/tail items and users progressively become more uniform, accompanied by a controlled increase in long-tail exposure.
+(M,N) systematically modulates global variational posterior-
+prior adherence. Overall, (cpos,cneg) controls the strength of
+adherence, while (M,N) controls its coverage, jointly shaping
+posterior-prior alignment.
+Prior determines the exposure direction. Next, we verify
+that the prescribed priors (π+
+,π−) determine which ex-
+posure pattern the posteriors compromise toward. On the
+MovieLens-100K dataset, we adopt a high-compliance setting
+with cpos = cneg = 100 and the largest feasible bag
+sizes (M,N) (approximately covering I+
+u and I−
+u ). This
+configuration ensures that the variational inference is policy-
+driven, compelling the posterior to closely align with the
+prior over their respective supports. Next, we consider
+two representative priors. (1) Long-tail oriented exposure: π+
+assigns unit weight to the bottom 50% items by popularity
+(and zero otherwise), while π−assigns unit weight to the top
+50% items to further suppress head items. (2) Quality-oriented
+exposure: π+ assigns unit weight to the top 50% items by
+quality (average rating), while π−assigns unit weight to the
+bottom 50% items to suppress low-quality items. Fig. 5(a)
+compares the resulting Top-20 exposure profile against the
+popularity distribution (sorted in descending order), showing
+that exposure mass shifts markedly toward the bottom
+50% items. Fig. 5(b) compares the Top-20 exposure profile
+against the quality distribution (sorted by average rating in
+descending order), showing a consistent shift toward the top
+50% items by quality. Overall, the empirical exposure profile
+moves coherently with π+, with π−providing an auxiliary
+suppressive constraint, confirming that the prior specifies
+the exposure direction.
+Controllable long-tail exposure. In top-K recommenda-
+tion, improving ranking accuracy typically concentrates
+exposure on the most relevant items—often high-quality
+head items—leaving less exposure budget for the long tail.
+Consequently, there is an inherent trade-off between ranking
+accuracy and long-tail exposure, and a practical learning
+algorithm should provide an explicit control interface over
+long-tail exposure to meet diverse application needs.
+Next, we show that VarBPR enables controllable long-tail
+exposure through a flexible direction-strength variational
+inference mechanism. (i) Direction control: For exposure
+control, in the exposure prior (Eq. 33), we adjust the rarity
+component λ+
+1 in steps of 0.2, increasing from 0 to 1, and
+the quality component λ+
+2 in steps of 0.2, decreasing from 1
+to 0. This transition shifts the prior exposure pattern from
+quality-driven to long-tail-driven. For suppression control,
+in the suppression prior (Eq. 34), we adjust the popularity
+component λ−
+1 in steps of 0.1, increasing from 0 to 0.5, and the
+low-quality component λ−
+2 in steps of 0.1, decreasing from
+0.5 to 0. This transition moves the prior suppression pattern
+from low-quality to popular-item suppression, with a fixed
+hardness factor of 0.5 to ensure stable gradients. (ii) Strength
+control: We adjust the regularization parameters cpos and cneg
+in steps of 2, increasing from 2 to 10, progressively enhancing
+the posterior–prior adherence.
+Each unique combination of direction and strength pa-
+rameters defines a distinct operating point on the exposure
+distribution and yields a corresponding pair of accuracy
+(NDCG) and long-tail exposure (APLT) metrics. Fig. 6 pro-
+vides empirical evidence from the MovieLens 100K dataset:
+VarBPR successfully traces a Pareto frontier comprising
+multiple optimal operating points, demonstrating its ability
+to achieve controllable long-tail exposure while achieving
+the best accuracy at the current level of long-tail exposure
+(Pareto optimal). Fig. 7 further provides an direct evidence
+of controlled long-tail exposure: with a long-tail oriented
+
+--- PAGE 13 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 (a) Training time. (b) Peak GPU memory usage.
+Fig. 8: VarBPR matches BPR efficiency and scales linearly.
+prior (λ+
+1 = 1,λ−
+1 = 0.5,λ−
+3 = 0.5 in Eqs. (33)-(34)),
+increasing (cpos,cneg) results in increasingly uniform feature
+representations across head/tail items and users, which is
+accompanied by a controlled increase in long-tail exposure.
+5.4 Efficiency and Scalability
+Next, we turn to evaluating the efficiency of
+VarBPR(RQ3). Taking MF as the fixed backbone model,
+we run 100 training epochs and employ exactly the same
+hyperparameter settings as reported in Table 1. We report
+wall-clock training time and peak GPU memory against
+standard BPR in Fig. 8. Experiments on MovieLens-100K
+and MovieLens-1M are conducted on a local machine with
+an NVIDIA GeForce RTX 3060 (12GB), while Yelp2018 and
+Gowalla are evaluated on a server with an NVIDIA Tesla
+V100-SXM2 (32GB). Overall, VarBPR incurs comparable time
+and memory costs to BPR and scales linearly, consistent with
+its O(M+N) per-interaction complexity.
+5.5 Ablation on Inference Components
+TABLE 3: Ablation on key inference components.
+Method MovieLens100K MovieLens1M
+Recall@20 NDCG@20 Recall@20 NDCG@20
+w/o prior. (uni. π±) 0.3389 4.9%↓ 0.4567 7.2%↓ 0.2333 2.3%↓ 0.4408 3.9%↓
+w/o VI (uni. α, β) 0.2915 18.3%↓ 0.4034 17.9%↓ 0.2175 9.2%↓ 0.4153 9.4%↓
+w/o plug-in (ELBO) 0.3631 1.8.%↑ 0.5006 1.8%↑ 0.2428 1.3%↑ 0.4639 1.2%↑
+VarBPR 0.3566 0.4919 0.2396 0.4586
+We conduct ablations in Table 3 to isolate the contribution
+of each design choice in VarBPR (RQ4). w/o VI. removes
+variational inference by replacing posteriors (α,β) with
+uniform weights. As a result, the centers reduce to simple
+mean pooling, leading to a significant drop in performance.
+This outcome underscores the critical role of variational
+inference in the model’s effectiveness. The variational BPR
+posterior is the closed-form solution to a preference align-
+ment variational problem that incorporates denoising and
+popularity debiasing regularization, which leads to richer
+and more reliable inference of intent signals.
+w/o prior removes prior by using uniform prior π±, result-
+ing in a consistent degradation. It also shows that a tailored
+exposure prior helps improve performance. However, we
+argue that the significance of the prior extends beyond
+13
+(a) Jensen gap vs. margin variance. (b) Jensen gap across epochs.
+Fig. 9: Posterior compression error is controlled.
+just accuracy improvement. More importantly, it serves as
+a directional knob for controllable exposure, acting as an
+active module that allows practitioners to specify exposure
+objectives with particular goals in mind, such as category
+balance, quality, or fairness.
+w/o plug-in removes posterior summarization and op-
+timizes the ELBO in Eq. (14). Its performance is slightly
+higher than the summarized VarBPR, indicating that plug-in
+approximation incurs a small loss while enabling linear-time
+training. Notably, the plug-in approximation is designed as a
+deliberate efficiency-performance trade-off. For flexibility, we
+also provide the ELBO variant of VarBPR in our open-source
+repository for users to choose based on needs.
+(a) 5% Artificial Noise (b) 10% Artificial Noise
+Fig. 10: Likelihood vs. training epochs under increasing
+noise: the widening gap indicates that VarBPR degrades
+more slowly than BPR and is more robust to noise.
+5.6 Validating Posterior Compression
+We validate the controllability of the plug-in Jensen gap
+(RQ5). We train with VarBPR ℓ(E[Γ]) and simultaneously
+evaluate the uncompressed ELBO E[ℓ(Γ)] on the same inter-
+actions, where Γ is the posterior-induced random margin.
+We define the compression gap as Gap ≜ ℓ(E[Γ])−E[ℓ(Γ)].
+Fig. 9(a) samples 211 interactions and plots Jensen Gap
+against Var(Γ); all points lie below 1
+8 Var(Γ), matching
+our theoretical bound. Fig. 9(b) shows per-epoch boxplots
+of Jensen Gap over all interactions, where the mean and
+median steadily decrease with training. These results support
+the plug-in approximation as controlled, with a bounded
+compression error that steadily decreases over training.
+
+--- PAGE 14 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 5.7 Robustness Study
+We next evaluate the robustness of VarBPR under noisy
+implicit feedback (RQ6). Since VarBPR maximizes a vari-
+ational lower bound of the likelihood, it is expected to
+better preserve the underlying pairwise likelihood than
+standard BPR when observations are corrupted. To test this,
+we trained the MF backbone on MovieLens100K using either
+BPR or VarBPR, and monitored the dataset-level likelihood at
+each epoch. Following [18], we exclude training interactions,
+flip held-out test items to positive instances, and treat the
+remaining un-interacted items as negatives; the resulting
+likelihood is computed with the same sigmoid model as
+in BPR. Then we inject 5% and 10% synthetic label noise
+into the training set, with the likelihood trajectories reported
+in Fig. 10(a) and 10(b).VarBPR attains higher likelihood at
+both noise levels, and the widening likelihood gap as noise
+increases indicates that VarBPR degrades more slowly than
+BPR, i.e., it is less sensitive to noise.
+6 CONCLUSION
+This work establishes VarBPR as a tractable variational
+framework for controllable implicit-feedback ranking opti-
+mization, directly addressing three practical challenges in
+collaborative filtering: parameter estimation, noise perturba-
+tion, and popularity-driven exposure bias. VarBPR recasts
+implicit-feedback pairwise learning as variational inference
+over discrete latent indexing variables that explicitly model
+noise and indexing uncertainty, and it separates training into
+two stages. In the variational inference stage, we develop
+a unified ELBO/regularization formulation that integrates
+preference alignment, denoising, and popularity debiasing,
+yielding closed-form posteriors with clear control semantics.
+Specifically, the prior shape specifies a target exposure
+pattern, while the temperature/regularization strength gov-
+erns posterior–prior adherence, so exposure controllability
+emerges as an endogenous and interpretable outcome of VI
+rather than a post-hoc heuristic. In the variational learning
+stage, we show that scalable learning is enabled by a
+posterior-compression objective that reduces the ELBO com-
+putation to linear, and we justify the resulting approximation
+via an explicit Jensen-gap bound. Theoretically, we provide
+interpretable generalization guarantees by identifying a
+structural error component induced by variational inference,
+decomposing it into controllable parts governed by the
+variational parameters, and characterizing the associated
+opportunity cost of prioritizing certain exposure patterns.
+This analysis yields a unified tuning principle centered on
+managing this cost and offers a concrete analytical lens
+for understanding and designing controllable recommender
+systems. As a result, VarBPR supports recommender systems
+that are simultaneously effective, efficient, and deployable
+under application-specific exposure policies. Future work
+may build on this opportunity-cost lens to develop princi-
+pled methods for data-adaptive prior design and adaptive
+exposure-policy control.
+REFERENCES
+[1] L. Wu, Y. Ge, Q. Liu, E. Chen, R. Hong, J. Du, and M. Wang,
+“Modeling the evolution of users’ preferences and social links in
+social networking services,” IEEE Transactions on Knowledge and
+Data Engineering, pp. 1240–1253, 2017.
+14
+[2] M. Hou, L. Wu, E. Chen, Z. Li, V. W. Zheng, and Q. Liu,
+“Explainable fashion recommendation: A semantic attribute region
+guided approach,” in IJCAI, 2019, p. 4681–4688.
+[3] X. Lin, W. Wang, J. Zhao, Y. Li, F. Feng, and T.-S. Chua, “Temporally
+and distributionally robust optimization for cold-start recommen-
+dation,” in AAAI, 2024, pp. 8750–8758.
+[4] K.-H. Lai, Z.-R. Yang, P.-Y. Lai, C.-D. Wang, M. Guizani, and
+M. Chen, “Knowledge-aware explainable reciprocal recommen-
+dation,” in AAAI, 2024, pp. 8636–8644.
+[5] R. Pan and M. Scholz, “Mind the gaps: weighting the unknown in
+large-scale one-class collaborative filtering,” in SIGKDD, 2009, pp.
+667–676.
+[6] S. Rendle, C. Freudenthaler, Z. Gantner, and L. Schmidt-Thieme,
+“Bpr: Bayesian personalized ranking from implicit feedback,” in
+UAI, 2009, pp. 452–461.
+[7] X. Wang, X. He, M. Wang, F. Feng, and T. S. Chua, “Neural graph
+collaborative filtering,” in SIGIR, 2019, pp. 2344–2353.
+[8] H. Xiangnan, D. Kuan, W. Xiang, L. Yan, Z. Yongdong, and
+W. Meng, “Lightgcn: Simplifying and powering graph convolution
+network for recommendation.” in SIGIR, 2020, pp. 639–648.
+[9] J. Yu, X. Xia, T. Chen, L. Cui, N. Q. V. Hung, and H. Yin,
+“Xsimgcl: Towards extremely simple graph contrastive learning
+for recommendation,” IEEE Transactions on Knowledge and Data
+Engineering, pp. 913–926, 2024.
+[10] Y. Ma, C. Li, and X. Zhou, “Tail-steak: Improve friend recommenda-
+tion for tail users via self-training enhanced knowledge distillation,”
+in AAAI, 2024, pp. 8895–8903.
+[11] J. Yu, H. Yin, X. Xia, T. Chen, J. Li, and Z. Huang, “Self-supervised
+learning for recommender systems: A survey,” IEEE Transactions on
+Knowledge and Data Engineering, pp. 1–20, 2023.
+[12] R. Rafailov, A. Sharma, E. Mitchell, S. Ermon, C. D. Manning, and
+C. Finn, “Direct preference optimization: your language model
+is secretly a reward model,” in International Conference on Neural
+Information Processing Systems, 2023.
+[13] R. Yang, R. Ding, Y. Lin, H. Zhang, and T. Zhang, “Regularizing
+hidden states enables learning generalizable reward model for
+llms,” in International Conference on Neural Information Processing
+Systems, 2024, p. 2025.
+[14] A. P. Dempster, N. M. Laird, and D. B. Rubin, “Maximum likelihood
+from incomplete data via the em algorithm,” Journal of the Royal
+Statistical Society: Series B (Methodological), vol. 39, no. 1, pp. 1–22,
+1977.
+[15] X. Liu, F. Zhang, Z. Hou, L. Mian, Z. Wang, J. Zhang, and
+J. Tang, “Self-supervised learning: Generative or contrastive,” IEEE
+Transactions on Knowledge and Data Engineering, pp. 857–876, 2021.
+[16] W. Wang, F. Feng, X. He, L. Nie, and T.-S. Chua, “Denoising implicit
+feedback for recommendation,” in Proceedings of the 14th ACM
+international conference on web search and data mining, 2021, pp. 373–
+381.
+[17] J. Ding, Y. Quan, X. He, Y. Li, and D. Jin, “Reinforced negative
+sampling for recommendation with exposure data,” in IJCAI, 2019,
+pp. 2230–2236.
+[18] B. Liu and B. Wang, “Bayesian negative sampling for recommenda-
+tion,” in ICDE, 2023, pp. 749–761.
+[19] R. Lai, R. Chen, Q. Han, C. Zhang, and L. Chen, “Adaptive hardness
+negative sampling for collaborative filtering,” in AAAI, 2024, pp.
+8645–8652.
+[20] J. Chen, H. Dong, X. Wang, F. Feng, M. Wang, and X. He, “Bias and
+debias in recommender system: A survey and future directions,”
+ACM Transactions on Information Systems, vol. 41, no. 3, pp. 1–39,
+2023.
+[21] Z. Wang, Y. He, J. Liu, W. Zou, P. S. Yu, and P. Cui, “Invariant
+preference learning for general debiasing in recommendation,” in
+SIGKDD, 2022, pp. 1969–1978.
+[22] J. Chen, H. Dong, Y. Qiu, X. He, X. Xin, L. Chen, G. Lin, and K. Yang,
+“Autodebias: Learning to debias for recommendation,” in SIGIR,
+2021, pp. 21–30.
+[23] S. Lin, S. Zhou, J. Chen, Y. Feng, Q. Shi, C. Chen, Y. Li, and C. Wang,
+“Recrec: Reasoning the causes of implicit feedback for debiased
+recommendation,” ACM Transactions on Information Systems, 2024.
+[24] T. Schnabel, A. Swaminathan, A. Singh, N. Chandak, and
+T. Joachims, “Recommendations as treatments: Debiasing learning
+and evaluation,” in International Conference on Machine Learning,
+2016, pp. 1670–1679.
+[25] Y. Saito, “Asymmetric tri-training for debiasing missing-not-at-
+random explicit feedback,” in Proceedings of the 43rd International
+
+--- PAGE 15 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 ACM SIGIR Conference on Research and Development in Information
+Retrieval, 2020, pp. 309–318.
+[26] T. Cao, Q. Xu, Z. Yang, Z. Ma, and Q. Huang, “Practically unbiased
+pairwise loss for recommendation with implicit feedback,” IEEE
+Transactions on Pattern Analysis and Machine Intelligence, 2024.
+[27] H. Song, M. Kim, D. Park, Y. Shin, and J.-G. Lee, “Learning
+from noisy labels with deep neural networks: A survey,” IEEE
+transactions on neural networks and learning systems, vol. 34, no. 11,
+pp. 8135–8153, 2022.
+[28] Y. Gao, Y. Du, Y. Hu, L. Chen, X. Zhu, Z. Fang, and B. Zheng,
+“Self-guided learning to denoise for robust recommendation,” in
+Proceedings of the 45th International ACM SIGIR Conference on Research
+and Development in Information Retrieval, 2022, pp. 1412–1422.
+[29] Z. Liu, H. Li, G. Chen, Y. Ouyang, W. Rong, and Z. Xiong, “Popdcl:
+Popularity-aware debiased contrastive loss for collaborative filter-
+ing,” in CIKM, 2023, pp. 1482–1492.
+[30] A. Zhang, W. Ma, X. Wang, and T.-S. Chua, “Incorporating bias-
+aware margins into contrastive loss for collaborative filtering,”
+Advances in Neural Information Processing Systems, pp. 7866–7878,
+2022.
+[31] Y. Koren, R. Bell, and C. Volinsky, “Matrix factorization techniques
+for recommender systems,” Computer, pp. 30–37, 2009.
+[32] T. Hofmann, “Latent semantic models for collaborative filtering,”
+ACM Transactions on Information Systems (TOIS), pp. 89–115, 2004.
+[33] N. N. Liu, M. Zhao, and Q. Yang, “Probabilistic latent preference
+analysis for collaborative filtering,” in CIKM, 2009, pp. 759–766.
+[34] R. Pan, Y. Zhou, B. Cao, N. N. Liu, R. Lukose, M. Scholz, and
+Q. Yang, “One-class collaborative filtering,” in ICDM, 2008, pp.
+502–511.
+[35] R. Yu, Q. Liu, Y. Ye, M. Cheng, E. Chen, and J. Ma, “Collaborative
+list-and-pairwise filtering from implicit feedback,” IEEE Transac-
+tions on Knowledge and Data Engineering, pp. 2667–2680, 2020.
+[36] R. He and J. McAuley, “Vbpr: visual bayesian personalized ranking
+from implicit feedback,” in AAAI, vol. 30, no. 1, 2016.
+[37] R. Yu, Y. Zhang, Y. Ye, L. Wu, C. Wang, Q. Liu, and E. Chen,
+“Multiple pairwise ranking with implicit feedback,” in CIKM, 2018,
+pp. 1727–1730.
+[38] B. Liu, Q. Luo, and B. Wang, “Debiased pairwise learning for
+implicit collaborative filtering,” IEEE Transactions on Knowledge and
+Data Engineering, pp. 1–14, 2024.
+[39] W. Pan and L. Chen, “Gbpr: Group preference based bayesian
+personalized ranking for one-class collaborative filterin,” in IJCAI,
+2013.
+[40] J.-B. Grill, F. Strub, F. Altché, C. Tallec, P. H. Richemond,
+E. Buchatskaya, C. Doersch, B. A. Pires, Z. D. Guo, M. G. Azar,
+B. Piot, K. Kavukcuoglu, R. Munos, and M. Valko, “Bootstrap your
+own latent a new approach to self-supervised learning,” in NeurIPS,
+2020, pp. 21 271–21 284.
+[41] L. Wu, H. Lin, C. Tan, Z. Gao, and S. Z. Li, “Self-supervised learning
+on graphs: Contrastive, generative, or predictive,” IEEE Transactions
+on Knowledge and Data Engineering, pp. 4216–4235, 2023.
+[42] Y. Liu, M. Jin, S. Pan, C. Zhou, Y. Zheng, F. Xia, and P. S. Yu, “Graph
+self-supervised learning: A survey,” IEEE Transactions on Knowledge
+and Data Engineering, pp. 5879–5900, 2023.
+[43] F. Sun, J. Liu, J. Wu, C. Pei, X. Lin, W. Ou, and P. Jiang, “Bert4rec:
+Sequential recommendation with bidirectional encoder representa-
+tions from transformer,” in CIKM, 2019, pp. 1441–1450.
+[44] S. Geng, S. Liu, Z. Fu, Y. Ge, and Y. Zhang, “Recommendation as
+language processing (rlp): A unified pretrain, personalized prompt
+& predict paradigm (p5),” in RecSys, 2022, pp. 299–315.
+[45] X. Xu, H. Dong, L. Qi, X. Zhang, H. Xiang, X. Xia, Y. Xu, and
+W. Dou, “Cmclrec: cross-modal contrastive learning for user cold-
+start sequential recommendation,” in SIGIR, 2024, pp. 1589–1598.
+[46] H. Zhou, Z. Jia, H. Zhu, and Z. Zhang, “Cllp: Contrastive learning
+framework based on latent preferences for next poi recommenda-
+tion,” in SIGIR, 2024, pp. 1473–1482.
+[47] J. Wu, X. Wang, X. Gao, J. Chen, H. Fu, and T. Qiu, “On the
+effectiveness of sampled softmax loss for item recommendation,”
+ACM Transactions on Information Systems, pp. 1–26, 2024.
+[48] A. v. d. Oord, Y. Li, and O. Vinyals, “Representation learning
+with contrastive predictive coding,” arXiv preprint arXiv:1807.03748,
+2018.
+[49] J. Wu, X. Wang, F. Feng, X. He, L. Chen, J. Lian, and X. Xie, “Self-
+supervised graph learning for recommendation,” in SIGIR, 2021,
+pp. 726–735.
+15
+[50] S. Zhang, L. Chen, C. Wang, S. Li, and H. Xiong, “Temporal graph
+contrastive learning for sequential recommendation,” in AAAI,
+2024, pp. 9359–9367.
+[51] J. Xia, L. Wu, G. Wang, J. Chen, and S. Z. Li, “Progcl: Rethinking
+hard negative mining in graph contrastive learning,” in ICML, 2022,
+pp. 24 332–24 346.
+[52] X. Cai, C. Huang, L. Xia, and X. Ren, “Lightgcl: Simple yet effective
+graph contrastive learning for recommendation,” ICLR, 2023.
+[53] R. A. Bradley and M. E. Terry, “Rank analysis of incomplete block
+designs: I. the method of paired comparisons,” Biometrika, pp. 324–
+345, 1952.
+[54] Z. Lin, C. Tian, Y. Hou, and W. X. Zhao, “Improving graph
+collaborative filtering with neighborhood-enriched contrastive
+learning,” in WWW, 2022, pp. 2320–2329.
+[55] T. Huang, Y. Dong, M. Ding, Z. Yang, W. Feng, X. Wang, and J. Tang,
+“Mixgcf: An improved training method for graph neural network-
+based recommender systems,” in SIGKDD, 2021, p. 665–674.
+[56] F. M. Harper and J. A. Konstan, “The movielens datasets: History
+and context,” Acm transactions on interactive intelligent systems (tiis),
+pp. 1–19, 2015.
+[57] A. Gruson, P. Chandar, C. Charbuillet, J. McInerney, S. Hansen,
+D. Tardieu, and B. Carterette, “Offline evaluation to make decisions
+about playlistrecommendation algorithms,” in WSDM, 2019, p.
+420–428.
+[58] Q. Wan, X. He, X. Wang, J. Wu, W. Guo, and R. Tang, “Cross
+pairwise ranking for unbiased item recommendation,” in WWW,
+2022, pp. 2370–2378.
+[59] C.-Y. Chuang, J. Robinson, Y.-C. Lin, A. Torralba, and S. Jegelka,
+“Debiased contrastive learning,” in NeurIPS, 2020, pp. 8765–8775.
+[60] Y. Saito, “Unbiased pairwise learning from biased implicit feed-
+back,” in SIGIR, 2020, pp. 5–12.
+[61] J. Robinson, C. Ching-Yao, S. Sra, and S. Jegelka, “Contrastive
+learning with hard negative samples,” in ICLR, 2021.
+[62] A. Zhang, L. Sheng, Z. Cai, X. Wang, and T.-S. Chua, “Empowering
+collaborative filtering with principled adversarial contrastive loss,”
+in NeurIPS, 2024, pp. 6242–6266.
+Bin Liu received the Ph.D. degree from the
+School of Electronic Information and Commu-
+nications, Huazhong University of Science and
+Technology, Wuhan, China, in 2023. He is cur-
+rently affiliated with the School of Computing
+and Artificial Intelligence, Southwest Jiaotong
+University, Chengdu, China. He has published
+over 10 academic papers in top journals and
+conferences, including IEEE TPAMI, IEEE TKDE,
+IEEE ICDE. His research focuses on developing
+self-supervised and statistical machine learning
+techniques to advance information retrieval, ranking, and classification.
+Xiaohong Liu (Member, IEEE) received the Ph.D.
+degree in electrical and computer engineering
+from McMaster University, Canada, in 2021. He is
+currently an associate professor with the School
+of Computer Science, Shanghai Jiao Tong Univer-
+sity, China. His research interests lie in computer
+vision and multimedia. He has published over 100
+academic papers in top journals and conferences,
+and has been recognized among the Stanford
+Top 2% Scientists (2025), the Microsoft Research
+Asia StarTrack Scholars(2024), Chinese Govern-
+ment Award for Outstanding Self-financed Students Abroad (2021), and
+Borealis AI Fellowships (2020). He serves as an associate editor of
+the ACM Transactions on Multimedia Computing, Communications, and
+Applications.
+
+--- PAGE 16 ---
+IEEE TPAMI, 2026. DOI: 10.1109/TPAMI.2026.3672705 Qin Luo received the B.S. degree from School
+of Electronic Information and Communications,
+Huazhong University of Science and Technology
+(HUST), Wuhan, China, in 2023. He is currently
+working toward the M.S. degree with the School
+of Electronic Information and Communications,
+Huazhong University of Science and Technology
+(HUST). He has published paper in IEEE Trans-
+actions on Knowledge and Data Engineering.
+His research interests include machine learning,
+artificial intelligence, and recommender systems.
+Ziqiao Shang received the M.Eng. degree from
+the School of Electronic Information and Commu-
+nications, Huazhong University of Science and
+Technology, Wuhan, China, in 2024. His research
+interests primarily focus on facial-related com-
+puter vision tasks, including facial action unit
+detection and micro-expression recognition. He
+is currently pursuing the Ph.D. degree with the
+School of Intelligence Science and Technology,
+Nanjing University, Suzhou, China, under the
+supervision of Professor Lan-Zhe Guo.
+Jielei Chu (Senior Member, IEEE) Jielei Chu
+received the Ph.D. degrees in computer applica-
+tion and computer science and technology from
+Southwest Jiaotong University,Chengdu, China in
+2020. He serves as Ed- itorial Board Members for
+Scientific Reports. He has published more than
+40 scientific papers, including IEEE Transactions
+on Pattern Analysis and Machine Intelligence,
+IEEE Transactions on Knowledge and Data Engi-
+neering, IEEE Transactions on Cybernetics and
+IEEE Transactions on Multimedia. His research
+interests include Deep Learning, Semi-supervised Learning, Federated
+Learning and Brain-Inspired Intelligence.
+Lin Ma received the B.Sand M.S. degrees from
+the School of Information Science and Technol-
+ogy, Southwest Jiaotong University (SWJTU),
+SiChuan, China, in 2002 and 2007, respectively.
+He is currently a Associate Professor with the
+School of Transportation and Logistics, SWJTU.
+His research interests include machine learning,
+optimization method, intelligent transportation,
+multimodal freight transport.
+Zhaoyu Li is currently a senior engineer and
+the department head of CREC R&D Center for
+Carbon Peaking and Carbon Neutrality of China
+Railway Group Limited. He is also a post-doctoral
+researcher in China Railway Group Limited and
+Southwest Jiaotong University, from 2023. He
+received his B.E. degree in civil engineering and
+M.E. degree in bridge and tunnel engineering
+from Southwest Jiaotong University, China, in
+2012 and 2015, respectively, and the Ph.D. de-
+gree in Mechanical Engineering from the Univer-
+sity of Auckland, New Zealand, in 2022. His research interests include
+machine learning, vibration energy harvesting, self-powered wireless
+sensor network, the CCUS and other intelligent systems and technologies
+for carbon neutrality.
+16
+Fei Teng (Member, IEEE) received the BS and
+MS degrees from the Southwest Jiaotong Uni-
+versity, China, in 2006 and 2008, respectively.
+She received her Ph.D. at Ecole Centrale Paris
+in France in 2011. She is currently a professor
+at the School of Computing and Artificial Intel-
+ligence, Southwest Jiaotong University. She is
+the reviewer of the IEEE Journal of Biomedical
+and Health Informatics, Information Sciences,
+and IEEE Transactions on Computers. She has
+authored or co-authored over 60 research papers
+in refereed journals and conferences. Her research interests include big
+data mining and service computing..
+Guangtao Zhai (Fellow, IEEE) received the
+B.E. and M.E. degrees from Shandong Univer-
+sity,Shandong,China, in2001and 2004, respec-
+tively, and the Ph.D. degree from Shang-
+hai Jiao Tong University, Shanghai, China, in
+2009.From 2008 to2009, he was a Visiting Stu-
+dent with the Department of Electrical and Com-
+puter Engineering, McMaster University, Hamil-
+ton,ON,Canada,where he was a Postdoctoral
+Fellow from 2010to 2012. From2012 to 2013,
+he was a Humboldt Research Fellow with the
+Institute of Multimedia Communication and Signal Processing, Friedrich
+Alexander University of Erlangen-Nuremberg, Germany. He is currently
+a Professor at the Department of Electronics Engineering, Shanghai
+Jiao Tong University. He is a member of IEEE CAS VSPC TC and
+MSA TC. He has received multiple international and domestic research
+awards, including the Best Paper Award of IEEECVPR DynaVis Work-
+shop 2020, the EasternScholarand Dawn program professorship of
+Shanghai, theNSFC Excellent Young Researcher Program, and the
+National Top Young ResearcherAward. He is serving as the Editor-in-
+Chief for Displays (Elsevier) and is on the Editorial Board for Digital Signal
+Processing(Elsevier) and Science China:Information Science.
+Tianrui Li (Senior Member, IEEE) received the
+BS, MS, and PhD degrees from Southwest Jiao-
+tong University, Chengdu, China, in 1992, 1995,
+and 2002, respectively. He was a Postdoctoral
+Researcher with SCK•CEN, Belgium, from 2005
+to 2006. He is currently a Professor and the
+Director of the Key Laboratory of Cloud Com-
+puting and Intelligent Techniques, Southwest
+Jiaotong University. He serves as Editor-in-Chief
+of Human-Centric Intelligent Systems, Editor of
+Information Fusion and Associate Editor of ACM
+Transactions on Intelligent Systems and Technology. He has authored
+or coauthored more than 500 research papers in refereed journals (e.g.
+IEEE TPAMI, IJCV, IEEE TKDE) and conferences (e.g. CVPR, ICCV,
+KDD). His research interests include big data, cloud computing, data
+mining, granular computing, and rough sets. He is a Fellow of IRSS and
+Senior Member of the ACM and IEEE.

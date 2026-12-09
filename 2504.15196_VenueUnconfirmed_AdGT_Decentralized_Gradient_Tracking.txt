@@ -1,0 +1,2128 @@
+ADGT: DECENTRALIZED GRADIENT TRACKING WITH
+ADAPTIVE PER-AGENT STEPSIZES∗†
+A PREPRINT
+Diyako Ghaderyan
+Department of Information and Communications Engineering, Aalto University
+02150 Espoo, Finland
+diyako.ghaderyan@aalto.fi
+Stefan Werner
+Department of Electronic Systems, Faculty of Information Technology and Electrical Engineering,
+Norwegian University of Science and Technology (NTNU), 7034 Trondheim, Norway
+and Department of Information and Communications Engineering, Aalto University, 02150 Espoo, Finland
+stefan.werner@ntnu.no
+ABSTRACT
+In decentralized optimization, gradient-tracking methods typically rely on a single global stepsize.
+This choice can be conservative when agents have local objectives with different smoothness con-
+stants, since the stepsize must remain stable for the agent with the largest smoothness constant.
+This paper proposes AdGT, a decentralized gradient-tracking method in which each agent adapts its
+own stepsize using local gradient variation and a single global safety factor. The method reduces
+ﬁxed-stepsize tuning effort and allows agents to exploit local smoothness information during the
+iterations. For smooth and strongly convex local objectives over undirected networks, we prove that
+the analyzed AdGT update converges linearly to the exact consensus optimizer. We also study two
+adaptive stepsize updates that use changes in the gradient-tracking direction. We characterize when
+the corresponding candidate determines the stepsize and prove conditional lower and upper stepsize
+bounds and linear convergence under an additional relative tracking-disagreement condition. Exper-
+iments on logistic regression, ridge regression, synthetic quadratic problems, and a linear-regression
+benchmark against state-of-the-art decentralized solvers show that AdGT often reaches a given accu-
+racy in fewer iterations or gradient evaluations than tuned ﬁxed-stepsize GT and the tested baselines,
+especially under heterogeneous local smoothness. In the topology experiments, each tested AdGT
+update uses one common safety factor across all graphs, whereas the ﬁxed GT stepsize is tuned
+separately for each graph and seed.
+Keywords Adaptive stepsize, decentralized optimization, gradient tracking, consensus.
+1
+Introduction
+Recent advances in artiﬁcial intelligence and communication technologies have accelerated the adoption of distributed
+optimization techniques to solve large-scale problems. These methods allow individual agents to perform local com-
+putations and share information with their neighbors, which is particularly advantageous when data is stored across
+distributed locations or partitioned across multiple servers to improve training efﬁciency. Key challenges in decen-
+tralized optimization include maintaining data privacy, ensuring algorithmic scalability, and achieving robustness to
+∗This work was partially supported by the Research Council of Finland (Grant 354523). We acknowledge the computational
+resources provided by the Aalto Science-IT project.
+††This work has been submitted to the IEEE for possible publication. Copyright may be transferred without notice, after which
+this version may no longer be accessible.
+arXiv:2504.15196v5  [math.OC]  14 Sep 2026
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+network and system-level disturbances. Distributed optimization has found widespread applications in areas such as
+machine learning [1, 2] and control systems [3]. Large-scale prediction problems in ﬁnance provide further examples
+of data-intensive learning applications [4]. A common objective in distributed optimization is to solve the consensus
+problem, which can be formulated as:
+x∗∈argmin
+x∈Rp
+¯f(x)≜1
+n
+n
+X
+i=1
+fi(x),
+(1)
+where the objective function
+¯f represents the average of all individual cost functions {fi}n
+i=1, with fi : Rp →R
+being the private function of agent i.
+Building on the foundational work of [5], the authors of [6] introduced a distributed (sub)gradient method for solving
+the consensus problem in (1). When each local function fi is convex, the method achieves sublinear convergence. This
+relatively slow rate is a known limitation of subgradient methods and is largely due to the use of diminishing stepsizes.
+To improve convergence, [7] proposed an accelerated method that assumes bounded and Lipschitz continuous gradi-
+ents. By incorporating Nesterovs acceleration technique, they obtained a convergence rate of O(log(k)/k2), which
+signiﬁcantly outperforms standard subgradient methods. Under similar assumptions, EXTRA [8] was developed for
+smooth convex functions with Lipschitz gradients. This method uses a ﬁxed stepsize and introduces a correction term
+involving the difference between consecutive gradients. It achieves a convergence rate of O(1/k), which improves
+to linear convergence when the objective functions are strongly convex. In addition, the work in [9] investigated a
+proximal-gradient method for decentralized optimization. In [10], the authors proposed the Exact Diffusion method
+that was shown to achieve linear convergence under standard assumptions.
+In addition to gradient-based methods, several distributed algorithms have been developed based on the alternating di-
+rection method of multipliers (ADMM). These approaches are known for their strong convergence guarantees and abil-
+ity to handle more complex and structured optimization problems. Notable examples include [11, 12, 13, 14], which
+address general consensus optimization settings. Furthermore, several ADMM-based methods have been proposed for
+solving composite convex objectives [15, 16], as well as for problems involving complicated constraints [17, 18].
+Gradient tracking methods (GT) [19, 20, 21, 22, 23] form a widely studied class of algorithms in decentralized op-
+timization. These methods introduce an auxiliary variable to estimate the global gradient by locally tracking the
+average gradient across the network. This mechanism enables their performance to closely match that of centralized
+algorithms, which often exhibit linear convergence rates. These techniques have been effectively adapted to a wide
+range of challenging settings, including directed and time-varying communication graphs, asynchronous computation,
+composite optimization problems, and even nonconvex objectives; see, for instance, [21, 24, 25, 26, 27, 28, 29, 30, 31,
+32, 33, 34, 35, 36]. More recently, [37] proposed a new approach that incorporates gradient tracking in an implicit
+way by introducing a novel momentum term, speciﬁcally designed for use over directed networks. To improve conver-
+gence rates and computational complexity, a variety of accelerated decentralized gradient-based methods have been
+proposed; see, for example, [38, 39, 40, 41, 42, 43, 44, 45, 46, 47].
+However, a single ﬁxed stepsize can be overly conservative when the local objectives have different smoothness con-
+stants or condition numbers. In standard ﬁxed-stepsize GT analyses, the admissible common stepsize depends on
+global objective and network constants and, in particular, must be small enough for the agent with the largest local
+smoothness constant. Consequently, agents with smoother local objectives cannot take advantage of larger steps, and
+a small number of restrictive agents can slow the convergence of the entire network. Gradient-tracking methods with
+uncoordinated, agent-dependent stepsizes have been studied over both undirected and directed graphs [23, 48, 49].
+Nevertheless, selecting and tuning a separate ﬁxed stepsize for every agent remains difﬁcult and becomes impractical
+in large decentralized networks. These observations motivate the following question:
+Can each agent automatically adapt its own stepsize at every iteration using only local information, without line
+search or manual per-agent tuning, while preserving convergence and improving practical performance?
+In centralized optimization, this question has been studied for convex and strongly convex objectives. In particular, [50]
+proposed an adaptive gradient method based on two main principles: the stepsize should not increase too quickly,
+and it should not be too large for the observed local smoothness. The method estimates local smoothness from
+successive iterates and gradients, without requiring function-value evaluations or line search. Because the observed
+local smoothness can be smaller than a global smoothness bound, the method can use larger steps while retaining
+convergence guarantees. Several extensions have developed less conservative stepsize updates or adaptive proximal-
+gradient methods; see, for example, [51, 52, 53].
+Adaptive stepsize methods have also received increasing attention in federated learning, including client adaptivity
+and adaptive server optimizers [54, 55, 56]. In particular, building on [50], [57] allows each client to automatically
+select its own stepsize using a local smoothness estimate.
+2
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+These developments suggest that adaptation to local smoothness may be particularly useful in decentralized optimiza-
+tion, where agents can have different local objectives and communicate only with their neighbors. This leads to a
+second question:
+Can adaptive per-agent stepsizes provide especially large practical gains in decentralized networks when the local
+objectives have different smoothness constants?
+In this paper, we address these questions by proposing an adaptive gradient-tracking method, termed AdGT, and
+by studying when per-agent stepsize adaptation is most beneﬁcial. During the preparation of this work, a related
+decentralized adaptive method was proposed in [58]. Both methods select per-agent stepsizes using locally available
+information, but their updates differ. The update in [58] combines a local smoothness estimate, the norm of the gradient
+tracker, and a ﬁxed growth factor. AdGT uses a history-dependent growth-control candidate and, in (10) and (12), a
+tracking-based candidate deﬁned from the change in the gradient-tracking direction. Both analyses establish uniform
+lower and upper stepsize bounds; see Lemma 1 and [58, Lemma 1]. The method in [58] converges to a neighborhood
+of the optimizer, whereas the main AdGT update converges linearly to the exact consensus optimizer. In our analysis,
+the consensus, gradient-tracking, and optimality errors form one error vector satisfying a linear recursion; contraction
+of this recursion drives all three errors to zero.
+Contributions: The main contributions are as follows.
+• We propose AdGT, a decentralized gradient-tracking method in which each agent adapts its stepsize using
+local gradient information and a common safety factor. AdGT requires neither line search nor per-agent
+stepsize tuning. Relative to standard adapt-then-combine GT, it requires no additional communication round
+and exchanges the same two p-dimensional vectors per iteration. For its main update, we establish uniform
+lower and upper stepsize bounds and prove exact linear convergence to the consensus optimizer under the
+stated assumptions.
+• We develop two additional stepsize updates based on changes in the gradient-tracking direction. We charac-
+terize when the tracking-based candidate determines the next stepsize and derive a one-step bound showing
+how the observed change in this direction limits the selected stepsize. Under an additional relative tracking-
+disagreement condition, we establish uniform stepsize bounds and prove linear convergence for both updates.
+• We evaluate AdGT on real and synthetic problems under different graph topologies and levels of local smooth-
+ness heterogeneity. Empirically, AdGT reduces graph-dependent tuning and often reaches a given residual
+level in fewer iterations than tuned ﬁxed-stepsize GT. The quadratic experiments show larger gains when
+only a small subset of agents has large local smoothness constants: the performance gap between AdGT and
+GT increases, whereas the corresponding AdGD–GD gap changes much less.
+The remainder of this paper is organized as follows. Section II presents AdGT and its adaptive per-agent stepsize
+updates. Section III gives the convergence analysis, including the conditional results for (10) and (12). Section IV
+reports numerical results on real and synthetic problems under different network topologies and levels of heterogeneity.
+Section V concludes the paper and discusses future work.
+Notation: Throughout the paper, we use the notation ∥·∥to denote the Euclidean 2-norm for vectors and the Frobenius
+norm for matrices. In particular, for any matrices A and B,
+∥AB∥≤|||A||| ∥B∥,
+where ∥· ∥denotes the Frobenius norm and |||·||| the spectral norm.3
+2
+Design of AdGT
+Consider the consensus optimization problem described by (1) over a communication network represented by an
+undirected connected graph G = (V, E). The graph consists of a set of nodes (agents) V = {1, 2, . . . , n} and a set of
+edges E. Each node i ∈V has an individual cost function fi : Rp →R, which is only accessible to that node.
+For each node, i ∈V, Ni = {j ∈V : (j, i) ∈E} ∪{i} is the set of neighbors of agent i. i.e., all nodes that
+can communicate directly with node i. Additionally, W = [wij] ∈Rn×n is a symmetric doubly-stochastic matrix
+satisfying:
+wij =
+
+> 0,
+j ∈Ni,
+0,
+otherwise;
+X
+j∈V
+wij = 1,
+∀i∈V.
+(2)
+3See [59], Problem 5.6.P20 and the proof of Theorem 7.4.10.1.
+3
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+which ensures that the weights sum to one across both rows and columns.
+Throughout the paper, we make the following assumptions.
+Assumption 1. G is undirected and connected.
+Remark 1. Let λ1 ≥λ2 ≥· · · ≥λn denote the eigenvalues of W. Since G is connected and W is symmetric and
+doubly stochastic with positive diagonal entries, λ1 = 1 and |λi| < 1 for i = 2, . . . , n. Deﬁne
+f
+W = W −11⊤
+n ,
+λ := max{|λ2|, |λn|}.
+Then
+
+
+f
+W
+
+
+ = λ < 1.
+Assumption 2. For every i ∈V, the local function fi is Li-smooth, i.e., it is differentiable with a Lipschitz gradient:
+∥∇fi(x) −∇fi(x′)∥≤Li∥x −x′∥,
+∀x, x′ ∈Rp.
+(3)
+Remark 2. The Lipschitz constant of ∇f is given by L = maxi Li, where Li is the Lipschitz constant of the local
+function fi.
+Assumption 3. For all i ∈V, fi is µi-strongly convex, i.e.,
+fi(y) ≥fi(x) + ∇fi(x)⊤(y −x) + µi
+2 ∥y −x∥2
+(4)
+for some µi > 0 and all x, y ∈Rp.
+Remark 3. Under Assumption 3, the optimal solution to (1) is unique, denoted by x∗.
+Remark 4. Throughout the analysis, we use
+µ ≜min
+i∈V µi.
+Deﬁnition 1. Deﬁne x ≜[x1, . . . , xn]⊤∈Rn×p and y ≜[y1, . . . , yn]⊤∈Rn×p, where xi, yi ∈Rp are the local
+variables of agent i ∈V ≜{1, . . . , n}, and in an algorithmic framework, their values at iteration k ≥0 are xk
+i and yk
+i
+for i ∈V. Let f : Rn×p →R be a function of local variables {xi}i∈V such that f(x) ≜P
+i∈V fi(xi) for x ∈Rn×p
+and ∇f(x) ≜[∇f1(x1), ..., ∇fn(xn)]⊤∈Rn×p, where ∇fi(xi) ∈Rp denotes the gradient of fi at xi ∈Rp. Deﬁne
+¯x ≜1
+n1⊤x ∈R1×p, ¯y ≜1
+n1⊤y ∈R1×p, ¯x ≜1¯x ∈Rn×p, ¯y ≜1¯y ∈Rn×p, ∇f(¯x) ≜[∇f1(¯x), . . . , ∇fn(¯x)]⊤∈
+Rn×p, ∇f(x∗) ≜[∇f1(x∗), . . . , ∇fn(x∗)]⊤∈Rn×p.
+We next propose a decentralized optimization algorithm, AdGT, to solve the consensus optimization problem in (1).
+Algorithm 1 AdGT
+Input: x0
+i ∈Rp, ∀i ∈V
+1: y0
+i = ∇fi(x0
+i ), α0
+i > 0, γ > 0, θ0
+i = 0, for i ∈V
+2: for all k = 0, 1, . . . do
+3:
+Each agent i ∈V independently performs:
+4:
+xk+1
+i
+= P
+j∈Ni
+wij
+ xk
+j −αk
+j yk
+j
+
+5:
+yk+1
+i
+= P
+j∈Ni
+wijyk
+j + ∇fi(xk+1
+i
+) −∇fi(xk
+i )
+6:
+Update αk+1
+i
+using (8), (10), or (12).
+7:
+θk+1
+i
+= αk+1
+i
+αk
+i
+8: end for
+In Algorithm 1, α0
+i > 0 is the initial local stepsize used in the ﬁrst primal update. Each agent then updates its stepsize
+locally using one of the adaptive updates below. For k ≥1, θk
+i = αk
+i /αk−1
+i
+is the ratio of two consecutive stepsizes
+and appears in the term that controls stepsize growth.
+4
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+2.1
+Adaptive Stepsize Design
+The adaptive stepsize updates in Algorithm 1 build on the centralized adaptive gradient method in [50], which uses
+αk+1 = min
+
+∥xk+1 −xk∥
+2∥∇f(xk+1) −∇f(xk)∥,
+p
+1 + θk αk
+
+,
+(5)
+where θk = αk/αk−1. The ﬁrst term selects the stepsize using the local smoothness observed from two consecutive
+iterates and gradients, while the second limits how quickly the stepsize can increase.
+In decentralized gradient tracking, the primal update uses the local gradient tracker yk
+i rather than only the local
+gradient. This direction depends on both the local objective and information received from neighboring agents. Con-
+sequently, local gradient variation alone may not fully describe the change in the direction used in the primal update.
+A related decentralized adaptive method was proposed in [58] with
+αk+1
+i
+= min
+(
+1
+2Lk
+fi
+,
+1
+∥yk+1
+i
+∥
+,
+√
+2 αk
+i
+)
+,
+(6)
+where
+Lk
+fi = ∥∇fi(xk+1
+i
+) −∇fi(xk
+i )∥
+∥xk+1
+i
+−xk
+i ∥
+.
+(7)
+The quantity Lk
+fi estimates the local Lipschitz constant of ∇fi from two consecutive iterates and gradients. Throughout
+the paper, we call it the local smoothness estimate. Update (6) combines this estimate, a term based on the norm of
+the gradient tracker, and a ﬁxed limit on stepsize growth. Its analysis guarantees convergence to a neighborhood of
+the optimizer. In our experiments, we observed numerical instability for this method in some settings with few local
+samples or sparse network connectivity.
+Motivated by (5), AdGT introduces a common safety factor and a history-dependent limit on stepsize growth. The
+update used in the main convergence analysis is
+αk+1
+i
+= min
+(
+1
+2γLk
+fi
+,
+q
+1 + θk
+i αk
+i
+)
+,
+(8)
+for every agent and k ≥0, with θ0
+i = 0. Here, γ > 0 is the common safety factor; see Remark 6. We call 1/(2γLk
+fi) the
+local-gradient candidate and
+p
+1 + θk
+i αk
+i the growth-control candidate. The ﬁrst uses the local smoothness estimate,
+while the second prevents a rapid increase in the stepsize. At k = 0, update (8) becomes
+α1
+i = min
+(
+1
+2γL0
+fi
+, α0
+i
+)
+.
+(9)
+Update (8) uses the change in the local gradient. To also account for the change in the direction used in the primal
+update, deﬁne
+Lk
+yi = ∥yk+1
+i
+−yk
+i ∥
+∥xk+1
+i
+−xk
+i ∥
+.
+We call Lk
+yi the tracking-direction variation estimate and 1/(2γLk
+yi) the tracking-based candidate. Using this candi-
+date together with the growth-control candidate gives
+αk+1
+i
+= min
+
+1
+2γLkyi
+,
+q
+1 + θk
+i αk
+i
+
+.
+(10)
+The gradient trackers preserve the average-gradient identity
+¯yk = 1
+n
+n
+X
+i=1
+∇fi(xk
+i );
+(11)
+see [22]. Thus, Lk
+yi measures the change in the local gradient-tracking direction relative to the local primal change.
+5
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+Update (10) isolates the effect of the tracking-based candidate. However, the local-gradient change and the consensus
+correction in the tracking update may partly cancel. In this case, Lk
+yi can become small and its candidate can become
+large. We therefore also consider
+αk+1
+i
+= min
+(
+1
+2γLk
+fi
+,
+1
+2γLkyi
+,
+q
+1 + θk
+i αk
+i
+)
+,
+(12)
+which retains the local-gradient candidate while also using the change in the gradient-tracking direction.
+For any of the three updates, if ∥xk+1
+i
+−xk
+i ∥= 0 for some k ≥1, we set αk+1
+i
+= αk
+i . If this denominator is nonzero
+but the numerator deﬁning Lk
+fi or Lk
+yi is zero, the corresponding candidate is interpreted as +∞and omitted from the
+minimum. The quantities required by the selected update at k = 0 are assumed to be well deﬁned.
+Since updates (10) and (12) both contain the tracking-based candidate, we refer to them collectively as the tracking-
+aware updates. The main convergence theorem covers update (8). Remark 5 explains the role of the tracking-based
+candidate, while Proposition 1 provides conditional stepsize bounds and convergence results for the tracking-aware
+updates.
+Remark 5. For ∥xk+1
+i
+−xk
+i ∥> 0, deﬁne
+gk
+i = ∇fi(xk+1
+i
+) −∇fi(xk
+i ),
+rk
+i =
+X
+j
+wij(yk
+j −yk
+i ),
+where rk
+i is the consensus correction produced by averaging the neighboring tracking variables. The tracking update
+gives
+yk+1
+i
+−yk
+i = gk
+i + rk
+i ,
+and hence
+(Lk
+yi)2 −(Lk
+fi)2 = 2⟨gk
+i , rk
+i ⟩+ ∥rk
+i ∥2
+∥xk+1
+i
+−xk
+i ∥2
+.
+Therefore,
+1
+2γLkyi
+≤
+1
+2γLk
+fi
+⇐⇒
+2⟨gk
+i , rk
+i ⟩+ ∥rk
+i ∥2 ≥0.
+For update (12), the tracking-based candidate is selected, possibly with a tie, when
+2⟨gk
+i , rk
+i ⟩+ ∥rk
+i ∥2 ≥0
+and
+1
+2γLkyi
+≤
+q
+1 + θk
+i αk
+i .
+When both inequalities are strict, it uniquely determines the next stepsize. Moreover, update (12) contains the two
+candidates in (8) and adds the tracking-based candidate. Thus, when the two updates are evaluated at the same state
+with the same αk
+i , θk
+i , and γ, update (12) cannot produce a larger next stepsize.
+Update (12) also satisﬁes
+2γαk+1
+i
+∥yk+1
+i
+−yk
+i ∥≤∥xk+1
+i
+−xk
+i ∥.
+Thus, a larger change in the gradient-tracking direction relative to the local primal change places a smaller upper
+bound on the next stepsize.
+For update (10), the local-gradient candidate is absent. Therefore, the tracking-based candidate is selected, possibly
+with a tie, when
+1
+2γLkyi
+≤
+q
+1 + θk
+i αk
+i ,
+and the same one-step bound holds. Unlike (12), however, (10) does not retain the local-gradient candidate when Lk
+yi
+becomes small. These statements concern one update from a common state and do not order the complete trajectories
+or convergence rates of the different updates.
+Section 4.1 reports which candidate is selected, Remark 7 introduces clipping, and Proposition 1 gives conditional
+stepsize bounds and convergence results for the original unclipped updates.
+Remark 6. The parameter γ is a common safety factor, not the ﬁxed stepsize used by standard GT. Increasing γ
+decreases the local-gradient and tracking-based candidate stepsizes, while the selected stepsizes remain agent- and
+iteration-dependent. Section III gives sufﬁcient worst-case conditions on γ. In the experiments, γ is selected from a
+small common set, whereas the ﬁxed GT stepsize is tuned separately for each graph.
+6
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+For k ≥0, the primal and gradient-tracking recursions of AdGT can be written compactly as
+xk+1 = W
+
+xk −Dkyk
+(13)
+yk+1 = Wyk + ∇f(xk+1) −∇f(xk)
+(14)
+where Dk = diag(αk
+1, . . . , αk
+n) contains the agents’ stepsizes. The matrix D0 contains the initial stepsizes used in the
+ﬁrst update, whereas the convergence analysis uses the adaptive stepsizes Dk for k ≥1.
+Relative to standard adapt-then-combine GT, AdGT requires no extra communication round: at iteration k, agent j
+broadcasts the two p-dimensional vectors xk
+j −αk
+j yk
+j and yk
+j . Thus, AdGT does not increase the order of the vector
+communication payload. Its additional local cost consists only of vector differences, norm evaluations, and scalar
+updates for αk
+i and θk
+i , which is O(p) per agent and iteration; Lk
+yi is computed from quantities already available after
+the tracking update.
+3
+Main Results
+This section proves linear convergence of AdGT with update (8). The proof ﬁrst establishes uniform stepsize bounds
+and then combines the consensus, gradient-tracking, and optimality errors in a linear recursion. The resulting rate is a
+conservative worst-case guarantee.
+Proposition 1 applies the same error recursions to updates (10) and (12) under an additional relative tracking-
+disagreement condition. This condition is not implied by Assumptions 1–3.
+We ﬁrst show that the adaptive stepsizes generated by AdGT remain uniformly bounded, a property that is essential
+for the convergence analysis.
+Lemma 1. Suppose Assumptions 2 and 3 hold. Let {αk
+i }k≥1 be generated by Algorithm 1 with update (8). Assume
+that L0
+fi is well deﬁned for every agent i, and that the initial stepsize satisﬁes α0
+i ≥1/(2γLi). Then, for every i ∈V
+and all k ≥1,
+1
+2γL ≤αk
+i ≤
+1
+2γµ.
+(15)
+The proof is given in Appendix A. Deﬁning
+αmax ≜
+sup
+i∈V, k≥1
+αk
+i .
+Lemma 1 gives
+1
+2γL ≤αmax ≤
+1
+2γµ.
+(16)
+Remark 7. For numerical diagnostics, we also report the lower-clipped form
+αk+1
+i,clip = max{αi, αk+1
+i,(12)},
+(17)
+where αk+1
+i,(12) denotes the right-hand side of (12) and αi > 0 is a small numerical ﬂoor. This ﬂoor is only a numerical
+safeguard and is not used in the conditional result below.
+For completeness, we restate another technical result; see [22, Lemma 10] for a proof.
+Lemma 2. Let α ∈
+ 0, 2
+L
+
+and deﬁne
+η ≜max {|1 −Lα|, |1 −µα|} .
+If Assumptions 2 and 3 hold, then for all x ∈Rp,
+x −α 1
+n
+n
+X
+i=1
+∇fi(x) −x∗ ≤η ∥x −x∗∥.
+The next lemma collects the three coupled inequalities used in the convergence proof; they control, respectively, the
+consensus error, the gradient-tracking error, and the optimality error.
+7
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+Lemma 3. Suppose Assumptions 1–3 hold. Let γ ≥L
+µ . Then, for all k ≥1, the AdGT iterates satisfy
+∥xk+1 −¯xk+1∥≤(λ + λαmaxL)∥xk −¯xk∥+ λαmax∥yk −¯yk∥+ √n λαmaxL∥¯xk −x∗∥,
+(18)
+∥yk+1 −¯yk+1∥≤(λ + Lαmax)∥yk −¯yk∥+ L
+ |||W −I||| + Lαmax
+
+∥xk −¯xk∥+ √n L2αmax∥¯xk −x∗∥, (19)
+∥¯xk+1 −x∗∥≤
+
+1 −
+µ
+2γL
+
+∥¯xk −x∗∥+ Lαmax
+√n ∥¯xk −xk∥+ αmax
+√n ∥yk −¯yk∥.
+(20)
+The proof is given in Appendix B.
+The three errors are mutually coupled, since each bound in Lemma 3 depends on the other two. This is what makes
+a comparison-system argument natural: rather than bounding each error in isolation, we treat them jointly. Once γ
+is chosen so that the associated comparison matrix has spectral radius strictly smaller than one, the coupled errors
+decrease geometrically, which implies exact linear convergence to the consensus optimizer.
+Combining (18)–(20), we obtain
+ek+1 ≤Υ ek,
+∀k ≥1,
+(21)
+where ek and Υ are deﬁned as
+ek =
+
+
+∥xk −¯xk∥
+∥yk −¯yk∥
+∥¯xk −x∗∥
+
+,
+Υ =
+
+
+λ + λαmaxL
+λαmax
+√n λαmaxL
+L
+ |||W −I||| + Lαmax
+
+λ + Lαmax
+√n L2αmax
+L αmax
+√n
+αmax
+√n
+(1 −
+µ
+2γL)
+
+.
+Thus, the convergence analysis reduces to deriving sufﬁcient conditions under which ρ(Υ) < 1.
+In the following, we focus on the nontrivial case λ > 0. If λ = 0, the consensus contribution in the ﬁrst row of the
+comparison system vanishes, and the ﬁrst term in the deﬁnition of ¯α can be omitted.
+Theorem 1. Let the iterates be generated by Algorithm 1 with update (8). Suppose Assumptions 1–3 hold, that L0
+fi is
+well deﬁned for every agent i, and that α0
+i ≥1/(2γLi). Let
+γ > max
+L
+µ ,
+1
+2µ ¯α
+
+,
+where ¯α > 0 is given by
+¯α = min
+(
+(1 −λ) δ1
+λ
+ Lδ1 + 1 + √n Lδ2
+, (1 −λ) −L|||W −I||| δ1
+L
+ Lδ1 + 1 + √n Lδ2
+
+)
+,
+(22)
+s.t.
+0 < δ1 <
+(1 −λ)
+L|||W −I||| ,
+δ2 >
+ L
+√nδ1 +
+1
+√n
+ L
+µ2 .
+(23)
+Then the spectral radius satisﬁes ρ(Υ) < 1.
+The proof is given in Appendix C.
+Remark 8. The bound on γ in Theorem 1 is sufﬁcient but conservative and is not a practical tuning rule. It uses only
+uniform stepsize bounds; Remarks 9 and 10 give the derivation. In the experiments, γ is chosen from a small common
+set while each agent still adapts its stepsize; ﬁxed-stepsize GT tunes one step for each graph.
+Remark 9. Theorem 1 gives a constructive way to guarantee ρ(Υ) < 1. First, choose δ1 and δ2 satisfying the
+feasibility conditions in (23); these values determine ¯α through (22). Then any γ satisfying
+γ > max
+L
+µ ,
+1
+2µ ¯α
+
+guarantees ρ(Υ) < 1. One explicit feasible choice is
+δ1 =
+1 −λ
+2L|||W −I|||,
+δ2 = 2
+ L
+√nδ1 +
+1
+√n
+ L
+µ2 .
+(24)
+Here, the factor 1/2 places δ1 strictly below its admissible upper bound in (23), while the factor 2 places δ2 strictly
+above its admissible lower bound. Thus, (24) yields an explicit value of ¯α and, through the bound above, an explicit
+sufﬁcient lower bound on γ.
+8
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+Remark 10. Continuing from the feasible choice in (24), we now derive an explicit sufﬁcient stepsize condition.
+Deﬁne
+T1 =
+(1 −λ)δ1
+λ
+ Lδ1 + 1 + √nLδ2
+,
+T2 = (1 −λ) −L|||W −I|||δ1
+L
+ Lδ1 + 1 + √nLδ2
+ .
+Then ¯α = min{T1, T2}. Hence, to guarantee αmax < ¯α, it is enough to lower bound T1 and T2.
+Substituting (24) and using 0 < 1 −λ < 1, λ < 1, |||W −I||| ≤2, and |||W −I||| ≥1 −λ gives
+T1 ≥
+(1 −λ)2
+5L
+
+1 + 2L2
+µ2
+,
+T2 ≥
+1 −λ
+5L
+
+1 + 2L2
+µ2
+.
+Since 0 < 1 −λ < 1, the ﬁrst lower bound is smaller, and therefore
+¯α ≥
+(1 −λ)2
+5L
+
+1 + 2L2
+µ2
+.
+Writing κ = L/µ gives
+¯α ≥
+(1 −λ)2
+5µκ(1 + 2κ2).
+Therefore, a sufﬁcient stepsize condition is
+αmax <
+(1 −λ)2
+5µκ(1 + 2κ2).
+(25)
+Since Lemma 1 gives αmax ≤1/(2γµ), condition (25) is ensured by
+γ > max
+
+κ, 5κ(1 + 2κ2)
+2(1 −λ)2
+
+.
+This is a sufﬁcient worst-case condition, not a practical tuning rule.
+Remark 11. For comparison, representative sufﬁcient ﬁxed-stepsize bounds for the methods in [22, 21], expressed in
+our notation, are
+αQL = (1 −λ)2
+36µκ2 ,
+αDIGing ≤
+(1 −λ)2
+2µκ(1 + 4√n √κ).
+The sufﬁcient AdGT condition in (25) has the same (1 −λ)2 dependence and scales as O((1 −λ)2/(µκ3)). Its
+dependence on κ is more conservative because our analysis uses uniform lower and upper bounds on the adaptive
+stepsizes. Since these bounds come from different worst-case analyses, they do not rank the practical performance of
+the methods.
+Theorem 2. Let the iterates be generated by Algorithm 1 with update (8). Suppose Assumptions 1–3 hold, that L0
+fi is
+well deﬁned for every agent i, and that α0
+i ≥1/(2γLi). Suppose further that
+γ > max
+L
+µ ,
+1
+2µ ¯α
+
+,
+where ¯α > 0 is deﬁned in (22). Then the sequence {xk} converges linearly to x∗= 1x∗after the initialization step,
+with a rate arbitrarily close to ρ(Υ).
+The proof is given in Appendix D.
+Proposition 1. Suppose Assumptions 1–3 hold and, for each agent i, there is a constant ξi ≥0 such that
+
+X
+j
+wij(yk
+j −yk
+i )
+
+≤ξi∥xk+1
+i
+−xk
+i ∥
+whenever ∥xk+1
+i
+−xk
+i ∥> 0. We refer to this inequality as the relative tracking-disagreement condition. It requires
+the norm of the consensus correction to be at most ξi times the change in agent i’s local decision variable. Assume
+that the quantities required at k = 0 are well deﬁned and α0
+i ≥1/(2γLi).
+9
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+For update (12), the generated stepsizes satisfy
+1
+2γ(Li + ξi) ≤αk
+i ≤
+1
+2γµi
+,
+i ∈V,
+k ≥1.
+Deﬁne
+α =
+1
+2γ maxi(Li + ξi).
+Form a comparison matrix from Υ in (21) by replacing αmax with 1/(2γµ) and its (3, 3) entry with 1 −µα. If
+γ ≥L
+µ
+and this matrix has spectral radius below one, then the iterates generated by (12) converge linearly to 1x∗, with a rate
+arbitrarily close to that spectral radius.
+For update (10), the same lower bound holds. If, in addition, ξi < µi for every agent, then
+1
+2γ(Li + ξi) ≤αk
+i ≤
+1
+2γ(µi −ξi),
+i ∈V,
+k ≥1.
+The same convergence conclusion holds after replacing αmax in (21) with
+1
+2γ mini(µi −ξi),
+keeping the (3, 3) entry equal to 1 −µα, and requiring
+γ ≥
+L
+mini(µi −ξi).
+The displayed conditions on γ ensure the required upper-stepsize bound; linear convergence also requires the corre-
+sponding spectral-radius condition. The proof is in Appendix A.1. The relative tracking-disagreement condition must
+hold whenever the local primal change is nonzero and is not implied by the standing assumptions.
+Remark 12. The adaptive stepsize mechanism is not limited to strongly convex objectives, but the present analysis
+focuses on this case to prove exact linear convergence. Here Assumption 3 is a local strong-convexity assumption:
+each fi is assumed µi-strongly convex. This local assumption gives Lk
+fi ≥µi, which is used to obtain the uniform
+upper bound on the generated stepsizes in Lemma 1. Strong convexity also gives the contraction factor 1 −µα, where
+α > 0 is a uniform lower stepsize bound. For merely convex objectives, this linear-rate argument no longer applies
+directly; a different descent or function-value analysis would be needed, typically yielding a sublinear rate. Extending
+the analysis to the case where only ¯f is strongly convex is left for future work.
+4
+Numerical Results
+This section evaluates whether adaptive per-agent stepsizes reduce tuning effort and improve convergence relative to
+carefully tuned ﬁxed-stepsize GT. Unless otherwise stated, AdGT refers to update (8), which is covered by Theorem 2.
+The convergence guarantees for updates (10) and (12) are conditional on the relative tracking-disagreement condition
+in Proposition 1. We primarily compare with ﬁxed-stepsize Gradient Tracking (GT) and the adaptive decentralized
+method of [58], referred to as Method-DM.
+All methods use the same graph construction, initialization, data split, and stopping criterion within each experiment.
+The topology-comparison and γ-sensitivity experiments report the mean residual over seeds 1, 2, 3, 4. The diagnostic
+plots for individual stepsizes and active-candidate behavior use one representative realization, seed 2. GT is tuned
+separately for each graph and seed, and Method-DM is implemented in its original form from [58].
+The experiments are organized as follows. Section 4.1 studies logistic regression across several graph topologies,
+including sensitivity to γ and active-candidate behavior. Section 4.2 compares AdGT with state-of-the-art decentral-
+ized methods on a linear-regression benchmark. Section 4.3 studies heterogeneous local smoothness, and Section 4.4
+examines the effect of the number of agents and network connectivity.
+10
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+4.1
+Adaptive stepsizes across network topologies
+In this subsection, we study the behavior of the proposed adaptive stepsizes on decentralized logistic regression. This
+experiment has three goals. First, we compare AdGT with carefully tuned ﬁxed-stepsize GT over several graph
+topologies. Second, we study the sensitivity of AdGT to the safety factor γ. Third, we examine which candidate terms
+are active in the combined adaptive update (12).
+Throughout the experiments, AdGT(8), AdGT(10), and AdGT(12) denote stepsize updates (8), (10), and (12), respec-
+tively. The curve labeled clipped AdGT(17) denotes the numerically safeguarded update (17).
+The decentralized logistic regression problem is formulated as
+x∗∈argmin
+x∈Rp f(x) =
+n
+X
+i=1
+fi(x),
+(26)
+where each local function is
+fi(x) =
+mi
+X
+j=1
+log
+
+1 + exp(−yj
+i M j
+i x)
+
++ ρ
+2∥x∥2.
+We use the w8a dataset [60], which contains 49, 749 examples with 300 features. The features are converted to full
+format, standardized using Z-score normalization, and augmented with an intercept term, so p = 301. The network
+consists of n = 16 agents, and each agent receives mi = 25 samples. The regularization parameter is ρ = 10−2. For
+seed s, the data split is generated using data seed 100000 + s, and each graph is generated using its corresponding
+graph seed.
+We test six communication topologies: Star, Cycle, Line, Ladder, and two random graphs. The two random graphs are
+generated using the Ggen code,4 with connectivity parameters per = 0.2 for Random1 and per = 0.6 for Random2.
+The convergence behavior is measured using the normalized residual
+r(k) ≜∥xk −x∗∥
+∥x0 −x∗∥.
+4.1.1
+Comparison across graph topologies
+We ﬁrst compare AdGT with ﬁxed-stepsize GT and Method-DM over six graph topologies. The GT stepsize is
+carefully tuned for each graph and seed, and the best resulting curve is reported. For AdGT, we report AdGT(8) and
+AdGT(12), corresponding to updates (8) and (12), respectively. The topology ﬁgures use γ = 15 for AdGT(8) and
+γ = 4 for AdGT(12), with α0
+i = 10−3 and θ0
+i = 0. These are stable operating points for the two updates. Remark 5
+gives the candidate-level explanation: when Lk
+yi/Lk
+fi is sufﬁciently large, the tracking-based candidate with a smaller
+value of γ can still be no larger than the local-gradient candidate with a larger γ. The common γ = 4 comparison in
+the active-candidate study below isolates this effect under the same safety factor. For ﬁxed-stepsize GT, we perform
+a ﬁne grid search separately for each graph and seed and report the best stable run. The selected stepsizes are listed
+in Table 1, and their variation across graphs and seeds illustrates the graph- and data-dependent tuning required by
+ﬁxed-stepsize GT, which the per-agent adaptive stepsizes of AdGT avoid.
+Figure 1 shows that AdGT matches or outperforms carefully tuned ﬁxed-stepsize GT on the tested topologies, where
+the GT baseline uses the favorable per-graph, per-seed stepsizes of Table 1. Method-DM does not reach the same
+residual level within the plotted iterations on Cycle, Ladder, Random1, and Random2, while the AdGT variants
+decrease the residual more rapidly. The gains are most visible on these harder topologies. On the Line graph, AdGT(8)
+reaches the same residual level in fewer iterations than tuned GT, whereas AdGT(12) gives comparable performance.
+Table 1: Best stable ﬁxed GT stepsizes found by ﬁne grid search for each graph and seed.
+Seed
+Star
+Cycle
+Line
+Ladder
+Random1
+Random2
+1
+0.16
+0.32
+0.13
+0.26
+0.21
+0.21
+2
+0.08
+0.15
+0.11
+0.14
+0.11
+0.13
+3
+0.38
+0.16
+0.09
+0.19
+0.10
+0.22
+4
+0.28
+0.37
+0.10
+0.40
+0.26
+0.21
+4The Ggen code is written by Dr.
+W. Shi; see https://sites.google.com/view/wilburshi/home/research/
+software-a-z-order/graph-tools/ggen.
+11
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+(a) Star
+(b) Cycle
+(c) Line
+(d) Ladder
+(e) Random1, per = 0.2
+(f) Random2, per = 0.6
+Figure 1: Mean residual over seeds 1, 2, 3, 4 for decentralized logistic regression on six network topologies. AdGT(8)
+and AdGT(12) each use one common value of γ across all six topologies, whereas the ﬁxed GT stepsize is tuned
+separately for each graph and seed.
+Two points are important. First, AdGT(8), which is covered by the main convergence theorem, already matches or
+outperforms tuned GT on the tested topologies. Thus, the observed gain does not depend on adding the tracking-
+based candidate. Second, AdGT(12) includes the tracking-based candidate 1/(2γLk
+yi) in addition to the candidates in
+AdGT(8). This term can reduce the next stepsize when the local smoothness estimate does not capture a large change
+in the gradient-tracking direction. The active-candidate study below examines this behavior.
+Figure 2: Adaptive stepsizes of AdGT(12) for agents 2 and 10 on the Line graph, using seed 2 and γ = 4.
+Figure 2 shows the stepsize sequences of two representative agents in the Line graph for the same diagnostic setting
+used later in the active-candidate study: seed 2 and γ = 4. The stepsizes vary across agents and iterations, which
+illustrates the main mechanism of AdGT: agents whose local objective variation permits larger stepsizes can take
+larger updates, while agents with more restrictive local behavior use smaller stepsizes. The persistent variation also
+shows that AdGT does not simply settle on one common ﬁxed stepsize.
+4.1.2
+Sensitivity to the safety factor γ
+We next study the sensitivity of AdGT to the safety factor γ. This experiment is motivated by the fact that γ appears
+explicitly in the adaptive stepsize updates. Unlike the ﬁxed stepsize used in GT, however, γ scales the local-gradient
+12
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+and tracking-based candidate stepsizes but is not itself a stepsize. The actual stepsizes remain agent-dependent and
+iteration-dependent.
+The sensitivity experiment was run on all six topologies; Figure 3 reports four representative cases: Cycle, Line,
+Random2 with per = 0.6, and Star. The omitted Ladder and Random1 plots show the same qualitative behavior.
+The ﬁgure compares AdGT(8), AdGT(10), AdGT(12), and clipped AdGT(17) with γ = 15 and γ = 25. The curves
+show the mean residual over seeds 1, 2, 3, 4. The GT baseline is again tuned separately for each graph and seed and
+reported as the best-per-seed ﬁxed-stepsize baseline. Different line styles and markers are used to distinguish nearly
+overlapping adaptive curves.
+(a) Cycle graph
+(b) Line graph
+(c) Random2, per = 0.6
+(d) Star graph
+Figure 3: Sensitivity of AdGT to γ on four representative topologies. Curves show the mean over seeds 1, 2, 3, 4.
+The results show that, once γ is in a stable range, performance is not highly sensitive to its precise value. The
+two values γ = 15 and γ = 25 give stable behavior for all tested adaptive variants and all six topologies, and
+the four representative panels in Figure 3 show that these variants outperform tuned ﬁxed-stepsize GT. As expected,
+γ = 15 is usually slightly faster and γ = 25 more conservative, but the performance gap between these two values is
+modest compared with the gap between AdGT and tuned GT. In this stable range, clipped AdGT(17) nearly overlaps
+with AdGT(12), which indicates that the numerical ﬂoor does not affect the observed behavior in these sensitivity
+experiments.
+This behavior differs from ﬁxed-stepsize tuning. In GT, the chosen stepsize sets the update magnitude for every agent
+and iteration and must be retuned for each graph and seed. In AdGT, γ only scales locally computed candidates; the
+actual stepsizes still adapt across agents and iterations through Lk
+fi, Lk
+yi, and the growth-control candidate
+p
+1 + θk
+i αk
+i .
+Thus, γ still needs to be selected, but it acts as a safety margin rather than as the stepsize itself. Selecting it from a
+predeﬁned set of candidate values is less delicate than searching for a ﬁxed GT stepsize, while still giving better
+numerical performance in these experiments. Because γ = 15 and γ = 25 already make the candidates conservative,
+this study probes the stable range. The next experiment uses the smaller safety factor γ = 4 to examine a more
+aggressive regime in which AdGT(8) can be unstable and to study the selection of the tracking-based candidate in
+AdGT(12).
+4.1.3
+Candidate selection in AdGT(12)
+Finally, we examine which candidate determines the stepsize in AdGT(12). In particular, we record how often the
+tracking-based candidate 1/(2γLk
+yi) is selected. Unlike the preceding sensitivity study, which uses γ = 15 and γ = 25,
+this diagnostic uses the smaller value γ = 4 to examine a more aggressive setting. We report one representative
+realization with seed 2, matching the stepsize plots in Figure 2.
+Figure 4 reports the results on the Cycle graph. Panel (a) compares AdGT(8), AdGT(10), AdGT(12), and clipped
+AdGT(17) using the same value γ = 4. The remaining panels show which candidate determines the AdGT(12)
+stepsize. The three candidate stepsizes are
+q
+1 + θk
+i αk
+i ,
+1
+2γLk
+fi
+,
+1
+2γLkyi
+,
+which are, respectively, the growth-control candidate, the local-gradient candidate, and the tracking-based candidate.
+Figure 4(a) shows that AdGT(8) exhibits pronounced oscillations and repeated residual increases on the Cycle graph
+at γ = 4. In contrast, AdGT(10), AdGT(12), and clipped AdGT(17) decrease smoothly and reach much smaller
+residuals under the same safety factor. In this representative run, the local smoothness estimate alone does not capture
+all changes in the gradient-tracking direction.
+13
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+(a) Residual comparison
+(b) Active-term fractions
+(c) Active term for agent 1
+(d) Active term for agent 16
+Figure 4: Active-candidate behavior on the Cycle graph, using seed 2 and γ = 4.
+Figure 4(b) shows that the tracking-based candidate is selected for a nonzero fraction of agents, while Figures 4(c)–
+(d) show different selection patterns for agents 1 and 16. Thus, the tracking-based candidate is not redundant and is
+selected by different agents at different iterations. These observations support the one-step mechanism in Remark 5,
+but they do not establish a general ordering of the complete trajectories.
+Together, Figures 1–4 show that AdGT reduces the need for ﬁxed-stepsize tuning, remains stable under moderate
+changes of the safety factor within the tested range, and beneﬁts from the tracking-based candidate in challenging
+network topologies.
+Figure 5: Comparison of decentralized optimization algorithms with AdGT for solving the decentralized linear regres-
+sion problem.
+4.2
+Comparison with State-of-the-Art Decentralized Methods
+This section compares the proposed AdGT algorithm with several state-of-the-art decentralized optimization meth-
+ods. To ensure a fair and reproducible evaluation, we follow the experimental framework and parameter settings of
+Section 5 of [44]. All baseline implementations and data-generation utilities are taken from the ofﬁcial OPTRA repos-
+itory.5 AdGT is incorporated as an additional solver while keeping the original data model, network topology, and
+hyperparameters unchanged; the number of iterations is moderately increased to better illustrate long-term conver-
+gence behavior.
+The test problem is decentralized linear regression,
+min
+x∈Rp ∥Ax −b∥2,
+(27)
+where A = [A1; A2; . . . ; An] ∈Rnm×p with Ai ∈Rm×p, and each agent holds its local data (Ai, bi). Following
+the experimental protocol of [44], we use the same problem dimensions and parameter settings as in that work, and
+5https://github.com/YeTian-93/OPTRA
+14
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+generate A using the correlated Gaussian model of [61] with correlation parameter ω = 0.95. The network consists
+of 20 agents connected via an Erd˝os–Rényi graph with edge probability 0.1. The global smoothness constant Lf is
+computed from the full dataset as in the OPTRA protocol and is used by the comparison methods that require it. AdGT
+does not use Lf to compute its adaptive stepsizes; its local-gradient candidate uses a local smoothness estimate com-
+puted from consecutive iterates and gradients. This benchmark is included to follow the established OPTRA evaluation
+protocol [44] and to compare AdGT with existing decentralized solvers under identical experimental conditions.
+This least-squares benchmark is generally convex rather than strongly convex, and is used to position AdGT against
+widely used decentralized solvers under a standard setup.
+We compare AdGT with both accelerated and non-
+accelerated decentralized algorithms, including OPTRA [44], APM-C [62], Acc-DNGD-NSC [38], EXTRA [8],
+NEXT/DIGing [20, 21], and DPSGD [1]. All methods are evaluated under identical conditions following the pro-
+tocol of [44]. For AdGT, a safety factor of γ = 1 already yields stable and competitive convergence, while γ = 2
+provides slightly faster empirical performance; hence, we report results with γ = 2. We observe nearly identical per-
+formance for AdGT with both adaptive stepsize updates (8) and (12) in this benchmark. Therefore, we report AdGT
+with the local-gradient update (8) in Figure 5.
+Figure 5 reports the objective gap versus total computational effort, communication rounds, and gradient evaluations.
+Over the plotted range, AdGT reaches a given objective gap with lower total computational effort and with fewer
+communication rounds and gradient evaluations than the tested non-accelerated and accelerated baselines. This is
+an empirical comparison under the common OPTRA protocol and does not imply a general worst-case complexity
+ordering. One possible explanation is that several baselines use global problem constants or one stepsize for the full
+run, whereas AdGT adapts each stepsize to the local gradient variation observed along the trajectory.
+4.3
+Adaptive Stepsizes under Heterogeneous Local Smoothness
+In this section, we study per-agent stepsize adaptation when the local objectives have different smoothness constants
+and condition numbers. A common GT stepsize must remain stable for the most restrictive agent, whereas AdGT
+allows each agent to adapt its own stepsize. The quadratic model lets us control the local eigenvalue ranges and
+inspect the resulting stepsizes. Speciﬁcally, each agent i ∈{1, . . . , n} has a local quadratic cost function of the form
+fi(x) := 1
+2x⊤Aix + b⊤
+i x,
+where Ai ∈Sp
+++ is a positive deﬁnite diagonal matrix, and bi ∈Rp is a vector. The overall objective is to minimize
+the sum of all local functions:
+f(x) =
+n
+X
+i=1
+1
+2x⊤Aix + b⊤
+i x
+
+.
+(28)
+For these quadratic functions, Lk
+fi measures the local gradient change relative to the recent displacement, whereas Lk
+yi
+also reﬂects consensus and gradient-tracking effects.
+To model differences in smoothness across the local objectives, we generate matrices Ai with varying condition num-
+bers, which directly affect the Lipschitz constants Li = ∥Ai∥2 = λmax(Ai). Following the setup in [63], we construct
+each diagonal matrix Ai by sampling its entries as follows: the ﬁrst half of the diagonal (i.e., the ﬁrst p/2 entries)
+is drawn uniformly at random from the set {1, 10−1, . . . , 10−τ}, and the second half from {1, 101, . . . , 10τ}. Thus,
+changing τ varies both local smoothness and conditioning. The linear terms b⊤
+i x are added to ensure that the local
+objective functions have different minimizers. The vectors bi are generated uniformly at random from the box [0, 1]p.
+We consider a network of n = 100 nodes, where the dimension of the local variable x is p = 20. We evaluate the
+performance under four different scenarios based on the choice of the condition number parameter τ:
+i) All agents are assigned a condition number parameter of τ = 3;
+ii) Half of the agents (i.e., 50 nodes) have τ = 3, while the remaining half have τ = 1;
+iii) Ten percent of the agents (i.e., 10 nodes) are assigned τ = 3, and the remaining 90 nodes have τ = 1;
+iv) Only 3 agents are assigned τ = 3, with all others using τ = 1.
+We compare AdGT with GT and Method-DM and include centralized GD and AdGD as references. GD applies a
+ﬁxed stepsize to the aggregate objective in (28), whereas AdGD uses the adaptive update of [50]. This comparison
+separates the general beneﬁt of adaptive stepsizes from the additional beneﬁt of per-agent adaptation in a decentralized
+15
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+0.5
+1
+1.5
+2
+104
+10-10
+10-5
+100
+(a) Scenario i
+2000
+6000
+10000
+10-10
+10-5
+100
+(b) Scenario ii
+1000 2000 3000 4000 5000
+10-10
+10-5
+100
+(c) Scenario iii
+500
+1000
+1500
+2000
+10-10
+10-5
+100
+(d) Scenario iv
+Figure 6: Decentralized quadratic problem with n = 100 agents under four heterogeneity scenarios.
+network. We set γ = 1 and select the GD and GT stepsizes for the best stable empirical performance over the tested
+grid.
+As the number of agents with τ = 3 decreases, the separation between AdGT and tuned GT grows: AdGT reaches
+comparable residual levels in fewer iterations. In Scenario (iv), the best stable GT stepsize found over the tested grid
+is approximately 10−3, whereas the AdGT agents with τ = 1 use stepsizes between 10−2 and 10−1. By contrast, the
+AdGD–GD separation changes much less across the four scenarios. This indicates that per-agent adaptation reduces
+the bottleneck created when one common decentralized stepsize must remain stable for a small number of agents with
+large local smoothness constants.
+0
+500
+1000
+1500
+2000
+Iteration
+10-4
+10-3
+10-2
+10-1
+(a) Agent with τ = 1
+0
+500
+1000
+1500
+2000
+Iteration
+10-4
+10-3
+10-2
+10-1
+100
+(b) Agent with τ = 3
+Figure 7: Stepsizes for two different agents in Scenario iv of Fig. 6.
+4.4
+Ridge Regression with Different Numbers of Agents and Network Topologies
+We consider ridge regression as a speciﬁc instance of problem (1), where the local objective function for each agent i
+is deﬁned as
+fi(x) = ∥Aix −bi∥2 + ρ∥x∥2,
+with Ai ∈Rm×p, bi ∈Rm, and the regularization parameter set to ρ = 0.1. The data used in this experiment
+corresponds to the w8a dataset, as described in Section 4.1.
+To evaluate performance, we conducted numerical experiments on both random and cycle networks. For the random
+networks, we generated graphs with a connectivity ratio of 0.35, considering two cases with n = 25 and n = 100
+nodes. For the cycle graph, we tested it with n = 10 and n = 25 nodes. In all four experimental settings, the full
+dataset was evenly partitioned among the n agents. Thus, each agent receives approximately m = ⌊49749/n⌋samples
+drawn without replacement from the global dataset. We note that these experiments vary both the number of agents
+and the per-agent sample size. Thus, the observed trends should not be interpreted as a pure connectivity effect; they
+reﬂect the combined inﬂuence of graph topology, number of agents, and local data partitioning. We ﬁx γ = 1, and the
+stepsizes for GD and GT are carefully tuned to obtain their best stable convergence performance.
+Figure 8 reports the residuals. On the random graph, the AdGT–GT separation is larger for n = 100 than for n = 25,
+whereas on the cycle graph it is larger for n = 10 than for n = 25. Because changing n also changes the local sample
+16
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+0
+1
+2
+104
+10-10
+10-5
+100
+(a) Cycle, n = 10
+0
+1
+2
+104
+10-10
+10-5
+100
+(b) Cycle, n = 25
+0
+1
+2
+104
+10-10
+10-5
+100
+(c) Random, n = 25
+0
+1
+2
+104
+10-10
+10-5
+100
+(d) Random, n = 100
+Figure 8: Ridge regression over cycle and random graphs with different numbers of agents.
+size, these results should not be interpreted as a pure connectivity effect. Method-DM reaches a residual comparable
+to AdGT only on the cycle graph with n = 10. As in Section 4.3, the difference in the iterations needed by AdGT and
+GT to reach the same residual is larger than the corresponding AdGD–GD difference, especially on the random graph
+with n = 100.
+5
+Conclusion
+We proposed AdGT, a decentralized gradient-tracking method with adaptive per-agent stepsizes. For update (8), we
+proved exact linear convergence under smoothness, strong convexity, and undirected-network assumptions. For up-
+dates (10) and (12), we characterized when the tracking-based candidate determines the stepsize and established
+conditional lower and upper stepsize bounds and linear convergence under a relative tracking-disagreement condition.
+The experiments show reduced graph-dependent stepsize tuning. A key empirical ﬁnding is that the AdGT–GT sep-
+aration grows when only a small subset of agents has large local smoothness constants, whereas the corresponding
+AdGD–GD separation changes much less. This suggests that per-agent adaptation is especially useful when a common
+decentralized stepsize is restricted by only a few agents. Future work will derive the tracking-disagreement condition
+from standard graph and objective assumptions and extend AdGT to directed, time-varying, stochastic, convex, and
+nonconvex settings.
+A
+Proofs of Lemma 1 and Proposition 1
+Proof. Fix an agent i ∈V. At k = 0, since θ0
+i = 0,
+α1
+i = min
+(
+1
+2γL0
+fi
+, α0
+i
+)
+.
+By Li-smoothness, L0
+fi ≤Li, and by assumption α0
+i ≥1/(2γLi). Hence both candidates in the minimum are at least
+1/(2γLi), so
+α1
+i ≥
+1
+2γLi
+≥
+1
+2γL,
+where L = maxj∈V Lj. Suppose now that αk
+i ≥1/(2γLi) for some k ≥1. If ∥xk+1
+i
+−xk
+i ∥= 0, then αk+1
+i
+= αk
+i ,
+and the bound is preserved. Otherwise, Lk
+fi is well deﬁned and satisﬁes Lk
+fi ≤Li. Moreover, θk
+i ≥0. Therefore both
+candidates in (8) are at least 1/(2γLi), and hence
+αk+1
+i
+≥
+1
+2γLi
+.
+By induction,
+αk
+i ≥
+1
+2γLi
+≥
+1
+2γL,
+∀k ≥1.
+17
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+We next prove the upper bound. Since L0
+fi is well deﬁned and fi is µi-strongly convex, we have L0
+fi ≥µi. Thus
+α1
+i ≤
+1
+2γL0
+fi
+≤
+1
+2γµi
+≤
+1
+2γµ.
+Suppose now that αk
+i ≤1/(2γµ) for some k ≥1. If ∥xk+1
+i
+−xk
+i ∥= 0, then αk+1
+i
+= αk
+i , and the bound is preserved.
+Otherwise, strong convexity, together with Cauchy–Schwarz, gives Lk
+fi ≥µi, and from (8),
+αk+1
+i
+≤
+1
+2γLk
+fi
+≤
+1
+2γµi
+≤
+1
+2γµ.
+By induction,
+αk
+i ≤
+1
+2γµ,
+∀k ≥1.
+Combining the lower and upper bounds gives
+1
+2γL ≤αk
+i ≤
+1
+2γµ,
+∀i ∈V, k ≥1.
+A.1
+Proof of Proposition 1
+Proof. Consider an iteration with ∥xk+1
+i
+−xk
+i ∥> 0. Using the notation of Remark 5, the reverse triangle inequality
+and the relative tracking-disagreement condition give
+Lk
+yi −Lk
+fi
+ ≤
+∥rk
+i ∥
+∥xk+1
+i
+−xk
+i ∥
+≤ξi.
+Smoothness and strong convexity imply
+µi ≤Lk
+fi ≤Li,
+and therefore
+Lk
+yi ≤Li + ξi.
+If ξi < µi, they also give
+Lk
+yi ≥µi −ξi > 0.
+We ﬁrst consider update (12). The initialization satisﬁes
+α0
+i ≥
+1
+2γLi
+≥
+1
+2γ(Li + ξi).
+At every iteration with a nonzero local primal change,
+1
+2γLk
+fi
+≥
+1
+2γ(Li + ξi),
+1
+2γLkyi
+≥
+1
+2γ(Li + ξi),
+and
+q
+1 + θk
+i αk
+i ≥αk
+i .
+Thus, induction and the zero-movement convention give
+αk
+i ≥
+1
+2γ(Li + ξi),
+k ≥1.
+The retained local-gradient candidate also gives
+αk+1
+i
+≤
+1
+2γLk
+fi
+≤
+1
+2γµi
+.
+Hence, for update (12),
+1
+2γ(Li + ξi) ≤αk
+i ≤
+1
+2γµi
+.
+18
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+Taking common bounds over all agents gives
+α =
+1
+2γ maxi(Li + ξi) ≤αk
+i ≤
+1
+2γµ.
+The consensus and gradient-tracking recursions in Lemma 3 use the common upper stepsize bound, while the opti-
+mality recursion also uses the positive lower bound. Replacing these two constants therefore gives the comparison
+matrix stated in the proposition. If γ ≥L/µ, its upper stepsize is at most 1/(2L). When the modiﬁed matrix has
+spectral radius below one, the norm argument of Theorem 2 gives linear convergence with a rate arbitrarily close to
+that spectral radius.
+We next consider update (10). Its lower-bound proof is unchanged because the tracking-based and growth-control
+candidates satisfy the same lower bounds used above. The difference is the upper bound. If ξi < µi, then
+αk+1
+i
+≤
+1
+2γLkyi
+≤
+1
+2γ(µi −ξi).
+Consequently,
+1
+2γ(Li + ξi) ≤αk
+i ≤
+1
+2γ(µi −ξi).
+The common upper bound is now
+1
+2γ mini(µi −ξi).
+Replacing only the upper stepsize bound in the preceding comparison argument gives the matrix stated for update (10).
+The condition
+γ ≥
+L
+mini(µi −ξi)
+makes this upper bound at most 1/(2L), and the same spectral-radius argument then gives linear convergence.
+B
+Auxiliary Bounds for Lemma 3
+In this appendix, we provide the detailed derivation of the three inequalities summarized in Lemma 3. We ﬁrst establish
+an auxiliary bound on ∥yk∥, which is used in the consensus and tracking recursions. Because y0 = ∇f(x0) and W is
+doubly stochastic, the gradient-tracking recursion preserves the average-gradient identity
+¯yk = 1
+n11⊤∇f(xk),
+∀k ≥0.
+(29)
+Indeed, multiplying (14) from the left by 1
+n1⊤gives
+¯yk+1 = ¯yk + 1
+n1⊤ ∇f(xk+1) −∇f(xk)
+
+,
+where ¯yk = 1
+n1⊤yk. Since ¯y0 = 1
+n1⊤∇f(x0), the claim follows by induction and by multiplying the row identity
+by 1.
+B.1
+Bound on ∥yk∥
+For all k, the following inequality holds:
+∥yk∥≤∥yk −¯yk∥+ L∥xk −¯xk∥+ √nL∥¯xk −x∗∥.
+(30)
+Proof. We add and subtract 1
+n11⊤∇f(xk), use the fact that 1
+n11⊤∇f(x∗) = 0, and apply the triangle inequality:
+∥yk∥≤∥yk −1
+n11⊤∇f(xk)∥+ ∥1
+n11⊤∇f(xk) −1
+n11⊤∇f(¯xk)∥
++ ∥1
+n11⊤∇f(¯xk) −1
+n11⊤∇f(x∗)∥.
+Using (29) and ∥1b∥= √n∥b∥, this becomes
+∥yk∥≤∥yk −¯yk∥+ √n∥1
+n1⊤∇f(xk) −1
+n1⊤∇f(¯xk)∥
++ √n∥1
+n1⊤∇f(¯xk) −1
+n1⊤∇f(x∗)∥.
+19
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+By L-smoothness,
+∥yk∥≤∥yk −¯yk∥+ √nL
+n
+X
+i=1
+∥xk
+i −¯xk∥
+n
++ √nL∥¯xk −x∗∥.
+Finally, Jensens inequality gives
+n
+X
+i=1
+∥xk
+i −¯xk∥
+n
+≤
+v
+u
+u
+t
+n
+X
+i=1
+∥xk
+i −¯xk∥2
+n
+=
+1
+√n∥xk −¯xk∥,
+which completes the proof.
+B.2
+Proof of the Consensus Recursion
+We prove that, for all k ≥1,
+∥xk+1 −¯xk+1∥≤(λ + λαmaxL)∥xk −¯xk∥+ λαmax∥yk −¯yk∥+ √n λαmaxL∥¯xk −x∗∥.
+(31)
+Proof. From the update rule we have
+xk+1 −¯xk+1 =
+ W −1
+n11⊤  xk −Dkyk
+.
+Taking norms and applying the triangle inequality, and using the fact that f
+W ¯xk = 0, yields
+∥xk+1 −¯xk+1∥≤∥˜W(xk −¯xk)∥+ ∥˜W(Dkyk)∥,
+where ˜W := W −1
+n11⊤. Since
+
+
+ ˜W
+
+
+ ≤λ and Dk is diagonal with entries αk
+i ≤αmax, we have
+Dk ≤αmax,
+and hence
+∥xk+1 −¯xk+1∥≤λ∥xk −¯xk∥+ λαmax∥yk∥.
+Finally, applying (30) to bound ∥yk∥yields the result.
+B.3
+Proof of the Gradient-Tracking Recursion
+We prove that, for all k ≥1,
+∥yk+1 −¯yk+1∥≤(λ + Lαmax)∥yk −¯yk∥+ L
+ |||W −I||| + Lαmax
+
+∥xk −¯xk∥
++ √n L2αmax∥¯xk −x∗∥.
+(32)
+Proof. From the update rule we can write
+yk+1 −¯yk+1 = Wyk + ∇f(xk+1) −∇f(xk) −¯yk −1
+n11⊤ ∇f(xk+1) −∇f(xk)
+
+.
+Taking norms and applying the triangle inequality gives
+∥yk+1 −¯yk+1∥≤∥˜W(yk −¯yk)∥+
+(I −1
+n11⊤)(∇f(xk+1) −∇f(xk))
+
+≤λ∥yk −¯yk∥+ L∥xk+1 −xk∥,
+(33)
+where we used that the spectral norm of ˜W satisﬁes
+
+
+ ˜W
+
+
+ ≤λ, the spectral norm of
+I −1
+n11⊤ equals 1, and
+L-smoothness. Next, we bound the term ∥xk+1 −xk∥:
+∥xk+1 −xk∥= ∥(W −I)xk −WDkyk∥
+≤∥(W −I)(xk −¯xk)∥+ ∥WDkyk∥
+≤|||W −I||| ∥xk −¯xk∥+ αmax∥yk∥,
+(34)
+where in the second equation we used (W −I)¯xk = 0, and in the last inequality we used that the spectral norm of
+W equals 1, together with the fact that Dk is diagonal with entries αk
+i ≤αmax, hence
+Dk ≤αmax.6 Finally,
+substituting (34) into (33), and applying (30) to bound ∥yk∥, yields the stated inequality.
+6In particular, if W is doubly stochastic, then |||W −I||| ≤2.
+20
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+B.4
+Proof of the Averaged-Iterate Recursion
+We prove that if γ ≥L
+µ , then, for all k ≥1,
+∥¯xk+1 −x∗∥≤
+
+1 −
+µ
+2γL
+
+∥¯xk −x∗∥+ Lαmax
+√n ∥¯xk −xk∥+ αmax
+√n ∥yk −¯yk∥.
+(35)
+Proof. Taking the average of (13), we obtain
+¯xk+1 −x∗= ¯xk −1
+n1⊤Dkyk −x∗.
+Adding and subtracting 1
+n1⊤Dk¯yk and applying the triangle inequality yield
+∥¯xk+1 −x∗∥≤∥¯xk −1
+n1⊤Dk¯yk −x∗∥+ ∥1
+n1⊤Dk(yk −¯yk)∥
+≤∥¯xk −1
+n1⊤Dk¯yk −x∗∥+ ∥1
+n1⊤Dk∥∥yk −¯yk∥
+≤∥¯xk −1
+n1⊤Dk¯yk −x∗∥+ αmax
+√n ∥yk −¯yk∥.
+(36)
+In the last inequality we used the spectral norm ∥1
+n1⊤Dk∥≤αmax/√n.
+Next, add and subtract 1
+n1⊤Dk 1
+n11⊤∇f(¯xk) and use the identity (29):
+∥¯xk −1
+n1⊤Dk¯yk −x∗∥
+≤∥¯xk −1
+n1⊤Dk 1
+n11⊤∇f(¯xk) −x∗∥+ ∥1
+n1⊤Dk 1
+n11⊤∇f(¯xk) −1
+n1⊤Dk¯yk∥
+≤∥¯xk −
+  1
+n
+n
+X
+i=1
+αk
+i
+  1
+n
+n
+X
+i=1
+∇fi(¯xk)
+
+−x∗∥+ ∥1
+n1⊤Dk 1
+n11⊤(∇f(¯xk) −∇f(xk))∥
+≤∥¯xk −
+  1
+n
+n
+X
+i=1
+αk
+i
+  1
+n
+n
+X
+i=1
+∇fi(¯xk)
+
+−x∗∥+ Lαmax
+√n ∥¯xk −xk∥.
+(37)
+The last line follows from L-smoothness and the same bound on 1
+n1⊤Dk. When 1
+n
+Pn
+i=1 αk
+i < 2
+L, Lemma 2 gives
+¯xk −
+
+1
+n
+n
+X
+i=1
+αk
+i
+
+1
+n
+n
+X
+i=1
+∇fi(¯xk)
+
+−x∗ ≤η ∥¯xk −x∗∥,
+where
+η ≜max
+(
+1 −L 1
+n
+n
+X
+i=1
+αk
+i
+,
+1 −µ 1
+n
+n
+X
+i=1
+αk
+i
+
+)
+.
+By Lemma 1, this stepsize condition holds whenever γ >
+L
+4µ. Moreover, under γ ≥
+L
+µ , both terms inside the
+maximum are positive and strictly less than 1, so the maximum reduces to
+η = 1 −µ
+
+1
+n
+n
+X
+i=1
+αk
+i
+
+.
+Finally, since Lemma 1 guarantees αk
+i ≥
+1
+2γL, we obtain
+η ≤1 −
+µ
+2γL.
+(38)
+Combining (37) with the bound on η yields
+¯xk −1
+n1⊤Dk¯yk −x∗ ≤
+
+1 −
+µ
+2γL
+
+∥¯xk −x∗∥+ L αmax
+√n ∥¯xk −xk∥.
+(39)
+Finally, substituting (39) into (36) gives
+∥¯xk+1 −x∗∥≤
+
+1 −
+µ
+2γL
+
+∥¯xk −x∗∥+ L αmax
+√n ∥¯xk −xk∥+ αmax
+√n ∥yk −¯yk∥,
+which proves the claim.
+Combining (31), (32), and (35) proves Lemma 3.
+21
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+C
+Proof of Theorem 1
+Proof. Given γ ≥L
+µ , it follows from Lemma 3 that (21) holds for k ≥1. Next, we show ρ(Υ) < 1. Since Υ has
+all non-negative entries, it is sufﬁcient to show that Υ β < β for some positive β = [β1, β2, β3]⊤∈R3
++; see [59,
+Corollary 8.1.29]. Hence, Υ β < β is equivalent to
+(λLβ1 + λβ2 + √n λLβ3) αmax < β1(1 −λ),
+(40a)
+(L2β1 + Lβ2 + √n L2β3) αmax < β2(1 −λ) −L|||W −I||| β1,
+(40b)
+ L
+√nβ1 +
+1
+√nβ2
+
+αmax < µβ3
+2γL.
+(40c)
+For (40b) to be feasible, the right-hand side must be positive, which enforces
+0 < β1 <
+(1 −λ)
+L|||W −I||| β2.
+(41)
+Moreover, by (16) we have the upper bound αmax ≤
+1
+2γµ. Substituting this value into (40c) yields
+β3 >
+ L
+√nβ1 +
+1
+√nβ2
+ L
+µ2
+(42)
+is sufﬁcient. Let δ1 = β1
+β2 and δ2 = β3
+β2 for any ﬁxed β2 > 0. Under (41) and (42), the inequalities (40a)–(40b) are
+guaranteed whenever
+αmax < ¯α,
+(43)
+where ¯α is deﬁned in (22). Because the upper bound αmax ≤
+1
+2γµ, condition (43) follows from γ > 1/(2µ¯α).
+Combining this with the standing requirement γ > L/µ ensures the existence of β ∈R3
+++ with Υβ < β, hence
+ρ(Υ) < 1.
+D
+Proof of Theorem 2
+Proof. By Theorem 1, ρ(Υ) < 1. Hence, by [59, Lemma 5.6.10], for any ζ ∈(0, 1 −ρ(Υ)) there exists an induced
+matrix norm ∥· ∥(ζ) such that
+∥Υ∥(ζ) ≤ρ(Υ) + ζ < 1.
+Since the comparison recursion (21) holds for all k ≥1, iterating it gives
+ek ≤Υk−1e1,
+∀k ≥1,
+where the inequality is componentwise. Since all entries of ek and Υk−1e1 are nonnegative and the Euclidean norm is
+monotone, componentwise domination implies
+∥ek∥≤∥Υk−1e1∥.
+By equivalence of norms in ﬁnite dimension, there exists a constant Γ > 0 such that
+∥ek∥≤Γ ∥Υk−1e1∥(ζ) ≤Γ ∥Υ∥k−1
+(ζ) ∥e1∥(ζ)
+≤Γ
+ ρ(Υ) + ζ
+k−1∥e1∥,
+∀k ≥1,
+where Γ absorbs the norm-equivalence constants. Finally, for all k ≥1,
+∥xk −1x∗∥≤∥xk −¯xk∥+ √n ∥¯xk −x∗∥≤(1 + √n) ∥ek∥.
+Therefore, for all k ≥1,
+∥xk −1x∗∥≤(1 + √n) Γ ∥e1∥
+ ρ(Υ) + ζ
+k−1.
+Since ζ ∈(0, 1 −ρ(Υ)) is arbitrary, the sequence {xk} generated by AdGT converges exactly to x∗= 1x∗after the
+initialization step, with a geometric rate arbitrarily close to ρ(Υ).
+22
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+References
+[1] X. Lian, C. Zhang, H. Zhang, C.-J. Hsieh, W. Zhang, and J. Liu, “Can decentralized algorithms outperform
+centralized algorithms? a case study for decentralized parallel stochastic gradient descent,” Adv. Neural Inf.
+Process. Syst., vol. 30, 2017.
+[2] H. Tang, X. Lian, M. Yan, C. Zhang, and J. Liu, “D2: Decentralized training over decentralized data,” in Proc.
+Int. Conf. Mach. Learn.
+PMLR, 2018, pp. 4848–4856.
+[3] A. Nedi´c and J. Liu, “Distributed optimization for control,” Annu. Rev. Control Robot. Auton. Syst., vol. 1, no. 1,
+pp. 77–103, 2018.
+[4] B. Jin and X. Xu, “High-frequency CSI300 spot and futures price predictions via the neural network,” J. Uncer-
+tain Syst., vol. 18, no. 04, p. 2550008, 2025.
+[5] J. Tsitsiklis, D. Bertsekas, and M. Athans, “Distributed asynchronous deterministic and stochastic gradient opti-
+mization algorithms,” IEEE Trans. Autom. Control, vol. 31, no. 9, pp. 803–812, 1986.
+[6] A. Nedic and A. Ozdaglar, “Distributed subgradient methods for multi-agent optimization,” IEEE Trans. Autom.
+Control, vol. 54, no. 1, pp. 48–61, 2009.
+[7] D. Jakoveti´c, J. Xavier, and J. M. Moura, “Fast distributed gradient methods,” IEEE Trans. Autom. Control,
+vol. 59, no. 5, pp. 1131–1146, 2014.
+[8] W. Shi, Q. Ling, G. Wu, and W. Yin, “Extra: An exact ﬁrst-order algorithm for decentralized consensus optimiza-
+tion,” SIAM J. Optim., vol. 25, no. 2, pp. 944–966, 2015.
+[9] ——, “A proximal gradient algorithm for decentralized composite optimization,” IEEE Trans. Signal Process.,
+vol. 63, no. 22, pp. 6013–6023, 2015.
+[10] K. Yuan, B. Ying, X. Zhao, and A. H. Sayed, “Exact diffusion for distributed optimization and learningPart I:
+Algorithm development,” IEEE Trans. Signal Process., vol. 67, no. 3, pp. 708–723, 2018.
+[11] E. Wei and A. Ozdaglar, “On the O(1/k) convergence of asynchronous distributed alternating direction method
+of multipliers,” in Proc. IEEE Global Conf. Signal Inf. Process., 2013, pp. 551–554.
+[12] W. Shi, Q. Ling, K. Yuan, G. Wu, and W. Yin, “On the linear convergence of the ADMM in decentralized
+consensus optimization,” IEEE Trans. Signal Process., vol. 62, no. 7, pp. 1750–1761, 2014.
+[13] A. Mokhtari, W. Shi, Q. Ling, and A. Ribeiro, “DQM: Decentralized quadratically approximated alternating
+direction method of multipliers,” IEEE Trans. Signal Process., vol. 64, no. 19, pp. 5158–5173, 2016.
+[14] ——, “A decentralized second-order method with exact linear convergence rate for consensus optimization,”
+IEEE Trans. Signal Inf. Process. over Netw., vol. 2, no. 4, pp. 507–522, 2016.
+[15] N. Aybat, Z. Wang, and G. Iyengar, “An asynchronous distributed proximal gradient method for composite
+convex optimization,” in Proc. Int. Conf. Mach. Learn.
+PMLR, 2015, pp. 2454–2462.
+[16] N. S. Aybat, Z. Wang, T. Lin, and S. Ma, “Distributed linearized alternating direction method of multipliers for
+composite convex consensus optimization,” IEEE Trans. Autom. Control, vol. 63, no. 1, pp. 5–20, 2017.
+[17] N. S. Aybat and E. Yazdandoost Hamedani, “A primal-dual method for conic constrained distributed optimization
+problems,” in Adv. Neural Inf. Process. Syst., D. Lee, M. Sugiyama, U. Luxburg, I. Guyon, and R. Garnett, Eds.,
+vol. 29.
+Curran Associates, Inc., 2016.
+[18] N. S. Aybat and E. Y. Hamedani, “A distributed ADMM-like method for resource sharing over time-varying
+networks,” SIAM J. Optim., vol. 29, no. 4, pp. 3036–3068, 2019.
+[19] P. Di Lorenzo and G. Scutari, “Distributed nonconvex optimization over networks,” in Proc. IEEE 6th Int. Work-
+shop Comput. Adv. Multi-Sensor Adaptive Process. (CAMSAP), 2015, pp. 229–232.
+[20] ——, “NEXT: In-network nonconvex optimization,” IEEE Trans. Signal Inf. Process. over Netw., vol. 2, no. 2,
+pp. 120–136, 2016.
+[21] A. Nedic, A. Olshevsky, and W. Shi, “Achieving geometric convergence for distributed optimization over time-
+varying graphs,” SIAM J. Optim., vol. 27, no. 4, pp. 2597–2633, 2017.
+[22] G. Qu and N. Li, “Harnessing smoothness to accelerate distributed optimization,” IEEE Trans. Control Netw.
+Syst., vol. 5, no. 3, pp. 1245–1260, 2017.
+[23] J. Xu, S. Zhu, Y. C. Soh, and L. Xie, “Augmented distributed gradient methods for multi-agent optimization
+under uncoordinated constant stepsizes,” in Proc. 54th IEEE Conf. Decis. Control (CDC), 2015, pp. 2055–2060.
+23
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+[24] C. Xi, R. Xin, and U. A. Khan, “ADD-OPT: Accelerated distributed directed optimization,” IEEE Trans. Autom.
+Control, vol. 63, no. 5, pp. 1329–1339, 2017.
+[25] J. Xu, S. Zhu, Y. C. Soh, and L. Xie, “Convergence of asynchronous distributed gradient methods over stochastic
+networks,” IEEE Trans. Autom. Control, vol. 63, no. 2, pp. 434–448, 2017.
+[26] S. Pu and A. Nedi´c, “Distributed stochastic gradient tracking methods,” Math. Program., vol. 187, no. 1, pp.
+409–457, 2021.
+[27] A. Koloskova, T. Lin, and S. U. Stich, “An improved analysis of gradient tracking for decentralized machine
+learning,” Adv. Neural Inf. Process. Syst., vol. 34, pp. 11 422–11 435, 2021.
+[28] Y. Sun, G. Scutari, and A. Daneshmand, “Distributed optimization based on gradient tracking revisited: Enhanc-
+ing convergence rate via surrogation,” SIAM J. Optim., vol. 32, no. 2, pp. 354–385, 2022.
+[29] Y. Tian, Y. Sun, and G. Scutari, “Achieving linear convergence in distributed asynchronous multiagent optimiza-
+tion,” IEEE Trans. Autom. Control, vol. 65, no. 12, pp. 5264–5279, 2020.
+[30] R. Xin and U. A. Khan, “A linear algorithm for optimization over directed graphs with geometric convergence,”
+IEEE Control Syst. Lett., vol. 2, no. 3, pp. 315–320, 2018.
+[31] Y. Lu and C. De Sa, “Optimal complexity in decentralized training,” in Proc. Int. Conf. Mach. Learn.
+PMLR,
+2021, pp. 7111–7123.
+[32] Y. Liu, T. Lin, A. Koloskova, and S. U. Stich, “Decentralized gradient tracking with local steps,” Optim. Methods
+Softw., pp. 1–28, 2024.
+[33] Y. Jiang, H. Kang, J. Liu, and D. Xu, “On the convergence of decentralized stochastic gradient descent with
+biased gradients,” IEEE Trans. Signal Process., 2025.
+[34] T. Wu, Z. Li, and Y. Sun, “The effectiveness of local updates for decentralized learning under data heterogeneity,”
+IEEE Trans. Signal Process., 2025.
+[35] T. Sun, D. Li, and B. Wang, “On the decentralized stochastic gradient descent with markov chain sampling,”
+IEEE Trans. Signal Process., vol. 71, pp. 2895–2909, 2023.
+[36] H. Ye and Q. Ling, “Generalization error matters in decentralized learning under byzantine attacks,” IEEE Trans.
+Signal Process., 2025.
+[37] D. Ghaderyan, N. S. Aybat, A. P. Aguiar, and F. L. Pereira, “A fast row-stochastic decentralized method for
+distributed optimization over directed graphs,” IEEE Trans. Autom. Control, vol. 69, no. 1, pp. 275–289, 2023.
+[38] G. Qu and N. Li, “Accelerated distributed Nesterov gradient descent,” IEEE Trans. Autom. Control, vol. 65, no. 6,
+pp. 2566–2581, 2019.
+[39] D. Kovalev, E. Gasanov, A. Gasnikov, and P. Richtarik, “Lower bounds and optimal algorithms for smooth and
+strongly convex decentralized optimization over time-varying networks,” Adv. Neural Inf. Process. Syst., vol. 34,
+pp. 22 325–22 335, 2021.
+[40] A. Rogozin, C. A. Uribe, A. V. Gasnikov, N. Malkovsky, and A. Nedi´c, “Optimal distributed convex optimization
+on slowly time-varying graphs,” IEEE Trans. Control Netw. Syst., vol. 7, no. 2, pp. 829–841, 2019.
+[41] H. Ye, L. Luo, Z. Zhou, and T. Zhang, “Multi-consensus decentralized accelerated gradient descent,” J. Mach.
+Learn. Res., vol. 24, no. 306, pp. 1–50, 2023.
+[42] H. Ye, Z. Zhou, L. Luo, and T. Zhang, “Decentralized accelerated proximal gradient descent,” Adv. Neural Inf.
+Process. Syst., vol. 33, pp. 18 308–18 317, 2020.
+[43] H. Li, C. Fang, W. Yin, and Z. Lin, “Decentralized accelerated gradient methods with increasing penalty param-
+eters,” IEEE Trans. Signal Process., vol. 68, pp. 4855–4870, 2020.
+[44] J. Xu, Y. Tian, Y. Sun, and G. Scutari, “Accelerated primal-dual algorithms for distributed smooth convex opti-
+mization over networks,” in Proc. Int. Conf. Artif. Intell. Statist.
+PMLR, 2020, pp. 2381–2391.
+[45] H. Li and Z. Lin, “Revisiting extra for smooth distributed optimization,” SIAM J. Optim., vol. 30, no. 3, pp.
+1795–1821, 2020.
+[46] ——, “Accelerated gradient tracking over time-varying graphs for decentralized optimization,” J. Mach. Learn.
+Res., vol. 25, no. 274, pp. 1–52, 2024.
+[47] K. Scaman, F. Bach, S. Bubeck, Y. T. Lee, and L. Massoulié, “Optimal algorithms for smooth and strongly
+convex distributed optimization in networks,” in Proc. Int. Conf. Mach. Learn.
+PMLR, 2017, pp. 3027–3036.
+[48] A. Nedi´c, A. Olshevsky, W. Shi, and C. A. Uribe, “Geometrically convergent distributed optimization with
+uncoordinated step-sizes,” in Proc. Amer. Control Conf. (ACC).
+IEEE, 2017, pp. 3950–3955.
+24
+
+AdGT: Decentralized Gradient Tracking with Adaptive Per-Agent Stepsizes
+A PREPRINT
+[49] R. Xin, C. Xi, and U. A. Khan, “Frostfast row-stochastic optimization with uncoordinated step-sizes,” EURASIP
+J. Adv. Signal Process., vol. 2019, pp. 1–14, 2019.
+[50] Y. Malitsky and K. Mishchenko, “Adaptive gradient descent without descent,” in Proc. Int. Conf. Mach. Learn.
+PMLR, 2020, pp. 6702–6712.
+[51] P. Latafat, A. Themelis, L. Stella, and P. Patrinos, “Adaptive proximal algorithms for convex optimization under
+local Lipschitz continuity of the gradient,” Math. Program., pp. 1–39, 2024.
+[52] Y. Malitsky and K. Mishchenko, “Adaptive proximal gradient method for convex optimization,” Adv. Neural Inf.
+Process. Syst., vol. 37, pp. 100 670–100 697, 2024.
+[53] D. Zhou, S. Ma, and J. Yang, “Adabb: Adaptive barzilai-borwein method for convex optimization,” Math. Oper.
+Res., 2025.
+[54] J. Wang, Z. Xu, Z. Garrett, Z. Charles, L. Liu, and G. Joshi, “Local adaptivity in federated learning: Convergence
+and consistency,” arXiv preprint arXiv:2106.02305, 2021.
+[55] Y. Wang, L. Lin, and J. Chen, “Communication-efﬁcient adaptive federated learning,” in Proc. Int. Conf. Mach.
+Learn.
+PMLR, 2022, pp. 22 802–22 838.
+[56] S. Reddi, Z. Charles, M. Zaheer, Z. Garrett, K. Rush, J. Koneˇcn`y, S. Kumar, and H. B. McMahan, “Adaptive
+federated optimization,” arXiv preprint arXiv:2003.00295, 2020.
+[57] J. L. Kim, T. Toghani, C. A. Uribe, and A. Kyrillidis, “Adaptive federated learning with auto-tuned clients via
+local smoothness,” in Federated Learn. Analytics Pract.: Algorithms, Syst., Appl., Opportunities, 2023.
+[58] Z. Chen and Y. Wang, “Distributed optimization and learning with automated stepsizes,” in Proc. IEEE 63rd
+Conf. Decis. Control (CDC), 2024, pp. 3121–3126.
+[59] R. A. Horn and C. R. Johnson, Matrix analysis.
+Cambridge Univ. Press, 2012.
+[60] C.-C. Chang and C.-J. Lin, “LIBSVM: A library for support vector machines,” ACM Trans. Intell. Syst. Technol.
+(TIST), vol. 2, no. 3, pp. 1–27, 2011.
+[61] A. Agarwal, S. Negahban, and M. J. Wainwright, “Fast global convergence rates of gradient methods for high-
+dimensional statistical recovery,” Adv. Neural Inf. Process. Syst., vol. 23, 2010.
+[62] H. Li, C. Fang, W. Yin, and Z. Lin, “A sharp convergence rate analysis for distributed accelerated gradient
+methods,” arXiv preprint arXiv:1810.01053, 2018.
+[63] A. Mokhtari, Q. Ling, and A. Ribeiro, “Network newton distributed optimization methods,” IEEE Trans. Signal
+Process., vol. 65, no. 1, pp. 146–161, 2016.
+25

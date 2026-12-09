@@ -1,0 +1,1980 @@
+--- PAGE 1 ---
+1
+Partially Decentralized Multi-Agent Q-Learning via
+Digital Cousins for Wireless Networks
+Talha Bozkus and Urbashi Mitra
+arXiv:2503.05970v4 [cs.LG] 7 Nov 2026
+Abstract—Q-learning is a widely used reinforcement learning
+(RL) algorithm for optimizing wireless networks, but faces
+challenges with large state-spaces. Recently proposed multi-
+environment mixed Q-learning (MEMQ) algorithm addresses
+these challenges by employing multiple Q-learning algorithms
+across multiple synthetically generated, distinct but structurally
+related environments, so-called digital cousins. In this paper, we
+propose a novel multi-agent MEMQ (M-MEMQ) for cooper-
+ative decentralized wireless networks with multiple networked
+transmitters (TXs) and base stations (BSs). TXs do not have
+access to global information (joint state and actions). The new
+concept of coordinated and uncoordinated states is introduced. In
+uncoordinated states, TXs act independently to minimize their
+individual costs and update local Q-functions. In coordinated
+states, TXs use a Bayesian approach to estimate the joint state
+and update the joint Q-functions. The cost of information-sharing
+scales linearly with the number of TXs and is independent of
+the joint state-action space size. Several theoretical guarantees,
+including deterministic and probabilistic convergence, bounds on
+estimation error variance, and the probability of misdetecting
+the joint states, are given. Numerical simulations show that
+M-MEMQ outperforms several decentralized and centralized
+training with decentralized execution (CTDE) multi-agent RL
+algorithms by achieving 60% lower average policy error (APE),
+40% faster convergence, 45% reduced runtime complexity, and
+40% less sample complexity. Furthermore, M-MEMQ achieves
+comparable APE with significantly lower complexity than cen-
+tralized methods. Simulations validate the theoretical analyses.
+Index Terms—Multi-agent reinforcement learning, decentral-
+ized Q-learning, wireless networks, digital cousins.
+I. INTRODUCTION
+Reinforcement learning (RL) is a powerful framework for
+optimizing next-generation wireless networks that can be
+modeled as Markov Decision Processes (MDPs) [1], [2].
+When the MDP dynamics, such as transition probabilities
+and cost functions, are unknown, model-free RL algorithms
+such as Q-learning can be employed. Q-learning is a simple,
+tabular, and model-free RL algorithm and works with discrete
+and modest-sized state-action spaces [3]. However, it faces
+several challenges, including slow convergence, high sample
+complexity, high estimation bias, and variance, and training
+instability across large state-action spaces [4], [5].
+We have proposed multi-environment mixed Q-learning
+(MEMQ) to tackle these issues by running multiple Q-learning
+Talha Bozkus and Urbashi Mitra are with the Ming Hsieh Department of
+Electrical and Computer Engineering, University of Southern California, Los
+Angeles, USA. Email: {bozkus, ubli}@usc.edu.
+This work was funded by the following grants: ARO W911NF1910269,
+ARO W911NF2410094, NSF CIF-2311653, NSF CIF-2148313, NSF RINGS
+2148313, ONR N00014-22-1-2363, NSF DBI-2412522, and is also supported
+in part by funds from federal agency and industry partners as specified in the
+Resilient & Intelligent NextG Systems (RINGS) program).
+algorithms across multiple, distinct yet structurally related
+synthetic environments – digital cousins and fusing their Q-
+functions into a single ensemble Q-function estimate using
+adaptive weighting [4]–[6]. MEMQ has three distinct features
+compared to the existing Q-learning algorithms. First, MEMQ
+constructs multiple, synthetic, distinct yet structurally related
+environments during training. These environments have been
+shown to help accelerate the exploration of the state-space [4].
+Second, MEMQ trains multiple Q-learning agents on these
+environments and combines their outputs into an ensemble
+Q-function to achieve more robust Q-functions with lower
+variance [4]. Third, MEMQ uses a mixed-learning strategy
+– it combines real-time interactions with synthetic samples
+collected from the synthetic environments for faster training
+with improved sample complexity [4], [5].
+MEMQ was originally designed for single-agent centralized
+MISO and MIMO wireless networks to solve real-world
+challenges such as resource allocation and interference mini-
+mization with lower complexity. However, it is not directly ap-
+plicable to multi-agent and decentralized wireless networks. To
+this end, multi-agent RL (MARL) theory can be used to extend
+single-agent MEMQ to multi-agent networks. MARL has been
+effectively applied to different wireless network optimization
+problems, including resource and power allocation, channel
+access, beamforming, spectrum management, and multi-access
+edge computing [7]–[9], and can be categorized along several
+dimensions. Different training strategies depend on how agents
+are trained and execute their decisions and include fully cen-
+tralized [4], [10], centralized training decentralized execution
+(CTDE) [11], decentralized with networked agents (DNA)
+[12], [13] and fully decentralized [14], [15]. If agents have
+complete visibility of the global state, it is fully observable;
+otherwise partially observable [16]. Different communication
+strategies may vary in terms of which agents communicate,
+when and how to establish communication links, what infor-
+mation to share, and how to combine the received messages
+[17]. Different coordination strategies depend on whether
+agents collaborate to achieve a common goal and include
+fully cooperative [18], fully competitive [19], or mixed [20]. If
+agents share the same observation and action space and have
+a common reward function, then they are homogeneous [21];
+otherwise heterogeneous [22]. Other categorizations include
+value-based vs. policy-based methods, tabular vs. deep neural
+network approaches, online vs. offline vs. hybrid methods, and
+methods for discrete vs. continuous state-action spaces.
+In this work, we develop a multi-agent MEMQ (M-MEMQ)
+algorithm for wireless networks with multiple decentralized
+but networked agents (i.e. transmitters). The system comprises
+multiple mobile transmitters (agents) and stationary base sta-
+--- PAGE 2 ---
+tions. The overall state-space is divided into coordinated and
+uncoordinated states. In uncoordinated states, agents operate
+under partial observability in a decentralized manner without
+access to global information (e.g., other agents’ states, actions,
+or costs) and independently update their local Q-tables. In
+coordinated states, agents can locally measure the aggregated
+received signal strength (ARSS) due to other transmitters to
+estimate the joint state using maximum a posteriori probability
+(MAP) estimation and communicate with the leader agent by
+sharing limited information (i.e., their local Q-functions and
+costs) to cooperatively minimize the joint cost. Agents are
+homogeneous and share the same state-action spaces and cost
+functions. M-MEMQ inherits key characteristics of MEMQ –
+it is a value-based, off-policy algorithm and adopts a mixed-
+learning strategy. It is also a tabular algorithm and thus is
+applicable to moderately large discrete state-action spaces.
+The tabular setting enables rigorous theoretical analysis, in-
+cluding convergence, stability, variance reduction, and sample-
+complexity guarantees. Moreover, many wireless networking
+problems can still be effectively represented using discretized
+state-action spaces [23]–[25]. The proposed digital-cousin and
+multi-environment learning principles may also be integrated
+with deep RL methods for continuous-space systems, which
+is beyond the scope of this work.
+MARL algorithms face challenges such as partial observ-
+ability, scalability, effective exploration and security concerns,
+non-stationary, and credit assignment [26]. Our proposed M-
+MEMQ algorithm can alleviate these challenges effectively.
+For example, while global information is not available to
+agents, they use MAP estimation based on their local observa-
+tions to estimate the joint state. On the other hand, M-MEMQ
+offers a good balance between policy accuracy, runtime com-
+plexity, and communication costs across an increasing number
+of agents and larger state-action space, making it scalable. M-
+MEMQ also accelerates the exploration of the joint state-space
+by combining real-time interactions with synthetic samples
+collected from synthetic environments in real-time. The prob-
+lem of non-stationary is alleviated through the leader agent,
+which uses a centralized Q-function update by aggregating
+information from individual agents to maintain a global system
+view. Finally, the leader agent updates the global Q-functions
+and determines the joint state and action, considering each
+agent’s confidence in their joint state estimates, which priori-
+tizes more confident agents by assigning them greater weight
+(i.e., credit) for their contributions.
+Our multi-agent MEMQ algorithm introduces substantial
+improvements over the single-agent MEMQ framework [4],
+[5]. We employ a minimal-overhead communication protocol
+where agents share only local Q-values and costs, ensuring
+scalability linear in the number of agents rather than the joint
+state–action space [27]. To overcome partial observability,
+we use Bayesian joint-state estimation from local observa-
+tions without requiring state information exchanges [27]. We
+systematically evaluate and optimize different digital cousin
+architectures (shared, common, independent) for decentralized
+environments. Our algorithm supports real-time adaptive co-
+ordination, dynamically switching between coordinated and
+uncoordinated modes using ARSS measurements instead of
+2
+fixed assumptions [9], [28]. Finally, we design MEMQ-specific
+Q-function update rules tailored to the multi-environment
+setting, which differ fundamentally from prior MARL. We also
+introduce new theoretical contributions that are mostly missing
+in the partially decentralized MARL literature [29], [30].
+We establish both probabilistic and deterministic convergence
+results and upper bounds on the variance of estimation errors
+for the joint Q-functions, and provide sample complexity guar-
+antees for achieving accurate policies. We further analyze the
+criterion for distinguishing coordinated from uncoordinated
+states and quantify the probability of misdetection under noisy
+ARSS, whereas prior works treat this selection as fixed or
+heuristic without theoretical justifications [9], [31].
+Our approach herein is a form of generative learning, but
+differs from traditional generative methods such as generative
+adversarial networks [32]. We construct synthetic environ-
+ments – synthetic simulators that RL agents can continuously
+interact with to generate synthetic training data alongside
+real data during training. Our approach is computationally
+efficient to implement, interpretable, and has strong theoretical
+guarantees. The synthetically generated data herein follow
+different, but related distribution to the real-time data and
+are augmented with real-time data to accelerate exploration
+[4], [5]. We observe that due to our exemplar application,
+wireless communication networks, our distinct agents actually
+experience different environments and dynamics in contrast to
+many MARL works [7], [8].
+The main contributions of this paper are as follows: (i) We
+develop the first multi-agent MEMQ algorithm (M-MEMQ)
+for decentralized wireless networks with networked agents.
+(ii) In coordinated states, agents estimate the joint state using
+a Bayesian MAP estimation based on local observations in
+a decentralized way to minimize the cost of information ex-
+change. In the uncoordinated states, agents act independently.
+(iii) We provide the first theoretical guarantees for multi-
+agent MEMQ algorithms, including deterministic and prob-
+abilistic convergence, bounds on estimation error variance,
+and the probability of misdetecting the joint states. (iv) We
+evaluate our algorithm on a wireless network with multiple
+mobile transmitters (TX) and stationary base stations (BS)
+to find the optimal TX-BS association to minimize the joint
+wireless cost. Our algorithm outperforms several decentralized
+and CTDE-based MARL algorithms by achieving 60% lower
+average policy error (APE), 40% faster convergence rate, 45%
+less computational runtime complexity and 40% less sample
+complexity. Our algorithm achieves comparable APE with
+significantly lower complexity than centralized methods. In
+addition, our algorithm exhibits high robustness to changes in
+network parameters. Simulations verify theoretical analyses.
+We use the following notation: the vectors are bold lower
+case (x), matrices and tensors are bold upper case (A), and
+sets are in calligraphic font (S).
+II. SYSTEM MODEL AND TOOLS
+A. Markov Decision Processes
+A single agent MDP is characterized by a 4-tuple
+tSi,Ai,pi,ciu, where Si and Ai denote the state and action
+--- PAGE 3 ---
+3
+(a) Q-learning (b) Single-agent MEMQ (c) Proposed Multi-Agent MEMQ
+Fig. 1: Comparison of different Q-learning algorithms.
+spaces of agent i. The state and action of agent i at time
+t are si,t and ai,t, respectively. The transition probability
+from si,t to s1
+i,t under action ai,t is pai,t psi,t,s1
+i,tq, which
+is stored in the probability transition tensor (PTT) Pi, and
+the incurred cost is cipsi,t,ai,tq. The agent i aims to solve
+the following infinite-horizon discounted cost minimization
+equation (Bellman’s optimality) [3]:
+8
+v˚
+i psiq“min
+πi
+vπi psiq“min
+Eπi
+πi
+ÿ
+γtcipsi,t,ai,tq, (1)
+t“0
+where vπi is the value function (VF) under policy πi, v˚
+i is the
+optimal VF of agent i, and γ Pp0,1qis the discount factor.
+A multi-agent MDP generalizes a single-agent MDP to N
+agents (i= 1,2,...,N), each with its own states and actions.
+The joint state at time t is¯
+st “ps1,t,...,sN,tqand the joint
+action is¯
+at “ pa1,t,...,aN,tq. The joint state and action
+spaces are obtained as S“ ŚN
+i“1 Si and A“ ŚN
+i“1 Ai,
+where Ś denotes the Cartesian product. The transition from
+joint state¯
+st to¯
+s1
+t under joint action¯
+at occurs with probability
+pp¯
+st,¯
+at,¯
+s1
+tq, which is stored in the joint probability transition
+tensor¯
+P, and incurs joint cost cip¯
+st,¯
+atq for agent i. The
+optimization problem of the multi (joint) agent is as follows:
+8
+N
+¯
+v˚p¯
+sq“min
+¯
+π
+¯
+vπp¯
+sq“min
+E¯
+π
+¯
+π
+ÿ
+γt
+ÿ
+cip¯
+st,¯
+atq, (2)
+t“0
+i“1
+where¯
+v¯
+π is the joint value function under the joint policy
+¯
+π and¯
+v˚ is the optimal joint value function. If agents are
+independent (i.e. no interactions), the joint PTT¯
+P is given by
+¯
+P= ŚN
+i“1 Pi; otherwise,¯
+P accounts for agent interactions.
+B. Q-Learning
+When the system dynamics (transition probabilities and cost
+functions) are unknown or non-observable, Q-learning can be
+used to solve (1) and (2). Single-agent Q-learning solves (1)
+by learning the Q-functions of agent i, Qipsi,aiq, using the
+following update rule [3]:
+Qipsi,aiqÐp1´αqQipsi,aiq`αpcipsi,aiq`γ min
+Qips1
+i,a1
+iqq,
+a1
+iPAi
+(3)
+where α P p0,1q is the learning rate. Different exploration
+strategies, such as epsilon-greedy, softmax-exploration, or
+upper-confidence bound action selection, can be used to handle
+the exploration-exploitation trade-off to ensure sufficient sam-
+pling of different state-action pairs [3]. The agent interacts
+with the environment and collects samples tsi,ai,s1
+i,ciu to
+update Q-functions using (3). Q-functions converge to their
+optimal values with probability one, given certain conditions
+[33]. The optimal policy is π˚
+i psiq“argminaiPAi Q˚
+ipsi,aiq,
+and the relationship between the optimal value function and
+optimal Q-functions is v˚
+i psiq “ minaiPAi Q˚
+ipsi,aiq. Q-
+learning is an off-policy algorithm because it optimizes a
+target policy (the optimal policy being learned) while using
+a different policy, such as epsilon-greedy, for exploration
+and interaction with the environment. In addition, Q-learning
+effectively works with small to moderately large discrete state-
+action spaces.
+Different MARL training strategies can be employed to ex-
+tend single-agent Q-learning to multiple agents to solve (2) de-
+pending on the availability of global information, observability
+of the joint state, or agents’ ability to interact/communicate.
+The optimal joint policy and value functions can be obtained as
+¯
+π˚p¯
+sq“argmin¯
+aPA¯
+Q˚p¯
+s,¯
+aq, and¯
+v˚p¯
+sq“min¯
+aPA¯
+Q˚p¯
+s,¯
+aq
+where¯
+Q˚ is the optimal joint Q-functions. The sizes of the Q-
+tables for Qi and¯
+Qare |Si|ˆ|Ai|and |S|ˆ|A|, respectively.
+In this work, all agents are assumed to share the same state-
+action space size (i.e., |Si|ˆ|Ai|is the same for all i).
+--- PAGE 4 ---
+C. Single-agent Multi-environment Mixed Q-Learning
+MEMQ algorithm leverages the novel concept of digital
+cousins proposed in [4], [5]. Digital cousins are multiple
+synthetically created, structurally related but distinct environ-
+ments. Let i subscript denote agent i. In MEMQ, the agent i
+interacts with Ki environments simultaneously: one real en-
+vironment (Env1), and Ki´1 synthetic environments (Envn),
+where each Envn (ną1) represents a unique digital cousin of
+the real environment. For example, the agent interacts with two
+environments in Fig.1b: one real (’REAL’) and one synthetic
+(’SYNTHETIC’), where the order nis generic and not shown).
+We herein briefly review the work of [4]. The agent i
+continuously estimates the PTT of the real environment in
+real-time via sample averaging from empirical state transitions
+collected under the ε-greedy exploration policy [34]. The
+collected transitions are stored in the replay buffer and used to
+iteratively update the estimated PTTˆ
+Pi throughout training.
+We employ an ε-greedy policy instead of a purely random
+policy since the collected transition samples should reflect
+both exploration and the current learned policy. This approach
+produces Maximum Likelihood Estimate (MLE) for the PTTs
+unless additional structure exists [34], [35]. Letˆ
+Pi denote
+the estimated PTT. This estimateˆ
+Pi is then used to construct
+synthetic transition kernels for the digital cousins. Specifically,
+the n-step transition kernel of the nth-order digital cousin is
+computed asˆ
+Pn
+1 Sinceˆ
+i.
+Pi is continuously updated during
+learning, the synthetic transition kernels are also continuously
+refined throughout training. The agent runs Ki independent
+Q-learning algorithms across these environments, generating
+Q-functions Qpnq
+i for each Envn. These Q-functions are com-
+bined into an ensemble Q-function, Qe
+i, using the update rule:
+Qe
+ipsi,aiq“uQe
+ipsi,aiq`p1´uq
+Ki
+ÿ
+n“1
+wpnq
+i Qpnq
+i psi,aiq, (4)
+where the weights of environments wpnq
+i is determined using
+some adaptive weighting mechanism, and uis the update ratio
+parameter [4]. It has been shown that Qe
+i converges to the
+optimal Q-functions in mean-square (i.e. Qe
+m.s.
+i
+ÝÝÝÑQ˚ for all
+i) faster than the individual Q-functions Qpnq
+i given a particular
+structure on update ratio u[4]. We emphasize that neither the
+synthetic Q-functions Qpnq
+i nor their weighted combinations
+řKi
+n“1 wpnq
+i Qpnq
+i generally converge to the optimal Q-function
+due to different underlying PTTs. Instead, the ensemble Q-
+function Qe
+i, which is obtained iteratively via update rule (4),
+does converge to the optimal Q-function [4].
+Herein, Ki and nare hyperparameters. While Ki is chosen
+proportional to the state-action space size, selecting nis more
+challenging. While the parameter n can range from 1 to Ki
+as in (4), in practice, only a subset of these values is selected,
+since not all K environments contribute useful samples. For
+Ki “ 4, there are many possible sets of orders (1,2,3,4 vs
+1,2,3,5 vs 2,3,6,7 or similar). The goal is to use the fewest
+synthetic environments that provide the most diverse multi-
+time-scale information. To this end, we employ the coverage-
+1There are alternative ways to construct the PTT of synthetic environments
+such as employing graph symmetrization methods [5]
+4
+coefficient environment selection algorithm that we developed
+for the single-agent case [36], [37], which selects the synthetic
+environments based on their sample coverage of the real
+environment. We also underline that, regardless of Ki, samples
+from synthetic environments cannot contain more information
+than real samples; hence, the real environment is always
+included in the MEMQ algorithm.
+We use the notations Q-function and Q-table interchange-
+ably. For instance, Qpnq
+i represents a generic Q-function for
+Envn as well as the Q-table that stores Q-functions for Envn.
+Meanwhile, Qpnq
+i psi,aiqrefers to the Q-function for a specific
+state-action pair.
+III. DECENTRALIZED WIRELESS NETWORK WITH
+MULTIPLE NETWORKED AGENTS
+While our approach is broadly applicable to domains such as
+wireless network optimization, multi-agent games, and random
+network graph optimization (as demonstrated in the single-
+agent case [4], [5]), in this work we concentrate on decentral-
+ized wireless networks. This setting provides a representative
+example of real-world network complexities and challenges,
+while the framework remains readily adaptable to games,
+network graphs, and other applications.
+We consider a grid environment of size LˆLwith cells of
+size ∆L ˆ∆L. There are NT mobile transmitters (TXs) and
+NB stationary base stations (BSs), where each TX can move
+randomly in four directions (U, R, D, L) or stay stationary,
+all with equal probability. TXs always remain on grid points.
+Each BSj has a circular coverage area with radius rj; a TX
+can connect to BS only on or within this area. Fig.2 shows
+an example wireless network with 3 TXs and 2 BSs, where
+red squares are BSs, green triangles are TXs, black solid
+circles show coverage areas, purple solid arrows represent a
+particular TX-BS association, black dotted arrows represent
+the communications between TXs, and TX1 is assumed to be
+the leader TX that controls the coordination among agents (i.e.
+TXs communicate with only TX1 when necessary). Herein,
+the leader TX is defined as the transmitter with the largest
+coverage area (radius rj), as it can communicate with and
+broadcast to the largest portion of the network, ensuring better
+connectivity to base stations and other TXs. We underline that
+many hierarchical sensor and wireless networks have leader
+transmitters or nodes [38]. We emphasize that although leader
+selection introduces minor overhead, the leader need not be
+fixed and can be reassigned across simulations; as long as
+a central agent with sufficiently large coverage exists, our
+analysis remains valid. Each TX can continuously measure
+(sense) the aggregated received signal strength (ARSS) due to
+all other TXs. This is practical, as most wireless devices can
+easily obtain ARSS measurements, unlike CSI information,
+which requires specialized hardware [39]. We now describe
+the RL framework for the given wireless network.
+1) Agent: TXs are the decision-making agents; hence, there
+are NT agents. While TXs operate in a decentralized manner
+as the joint state information is not available (see next section),
+they are networked and can coordinate through the leader TX
+when coordination is necessary (see Section IV).
+--- PAGE 5 ---
+2) State: The individual state of TXi is a triplet si “
+pxi,yi,Iiq, where pxi,yiq is its location with xi,yi P
+r0,∆L,2∆L,...,Ls, and Ii is the ARSS. Since ARSS may be
+continuous, we quantize Ii to the nearest value in rImin,Imaxs,
+which is discretized into equal steps of size ∆I. The transition
+from pxi,yiq to px1
+i,y1
+iq depends on the random movement
+of TXi, while the transition from Ii to I1
+i is influenced by
+several factors such as the random movement of all TXs, the
+distances between TXs, L, and Ithr. The joint state¯
+s is the
+concatenation of individual states as¯
+s“ps1,s2,...,sNT q, and
+is not available to the agents (i.e. agents do not have access
+to each others’ states).
+The probability of transitioning from state si to s1
+i is:
+Pps1
+i |siq“Pxpx1
+i |xiqPypy1
+i |yiqPIpI1
+i |Iiq, (5)
+where Pxp¨qand Pyp¨qdenote the probabilities of the user’s x-
+and y-coordinates performing a random walk over the possible
+directions. The term PIp¨q is the probability of transitioning
+from the ARSS value Ii to I1
+i, which is influenced by the
+location of the users and their random movements, their local
+ARSS measurements, and the discretization and quantization
+of the continuous ARSS into the discrete representation.
+The state-space is divided into two parts: coordinated and
+uncoordinated states. The joint state¯
+sis coordinated if there is
+at least one strong ARSS measurement in the wireless network,
+i.e., there is at least one agent i such that Ii ą Ithr, where
+Ithr is the ARSS threshold; otherwise, it is uncoordinated.
+Thus, if at least one TX identifies the state as coordinated,
+it informs TX1, which then broadcasts this information to
+all TXs. Importantly, coordination is triggered by the wire-
+less environment rather than imposed by the algorithm. TXs
+operate independently in uncoordinated states and coordinate
+only when strong ARSS measurements indicate significant
+inter-agent interactions. Herein, high ARSS indicates an agent
+receives strong signals from nearby users, as signal strength
+decays with distance (path loss). Conversely, low ARSS occurs
+when the agent is isolated or far from other users, and receives
+weak signals. In real wireless networks, ARSS is analogous to
+perceived voice quality, which can degrade in dense networks
+due to interference and latency. In such high-density situations,
+corresponding to coordinated states, users can benefit from
+coordination via the central controller (i.e. the leader agent)
+by reducing interference, collisions, and latency.
+We note that there are alternative approaches to determining
+coordinated states, such as based on predefined states [9] or
+proximity between agents [28]. Our approach is similar to
+[31], which also uses local RSS measurements to determine
+coordinated states. However, in our work, coordination is
+based on sufficiently high ARSS values. In addition, co-
+ordination is possible even if not all agents measure high
+ARSS levels. This makes our scheme robust against ARSS
+measurement inaccuracies in some agents, and scalable by
+reducing dependency on each agent’s measurement.
+We denote |SC|and |SU|as the number of coordinated and
+uncoordinated states such that |SC|`|SU | “ |S|. We theo-
+retically derive the optimal value of Ithr that minimizes the
+lower bound on the probability of misdetection (i.e., detecting
+5
+Fig. 2: Example wireless network setting
+the state as coordinated while it is actually uncoordinated or
+vice versa) in the next section.
+3) Action: The action set of TXi is defined as
+Ai “tpm,bq|mPt0,1u, bPt1,2,...,NBuu,
+where m “0 denotes staying stationary and m “1 denotes
+initiating movement. If m “1, the next position is sampled
+from a random walk. The index b specifies the BS to which
+TXi connects; actions corresponding to BSs outside coverage
+are invalid and incur infinite cost. The joint action is¯
+a “
+pa1,a2,...,aNT qfor each ai PAi. Herein, the action of each
+TXi directly affects its state transitions in (5).
+4) Cost function: The individual cost function of TXi is
+as follows:
+ci “β1
+Pi
+log2p1 `SNRiq`β2QpaSNRiq`β3QpIthr´Ii
+σ
+q,
+(6)
+where SNRi “
+Pi
+d2
+i pn`Iiq, di is distance between TXi and
+the BS it is connected to, Pi is the transmission power of
+TXi which is fixed but may differ among agents, and n is
+the zero-mean Gaussian noise as n „N p0,σ2q. Herein, the
+first component is the efficiency cost. A higher SNR with
+constant transmitting power improves the effective data rate
+and reduces the efficiency cost. The second component is the
+reliability cost. The Qpxq“ 1
+2 erfc´x
+?2 ¯represents the inverse
+relationship between SNR and bit error rate. Thus, higher SNR
+reduces the bit error rate and improves transmission reliability.
+The third component is the fairness cost. If the measured
+local ARSS exceeds the threshold Ithr, it suggests that some
+TXs are close to each other and may compete for the same
+resources (time slots, frequencies), potentially overloading
+some BSs while underutilizing others, which increases the
+fairness cost. The constants β1,β2,β3 are the cost weights
+such that β1 `β2 `β3 “ 1. The joint cost is the sum of
+individual costs:¯
+c “řNT
+i“1 cip¯
+st,¯
+atq. We emphasize that the
+individual cost function of each TX in (6) relies solely on local
+ARSS observations and does not depend on the knowledge of
+other TXs.
+This cost function has several key properties. It is non-
+negative and bounded. It is highly non-linear and non-
+monotonic in some parameters (e.g., Pi), but monotonic in
+--- PAGE 6 ---
+Algorithm 1 Multi-Agent MEMQ (M-MEMQ)
+Inputs: l, γ, αt, ζt, ut, bi,0, Qpnq
+i , Qe
+i, wireless parameters
+Outputs:¯
+Q,¯
+π
+1: for t“1 to T do
+2: 4: for each TXi simultaneously do
+3: Reinitialize bi,t if modpt,lq“0
+Interact with Env1, collect samples tsi,ai,s
+1
+i,ciu, and
+store in buffer Bi
+5: Sample tsi,ai,s
+1
+i,ciu randomly from Bi to update Pi
+and the PTT of synthetic environment
+6: Determine if current state is coordinated based on local
+ARSS, and if so, estimate it using the Bayesian approach
+7: Update the local and joint Q-functions as in Table II
+8: end for
+9: end for
+10:¯
+πp¯
+sqÐargmin¯
+a1¯
+Qp¯
+s,¯
+a
+1q
+others (e.g., SNR and Ithr). Its non-convexity (due to the
+Gaussian Q-function) presents optimization challenges. The
+effect of different costs and parameters can be controlled
+through the weights βi.
+IV. ALGORITHM
+A. Preliminaries and initialization
+We describe our algorithm (Algorithm 1) using a three-agent
+wireless network (NT “3) to explain key details. However,
+our approach works for an arbitrary number of agents, as the
+wireless network setting in the previous section is described
+for arbitrary NT. Our simulations will explicitly consider
+larger values of NT. Fig.1 illustrates the high-level comparison
+between standard Q-learning [3], single-agent MEMQ [4], and
+the proposed multi-agent MEMQ, where blue arrows show the
+direction of information exchange between agents and leader
+agent.
+The inputs to Algorithm 1 are algorithm parameters (trajec-
+tory length l, discount factor γ, learning rate αt, exploration
+probability ζt, update ratio ut, initial belief vectors bi,0 for
+agent iat t“0 (defined in Section IV-E), number of iterations
+T) and wireless network parameters (L, ∆L, NT, NB, rj,
+Imin, Imax, ∆I, β1,β2,β3, Pi, k, Ithr, σ). The outputs are
+the joint Q-table,¯
+Q, and the corresponding joint policy,¯
+π.
+Each TX interacts with 2 environments as shown in Fig.1:
+the real environment (Env1) and a single synthetic environ-
+ment. The order of the synthetic environments for three TXs
+is chosen to be 2, 3, and 5, respectively, which are determined
+using the coverage-coefficient environment selection algorithm
+as explained in Sec.II-C. Hence, each TX keeps three different
+local Q-functions (i.e. Q-tables) as shown in Table I: two
+individual and one ensemble Q-functions. The leader TX,
+TX1, also stores the joint Q-table¯
+Q, which is updated based
+on the local Q-functions of all agents. We emphasize that
+K“ 2 (i.e. one real and one synthetic environment for
+each agent) yields optimal performance for the given wireless
+network, yet our approach is compatible with any K; other
+wireless networks such as in [5], [35] may require a larger K
+(and consequently different synthetic environments).
+At the beginning of the algorithm, transmitters and base
+stations are also located randomly within the grid, while
+ensuring no collisions and sufficient distance between BSs.
+6
+Local Q-tables Joint Q-table
+Individual Ensemble
+TX1 Qp1q
+1 , Qp2q
+1 Qe
+1
+¯
+Q
+TX2 Qp1q
+2 , Qp3q
+2 Qe
+2-
+TX3 Qp1q
+3 , Qp5q
+3 Qe
+3-
+TABLE I: Local and joint Q-tables in Algorithm 1
+B. Creating synthetic environments
+Each TXi independently interacts with the real environment
+Env1, collects online samples tsi,ai,s1
+i,ciu to update its Q-
+functions for the real environment, and stores this data in their
+buffer Bi. Then, each TXi randomly samples offline mini-
+batches from Bi to update their individual estimated PTT for
+Env1 (ˆ
+Pi), and simultaneously builds and updates the PTT
+of its synthetic environment (ˆ
+Pn
+i) by taking the matrix power
+ofˆ
+Pi as explained in Sec.II-C. In this way, Q-functions are
+updated using online data, while offline samples from the
+buffer are used exclusively for kernel (PTT) estimation and
+updates. We emphasize that creating synthetic environments is
+not a one-time process; the PTTs of synthetic environments are
+continuously updated as each TX continues sampling from the
+real environment. Thus, the accuracy of the estimated synthetic
+environments improves over time.
+We also reset belief updates and reinitialize belief vectors
+every l step to mitigate error accumulation from potentially
+erroneous initial belief vectors, noisy Q-functions, incorrect
+Q-function updates, or numerical errors during matrix power
+operations and improve adaptation to new observations. This
+section of the algorithm is given between lines 3 and 5.
+C. Joint state estimation in Coordinated States
+While TXs can act independently in uncoordinated states,
+they need to coordinate in coordinated states to minimize the
+joint cost and update the joint Q-table. However, each TX
+has access to only local knowledge – they can continuously
+measure ARSS due to other TXs without further access to
+their individual states, actions, or costs. To this end, agents
+can estimate the joint state based on their local ARSS obser-
+vations, and share limited information to obtain the joint action
+and costs. This approach, while not always optimal, ensures
+some level of privacy and significantly reduces information
+exchange cost [17].
+In particular, agents use a Bayesian approach, akin to stan-
+dard MAP estimation, to estimate the joint state in coordinated
+states based on their local ARSS observations. For TX1, this
+involves estimating the joint state of TX2 and TX3 using the
+local ARSS measurement I1,t at time t. Let ps2,s3q be the
+actual states of TX2 and TX3 at time t, and pˆ
+ˆ
+s2,
+s3q their
+estimates by TX1. Then,
+ˆ
+s2,
+ˆ
+s3 “argmax
+s2,s3
+“argmax
+s2,s3
+pps2,s3 |I1,tq, (7)
+ppI1,t |s2,s3qb1,tps2,s3q, (8)
+where the conditional distribution ppI1,t | s2,s3q follows a
+multivariate Normal distribution with mean vector µ1,t and
+covariance matrix Σ1,t, and b1,t denotes TX1’s belief vector
+--- PAGE 7 ---
+7
+State transition Update rules
+U ÑU Qpnq
+i psi,aiqÐQ-learning, Qe
+ipsi,aiqÐMEMQ,¯
+Qp¯
+s,¯
+aq“řNT
+i“1 Qe
+ipsi,aiq.
+U ÑC Qpnq
+i psi,aiqÐp1´αqQpnq
+i psi,aiq`α“cipsi,aiq`γ
+3 min¯
+a1¯
+Qp¯
+s1
+,¯
+a1q‰, Qe
+ipsi,aiqÐMEMQ
+C ÑU¯
+Qp¯
+s,¯
+aqÐp1´αq¯
+Qp¯
+s,¯
+aq`αř3
+i“1 “cip¯
+s,¯
+aq`γmina1
+i Qe
+ips1
+i,a1
+iq‰
+C ÑC¯
+Qp¯
+s,¯
+aqÐp1´αq¯
+Qp¯
+s,¯
+aq`α“ř3
+i“1 cip¯
+s,¯
+aq`γmin¯
+a1¯
+Qp¯
+s1
+,¯
+a1q‰
+TABLE II: Q-function update rules for different cases (time index subscript t is dropped for simplicity)
+at time t – the probability that TX1 believes TX2 and TX3
+are in states s2 and s3, respectively. Herein, the parameters
+µ1,t and Σ1,t depend on the ARSS measurements up to
+time t. The computation of these parameters are given in the
+supplementary material.
+Then, the estimated joint state of the system by TX1 is
+given by: ps1,
+ˆ
+ˆ
+s2,
+s3q. Furthermore, the belief probabilities for
+the states ps2,s3qis updated as:
+b1,t`1ps2,s3qÐppI1,t |s2,s3qb1,tps2,s3q, (9)
+b1,t`1ps2,s3qÐsoftmaxpb1,t`1ps2,s3qq. (10)
+The joint state estimation for other TXs is done in a similar
+way; hence, each TXi at time thas its own joint state estimate
+and a corresponding belief vector. The accuracy of joint state
+estimates varies among TXs depending on the quality of ARSS
+measurements, mean and covariance parameters, and initial
+belief vectors. This section of the algorithm is given in line 7.
+Remark 1. We emphasize that the argmax operation in (8) is
+not an exhaustive discrete search over the entire state-space.
+The search at time tis restricted to a small subset of the state-
+space ts2,t : }s2,0´s2,t}2 ď ∆uˆts3,t : }s3,0´s3,t}2 ď
+∆}, where ∆“δ0 `2∆Lminpl,modpt,lqqand the distance
+between the first estimated and true state is at most δ0 [40].
+Thus, the search space size is independent of the joint state-
+space size. We will numerically show that estimated states
+converge to the true states for modest values of ∆. A small δ0
+can be determined by analyzing the historical behavior of TXs,
+or leveraging domain knowledge. Without such knowledge,
+smaller trajectory lengths lor smaller grid size ∆L also helps.
+Remark 2. If the belief vector in (9) has also a multivariate
+Gaussian form as b1,t„Npµ1
+1,t,Σ1
+1,tq, then the uncertainty
+in the updated belief vector b1,t`1 monotonically decreases
+over time, i.e., Σ1
+1,t`1 ĺ Σ1
+1,t. This result can be shown using
+the properties of multivariate Gaussian. On the other hand,
+the updated mean depends on the local ARSS measurements,
+which vary over time as TXs move and channel conditions
+change, and hence may not change monotonically over time.
+D. Local and Joint Q-function updates
+In Algorithm 1, Q-function updates depend on transitions
+between coordinated (C) and uncoordinated (U) states. Hence,
+they are 4 different cases as shown in Table II.
+In U ÑU step, each agent independently updates its local
+Q-functions (Qpnq
+i ,Qe
+i). Agents update their local Q-functions
+across environments (Qpnq
+i ) using standard Q-learning, and
+independently update their ensemble Q-functions (Qe
+i) via the
+single-agent MEMQ algorithm. To this end, several alterna-
+tives exist [4]–[6]. While these algorithms share similar goals,
+they differ in assumptions and network constraints. We adopt
+[4] as the single-agent MEMQ algorithm due to its broad
+applicability with minimal assumptions. For networks with
+specific constraints, one may instead use [5], [6]. We also
+assume that the joint Q-function satisfies an additivity property
+over the agents’ ensemble Q-functions as no information
+exchange takes place. Our formulation differs from prior work
+[41]–[43] in that we aggregate local ensemble Q-functions
+(Qe
+i) rather than traditional individual Q-functions (Qpnq
+i ). To
+establish convergence of this update rule, one can directly
+apply the single-agent MEMQ convergence proof [4], [5] to
+each agent independently.
+In C Ñ C step, the leader sums the agents reported local
+costs and uses this total to update¯
+Q from the previous
+iteration. In C Ñ U step, the leader agent transfers (backs
+up) each agent’s local ensemble Q-functions into¯
+Q. As the
+system stays in coordination mode, individual agent-specific
+Q-functions are not updated. In U ÑC step, the leader agent
+transfers¯
+Q into each agent’s Q-function, assigning an equal
+share of the expected discounted cost (e.g., 1
+3 for three agents).
+For these three steps, the system either operates centralized or
+with globally shared information. Thus, convergence follows
+standard Q-learning [33] by treating all agents as a single
+aggregated agent with global joint information.
+When coordination is required, each TX first estimates the
+joint state from its local ARSS observations (Sec. IV-D) and
+shares the belief probability with the leader TX1. The leader
+then selects the joint state with the highest probability and
+broadcasts the joint action that minimizes the joint Q-function.
+Each TX executes its action and reports costs and Q-values
+to the leader, which then updates the joint Q-function. This
+section of the algorithm is given in line 7.
+Similar update rules to Table II have been used in prior
+MARL studies [9], [31], [41], [44]. Our algorithm extends
+them by updating both the local individual pQpnq
+i q and local
+ensemble Q-functions pQe
+iq.
+Remark 3. The cost of information exchange over T iterations
+among NT agents is proportional to OpNT maxtT,|Si||Ai|uq,
+where O is the Big O notation, and i is a generic TX. [40]
+This result shows that the cost of information exchange
+scales linearly with the number of agents as the leader TX
+coordinates and simplifies the coordination among agents.
+Additionally, the cost depends only on the individual state-
+action space size, rather than the joint state-action space
+size. These two factors allow for accommodating more agents
+--- PAGE 8 ---
+without a significant increase in communication costs.
+We emphasize the partially decentralized nature of our
+algorithm and highlight key distinctions from fully centralized
+methods [26], [29], [30], [45]. In our approach, agents do not
+have access to the global joint state, whereas fully centralized
+methods assume complete global state observability. Second,
+the leader agent is active and computes the joint actions
+only when coordination is triggered (based on local ARSS
+measurements); otherwise, agents act independently without
+communication or information exchange. Communication is
+therefore sparse and conditional in contrast to continuous, full-
+network communication in centralized methods. As a result,
+our communication cost scales linearly with the number of
+agents, while centralized schemes often incur exponential
+growth with the joint state–action space.
+V. THEORETICAL ANALYSIS
+We provide several theoretical results for Algorithm 1,
+which are summarized in Table III. All proofs are given in
+the supplementary material. While we exploit key assumptions
+to prove the results, these assumptions are not invoked in the
+numerical results (Section VI) which do serve to validate the
+trends suggested by the theory.
+A. Probabilistic Analysis
+We first provide several probabilistic results.
+Assumption 1. The following probabilistic results assume
+finite-variance Q-function estimation errors satisfying either
+the zero-mean assumption in (11) or the generalized weighted-
+zero-mean assumption in (12). Proposition 1 and Corollary 1
+additionally assume independence across environments.
+The probabilistic analysis is based on the following assump-
+tion on the Q-function estimation errors:
+X pnq
+t,i psi,aiq“Qpnq
+t,i psi,aiq´Q˚
+ipsi,aiq„Di,n´0,
+λ2
+i,n
+3 ¯,
+(11)
+where Di,n is a zero-mean distribution with variance λ2
+i,n{3.
+This assumption is widely employed in RL literature: (i) it
+is used for non-MEMQ algorithms with Di,n being uniform
+or normal for n “1 case in [10], [46]; (ii) it is generalized
+to ną1 with no assumptions on Di,n for MEMQ algorithms
+in [4], [5], [40]; and (iii) it is employed in MEMQ algorithms
+with Di,n being uniform in [37]. These assumptions are also
+theoretically and numerically justified in [4], [5], [40]. This
+assumption is generalized to multiple agents in this work.
+We emphasize that this assumption is introduced solely to
+facilitate the theoretical analysis yet it can be relaxed as:
+X pnq
+t,i psi,aiq“Qpnq
+t,i psi,aiq´Q˚
+ipsi,aiq„Di,n´µi,n,
+λ2
+i,n
+3 ¯,(12)
+with the condition that
+K
+ÿ
+n“1
+wpnq
+i µi,n“0, (13)
+where wpnq
+i denotes the weight of the nth synthetic environ-
+ment in the MEMQ algorithm of agent i. This assumption
+8
+fipλi,tq
+is less restrictive than (11), as it only requires the weighted
+convex combination of biases to be zero, allowing individual
+means to be non-zero. Herein, the signs of µi,n depends on n.
+Thus, (i) over and underestimation effects cancel each other
+across different n, and (ii) higher-bias Q-functions receives
+smaller weights wpnq
+i as shown in [4], ensuring the condition
+holds in practice. Our theoretical results hold under both
+cases. We also emphasize that both (11) and (12) assume that
+the Q-function estimation errors, not the Q-function updates
+themselves follow a random distribution with finite variance.
+We herein leverage probabilistic results in [4], which were
+derived for the single-agent MEMQ to derive our results for
+multi-agent MEMQ. These results hold for any number of
+agents (NT) and number of environments (Ki).
+Proposition 1. Let the estimation errors X pnq
+t,i be independent
+across different n for all i,t. Let¯
+s be an uncoordinated joint
+state. Then, the following holds for all t:
+V´¯
+Qtp¯
+s,¯
+aq´
+NT
+ÿ
+i“1
+Q˚
+ipsi,aiq¯ď
+NT
+ÿ
+i“1
+, (14)
+Ki
+where V is the variance operator, λi “ max
+λi,n is the
+n
+estimation error variance of the worst environment for agent
+i, and fi is some function of the parameter λi.
+This proposition has several implications. First, as the num-
+ber of environments (Ki) increases, the upper bound on the
+estimation error variance decreases, which is consistent with
+the variance-reduction property of ensemble RL algorithms.
+Second, even if some agents employ a small number of
+environments, the estimation error variance can still be reduced
+by employing a larger number of environments for other
+agents, which differs from the single-agent case [4], where
+employing a smaller number of environments always lead to
+a larger estimation variance. Third, the function fi can be fine-
+tuned to further reduce the upper bound (see [4]). Finally, this
+result gives us the behavior of the estimation error variance in
+the finite t case. We emphasize that this bound characterizes
+the variance trend of the Q-function estimation error under the
+idealized assumption that X pnq
+t,i psi,aiqare independent across
+different nfor each tand i[4]. Increasing K reduces the error
+but does not completely eliminate it in implementation, as
+there is a diminishing return as Kgets large, and the parameter
+λi is a function of K.
+Corollary 1. The upper bound in (14) can also be expressed
+as a function of the update ratio u asymptotically in time as:
+lim
+tÑ8
+V´¯
+Qtp¯
+s,¯
+aq´
+NT
+ÿ
+i“1
+Q˚
+ipsi,aiq¯ď
+1´u
+1 `u
+NT
+ÿ
+i“1
+λ2
+i. (15)
+This result indicates that even with a large number of
+agents (NT), the estimation error variance can be reduced
+by choosing a large u or using a time-varying ut (such that
+tÑ8
+ut
+ÝÝÝÑ1) as in [4]. In practice, one can either optimize Ki
+(from Proposition 1) or u, depending on which parameter is
+easier to adjust. While optimizing Ki offers more control as
+there are NT parameters to adjust, finding the optimal set may
+be challenging. In contrast, optimizing uprovides less control
+--- PAGE 9 ---
+9
+TABLE III: Summary of stability conditions and corresponding theoretical guarantees.
+Condition Result Guarantee Importance
+ErX pnq
+t,i X pmq
+k,j s“0, n‰m, t‰k Proposition 1 V`¯
+Qt´řiQ˚
+i ˘ ďři
+fipλi,tq
+Ki
+Estimation variance reduces with
+number of environments Ki
+ErX pnq
+t,i X pmq
+k,j s“0, n‰m Corollary 1 lim
+V`¯
+Qt´řiQ˚
+i ˘ ď 1´u
+tÑ8
+1`u řiλ2
+i Larger update ratio u improves
+asymptotic stability and reduces
+estimation variance.
+VarpX pnq
+t,i qă8 Corollary 2¯
+Qtp¯
+s,¯
+aqm.s.
+ÝÝÝÑřiQ˚
+i psi,aiq Joint Q-functions converge in
+mean square to optimal solution
+|ϵpnq
+i,t psi,aiq|ďθpnq
+i psi,aiq Corollary 3 tβ“
+1
+logpuqlog˜1´
+β
+řiřnθpnq
+i ¸Provides convergence-rate and
+sample-complexity guarantee
+but is more straightforward as it is the same for all agents.
+Similar to optimizing Ki in Proposition 1, even if some agents
+have large λi and are computationally difficult to optimize, the
+upper bound can still be controlled by optimizing the worst
+environments of other agents, unlike the single-agent case [4].
+Corollary 2. Let¯
+s be an uncoordinated joint state. Then, the
+joint Q-functions converge to the sum of the optimal individual
+Q-functions of all agents in mean square:
+¯
+lim
+Qtp¯
+s,¯
+aq in mean square
+ÝÝÝÝÝÝÝÝÑ
+tÑ8
+NT
+ÿ
+i“1
+Q˚
+ipsi,aiq. (16)
+logp1´
+This result demonstrates that, in uncoordinated states, the
+optimal joint Q-functions can be obtained by summing the
+individual Q-functions of all agents. This result relates Q-
+tables of different sizes (¯
+Q: |S|ˆ|A|vs¯
+Qi: |Si|ˆ|Ai|) unlike
+[4], which considers Q-tables of the same size.
+B. Deterministic Analysis
+We now provide several deterministic results. These results
+are valid without any assumptions on Q-functions such as
+(11). We adapt the deterministic results and techniques from
+[5], which were originally derived for single-agent MEMQ, to
+establish our results herein for multi-agent MEMQ.
+Proposition 2. Let¯
+s be an uncoordinated joint state. Let the
+joint Q-function update at time t be¯
+∆tp¯
+s,¯
+aq “¯
+Qtp¯
+s,¯
+aq´
+¯
+Qt´1p¯
+s,¯
+aq. Then, the following holds:
+lim
+tÑ8|¯
+∆tp¯
+s,¯
+aq´¯
+∆t´1p¯
+s,¯
+aq|“0. (17)
+This proposition provides insight into the behavior of the
+joint Q-function updates over time in uncoordinated states.
+As more iterations are performed, the updates to the joint
+Q-function become increasingly stable, indicating the stabi-
+lization of the overall learning process. This result applies
+to joint Q-functions and thus provides generalization over to
+the single-agent case [5], which is restricted to individual Q-
+functions. We leverage the stability of each agent from [5] to
+establish joint stability, since in uncoordinated states agents
+act independently and the single-agent MEMQ results apply
+directly to each agent.
+Corollary 3. Let¯
+s be an uncoordinated joint state. Then, it
+requires at most tβ iterations to ensure that |¯
+∆tp¯
+s,¯
+aq|ďβ for
+any β ą0, where:
+β
+řNT
+i“1 řKi
+n“1 θpnq
+i psi,aiqq
+t“
+logpuq, (18)
+and u is the constant update ratio, θpnq
+i psi,aiqis the smallest
+constant satisfying |ϵpnq
+i,t psi,aiq| ď θpnq
+i psi,aiq for all t, and
+ϵpnq
+i,t psi,aiq “ wpnq
+i,t Qpnq
+i,t psi,aiq´wpnq
+i,t´1Qpnq
+i,t´1psi,aiq is the
+weighted Q-function update of nth environment for agent i.
+This result is valid for any t; thus, it can be used as a
+stopping condition for Algorithm 1. Moreover, by appropri-
+ately choosing the parameters u and Ki, we can effectively
+control the speed of convergence and the accuracy of the Q-
+function updates. This result reflects the sample complexity of
+Algorithm 1 to achieve β-convergence, which is different than
+the standard sample complexity, which considers¯
+¯
+Qt´
+Q˚ yet
+we herein consider¯
+¯
+Qt´
+Qt´1. This result considers aggregated
+performance of all agents and requires more iterations to match
+the sample complexity of the single-agent case [4].
+Proposition 3. Let¯
+s be an uncoordinated joint state. If
+|ϵpnq
+i,t´1psi,aiq|ě|ϵpnq
+i,t psi,aiq|for all n,t,i, then:
+lim
+tÑ8|¯
+∆tp¯
+s,¯
+aq|“0. (19)
+This proposition provides a sufficient deterministic condi-
+tion for the convergence of Algorithm 1 in uncoordinated
+states. Unlike Corollary 2, which assumes zero-mean errors
+in Q-functions, this result only requires the monotonicity of
+the weighted Q-function updates.
+C. Analysis of State Misdetection Probability
+In real-world wireless networks, RSS measurements are
+noisy due to several factors, including interference from nearby
+transmitters, multipath propagation, or environmental factors
+such as physical obstacles [39]. To this end, we employ the
+noisy ARSS measurement model as follows:
+Ii,t“Ii,t,true `nt, (20)
+where Ii,t and Ii,t,true are the noisy and true ARSS measure-
+ment by TXi due to the other transmitters at time t and nt
+is additive zero-mean Gaussian noise as: nt „ Np0,σ2
+uq in
+uncoordinated states and nt „Np0,σ2
+cqin coordinated states.
+In uncoordinated states, transmitters are often far apart from
+--- PAGE 10 ---
+each other, leading to higher measurement uncertainty due to
+a lack of information exchange. Conversely, in coordinated
+states, closer proximity and synchronization reduce this un-
+certainty. Hence, we assume σu "σc. Additionally, we define
+the probability of state misdetection as:
+Pmis “Ppdetect U |actual CqPpactual Cq
+`Ppdetect C |actual UqPpactual Uq, (21)
+where Ppdetect U | actual Cq denotes the probability that
+a joint state actually requires coordination but is incorrectly
+classified by the agents as an uncoordinated state.
+Using the noisy ARSS model (17), we can derive a lower
+bound on Pmis as a function of Ithr (see the supplementary
+material), which represents the unavoidable state misdetection
+error. Hence, varying Ithr directly impacts the accuracy of
+state detection. If Ithr is set too high, most states will be
+misclassified as uncoordinated, even when coordination is
+beneficial. This leads to high policy error due to missed
+opportunities for joint optimization, but communication and
+joint updates are rarely triggered, resulting in minimal runtime
+and overhead. Conversely, setting Ithr too small causes nearly
+all states to be classified as coordinated, yielding excessive
+communication with the leader and frequent joint Q-function
+updates even when unnecessary. This may improve policy
+accuracy, yet incurs higher computational overhead. To this
+end, we choose Ithr to minimize the lower bound on Pmis.
+The optimal Ithr admits a closed-form expression as given in
+the supplementary material, and yields the following bounds
+on Pmis.
+Proposition 4. Assume there are NT “ 2 transmitters,
+and |SC|σu ą |SU|σc. Under the noisy ARSS model (20),
+the probability of misdetecting the state as coordinated or
+uncoordinated is bounded as:
+Pmis P«Qˆ∆I
+σc ˙|SC|
+|S| `Qˆ´∆I
+σu ˙|SU|
+|S|,
+Qˆ´∆I
+σc ˙|SC|
+|S| `Qˆ∆I
+σu ˙|SU|
+|S| ff, (22)
+where Qpzq“ 1
+2 erfc´z
+?2 ¯and
+∆I “d2 lnˆ|SC|σu
+|SU|σc˙ˆ1
+1
+´
+σ2
+σ2
+c
+u˙´1
+. (23)
+The lower bound represents the fundamental limit on detec-
+tion accuracy due to noise in ARSS measurements, reflecting
+an unavoidable misdetection error. The upper bound indicates
+the maximum misdetection probability, representing the worst-
+case scenario where the system is most vulnerable to errors
+from noisy ARSS measurements. We note that the lower and
+upper bounds are complementary and sum to 1. Thus, an
+increase in the lower bound directly results in a decrease in
+upper bound, and vice versa. For example, as σc increases,
+the lower bound increases, indicating a higher minimum error
+probability. On the other hand, the upper bound decreases
+because higher noise in coordinated states causes the ARSS
+measurements to resemble those of uncoordinated states. As
+10
+NT
+ÿ
+i“1
+a result, the likelihood of misdetecting all states in the worst-
+case scenario decreases. When |SC|Ñ|SU| and σC ÑσU,
+both bounds converge to 0.5, indicating that the system can
+no longer distinguish between coordinated and uncoordinated
+states, leading to random detection.
+Corollary 4. The bounds on the probability of misdetection
+can be generalized to any number of agents NT ą 2 using
+Taylor series approximation as follows:
+Pmis P«´1´
+NT
+ÿ
+i“1
+Q´Il
+thr´Ii,t,true
+σc ¯¯|Sc|
+|S|`
+Q´Il
+thr´Ii1,t,true
+σu ¯|Su|
+|S|,
+Q´Iu
+thr´Ii,t,true
+σu ¯|Su|
+|S|`
+´1´Q´Iu
+thr´Ii1,t,true
+σc ¯¯|Sc|
+|S|ff, (24)
+where Il
+thr and Iu
+thr are two distinct constants as a (non-linear)
+function of NT, |Sc|, |Su|, σc, σu and the minimum true ARSS
+measurement among all agents Ii1,t,true“ min
+Ii,t,true.
+i“1,...,NT
+This result is derived using a second-order Taylor series
+approximation of the Gaussian Qpxq function around x “0
+and hence is numerically accurate when the threshold Ithr
+is close to the true ARSS measurements Ii,t,true or when
+noise variances σc and σu are large. It is possible to employ a
+higher-order Taylor approximation for a more precise bound,
+yet it becomes harder to derive a closed-form expression. The
+lower and upper bounds herein are complementary (i.e., one
+increases while the other one decreases) as in the two-agent
+case. We will numerically analyze the effect of individual
+parameters on the tightness of the bound.
+Proposition 4 and Corollary 4 present novel results com-
+pared to the single-agent case [4], [5]. These results are derived
+for the wireless network in Sec.III using the ARSS model
+(20); however, similar results can be derived for the multi-
+agent versions of MISO and MIMO networks in [5] with
+different ARSS models such as multiplicative noise model e.g.
+Ii,t“htIi,t,true `nt, with ht being the fading coefficient or in-
+terference noise model Ii,t“Ii,t,true `řj‰iIj,t,interference `nt.
+VI. NUMERICAL RESULTS
+In this section, we consider a variety of performance met-
+rics to assess the accuracy and complexity performance of
+Algorithm 1. The following parameters are used: T“ 105
+,
+l“ 30, γ“ 0.95, αt “
+1
+1`t{1000 , ζt “ maxp0.99t
+,0.01q,
+ut “ 1´e´t{1000 (or u “ 0.5 ), L“ 100, ∆L “ 2,
+rj„unif“L
+3L
+2 ,
+4 ‰, ∆I “50, σ “1, Pi “10´2
+, β1 “β2 “
+β3 “
+1
+3 . The parameters Imax and Imin are set to the max and
+min ARSS measurements for each simulation. The parameters
+λi,n are estimated numerically as in [4]. Ithr is chosen to be
+the minimizer of the lower bound on Pmis from Proposition 4
+and Corollary 4. Ki is selected proportional to the state-space
+size as in [4], and remains constant for all i. The values of σc
+and σu are chosen such that σu "σc and the assumption in
+--- PAGE 11 ---
+11
+Algorithm Type
+Randomized Ensembled Double Q-learning (REDQ) [10] Fully centralized
+Multi-agent Deep Q-Networks (DQN) [11] CTDE
+QD-Learning (QD) [12] DNA
+Two-layer Q-learning (TQ) [13] DNA
+Ideal Independent Q-learning (I2Q) [15] Fully decentralized
+Hysteretic Q-learning (HQ) [14] Fully decentralized
+TABLE IV: Different cooperative MARL algorithms
+Proposition 4 is satisfied. Simulations are averaged over 100
+independent simulations.
+A. Policy and Q-function accuracy
+We first define the average policy error (APE) as:
+|S|
+APE“
+1
+|S|
+ÿ
+1p¯
+π˚p¯
+sq‰¯
+πp¯
+sqq (25)
+¯
+s“1
+where¯
+π˚ is the optimal joint output policy from (2), and¯
+π
+is the joint output policy of Algorithm 1. We also define the
+average Q-function distance (AQD) as:
+1
+AQD“
+|S||A|ÿ
+p¯
+Q˚p¯
+s,¯
+aq´¯
+Qp¯
+s,¯
+aqq2 (26)
+¯
+s,¯
+a
+where¯
+Q˚ is the optimal joint Q-functions, and¯
+Q is the joint
+output Q-functions of Algorithm 1 at time t. We evaluate our
+algorithm against several fully cooperative tabular and deep
+MARL algorithms as shown in Table IV.¯
+Q‹ and¯
+π‹ are
+computed via centralized Q-learning by treating all agents as
+a single composite agent with full joint information. This is
+used only for benchmarking and not required in practice.
+APE results across an increasing number of transmitters and
+base stations pNT,NBqare shown in Fig.3a. Our algorithm of-
+fers 40% less APE than CTDE, 45% less APE than DNA, and
+60% less APE than fully decentralized algorithms, particularly
+across large pNT,NBq. These APE gains can be attributed to
+the following reasons: (i) exchanging local ARSS information
+through the leader can effectively capture coordination among
+agents. (ii) Leveraging synthetic environments through MEMQ
+helps agents improve their exploration capabilities [4]. (iii)
+MEMQ exploits structural similarities among multiple envi-
+ronments, providing an advantage over neural network-based
+algorithms that do not utilize such properties. (iv) Optimiz-
+ing Ithr, by minimizing the state misdetection probability,
+achieves the optimal |Sc|{|Su| ratio, which combines coor-
+dination benefits in coordinated states and complexity gains
+in uncoordinated states. The centralized algorithm achieves
+slightly better APE than our algorithm, as expected since it
+assumes full observability among agents. However, the perfor-
+mance difference is minimal (only less than 10%) because (i)
+communication and information exchange among agents only
+in coordinated states are sufficient to capture coordination,
+and (ii) periodically resetting the belief state prevents error
+accumulation and yields accurate joint state estimates. We also
+note that APE improvements increase as the wireless network
+grows, demonstrating the scalability of the proposed algorithm.
+Our algorithm also supports highly heterogeneous users.
+We illustrate this with a 6-user system where each user’s pa-
+rameters are randomly drawn from these sets: mobility levels
+(a) APE vs (NT,NB)
+(b) AQD vs iterations
+Fig. 3: Performance of different MARL algorithms
+t1∆L,2∆L,3∆Lu steps per time slot; number of antennas
+t1,2,3,4u; transmission powers t0.1 W,0.25 W,0.5 Wu; and
+different coverage areas with radius t50∆L,75∆L,100∆Lu.
+Numerical results show that our algorithm reduces APE by
+25% compared to CTDE, 40% compared to DNA, 45%
+compared to fully decentralized algorithms.
+Fig.3b shows the AQD results over iterations with
+pNT,NBq“p5,3q. Q-functions of all algorithms are initial-
+ized to very small random but identical values (thus AQD
+of all algorithms start at the same value). AQD values for
+all algorithms decrease over time with varying decay rates,
+convergence behavior, and convergence points. This result
+demonstrates that our algorithm converges numerically to the
+optimal Q-functions, with a convergence rate 30% faster than
+CTDE and DNA algorithms, and 40% faster fully decentral-
+ized algorithms. This result follows from the fast exploration
+and convergence properties of the single-agent MEMQ and the
+purely decentralized nature of agents in uncoordinated states.
+This result also shows the accuracy and convergence of the
+Bayesian joint state estimation technique. Our algorithm has
+a similar converge speed to the centralized algorithm, which
+--- PAGE 12 ---
+Parameter Range ∆APE ∆AQD
+L {40, 60, ... 400} 5% 6%
+∆L {1, 2, ... 10} 6% 10%
+rj unifrx,3xs,xPtL
+5 ,
+L
+4 ,
+L
+3 ,
+L
+2 } 8% 8%
+∆I {10, 20, ... 100} 8% 12%
+σ {0.2, 0.4, ... 2} 6% 10%
+Pi {10´4
+,10´3
+,10´2
+,10´1
+,1} 6% 6%
+TABLE V: Impact of wireless parameters in performance.
+is consistent with Fig.3a. We also observe that decentralized
+algorithms (e.g., HQ and I2Q) and deep RL algorithms (e.g.,
+DQN) may not always converge to the optimal Q-functions.
+We underline that algorithms have similar trends in Fig.3a and
+Fig.3b (e.g. HQ has the largest AQD as it does not converge,
+which also leads to a very large APE in the limit).
+We finally evaluate the sensitivity of Algorithm 1 by vary-
+ing several wireless parameters within reasonable ranges and
+measuring the mean change in APE and AQD. Only one
+parameter is changed each time, while the others are held
+constant at the values that minimize APE. The results are
+summarized in Table V. We observe that APE and AQD vary
+at most by 8% and 12%, which indicates a stable performance.
+The parameters L and ∆L directly affect the state-space
+size, but the change in these parameters results in a minimal
+performance change, showing the efficiency of our algorithm
+in moderately large discrete state-spaces.
+B. Complexity
+In order to evaluate the complexity of Algorithm 1, we
+first consider computational runtime complexity – the time
+required for convergence with optimized parameters on the
+same hardware. Though runtime varies by hardware, we focus
+on the relative complexity between different algorithms. Some
+algorithms may not converge to the optimal Q-functions; in
+such cases, we terminate the algorithm once it converges to a
+stable point. Fig.4 shows the runtime results across increasing
+pNT,NBq. While all algorithms show an increase in runtime
+as the wireless network grows, our algorithm has a relatively
+small increase. In particular, our algorithm can achieve up
+to 45% less runtime than fully centralized, CTDE and DNA
+algorithms, particularly across large pNT,NBq. This efficiency
+stems from (i) a fully decentralized approach in uncoordi-
+nated states, which eliminates unnecessary coordination and
+information exchange among agents; (ii) minimal information
+sharing in coordinated states through only the leader trans-
+mitter, which avoids expensive and redundant communication
+between all agents, and (iii) leveraging fast exploration ca-
+pabilities of digital cousins and fast convergence of single-
+agent MEMQ. While decentralized algorithms assume full
+independence between agents without any coordination or
+communication, and hence have the smallest runtime, our
+algorithm has only 10% larger runtime than the decentralized
+algorithms. We underline that this result is consistent with
+Fig.3b as plotting the AQD values of algorithms over iterations
+for different pNT,NBqvalues yields similar plots to Fig.4 (i.e.
+similar algorithm orders).
+One can also consider the algorithm sample complexity
+– the number of training samples (or interactions with the
+12
+Fig. 4: Runtime of different MARL algorithms
+environment) needed to achieve good policies. To this end, we
+can determine the time index at which the AQD in (26) falls
+below some threshold. This index is proportional to the sample
+complexity, as the total number of training samples obtained
+by iteration t is t x l. Fig. 3b provides an example where our
+algorithm achieves an AQD of less than 1 in 24000 iterations,
+while other algorithms need at least 40000 iterations, resulting
+in a 40% reduction in sample complexity. This improvement
+becomes greater for smaller thresholds (e.g. 50% reduction in
+sample complexity to reach AQD < 0.5).
+Extensive simulations also show that both the computational
+complexity of our algorithm are primarily dominated by the
+slowest agent (i.e. the slowest MEMQ). This is expected, as
+the joint system cannot converge until all individual systems
+do. Thus, optimizing the slowest agent is an effective strategy
+for enhancing the overall complexity of the joint system.
+The memory complexity of Algorithm 1 (storing local and
+global Q-functions for each agent), is not explicitly addressed
+in this paper; however, it can be handled by employing the
+structural state-aggregation algorithm which is presented in
+[6] and successfully employed for wireless networks in [5].
+C. Numerical consistency of propositions
+In this section, we simulate the results in the propositions
+and compare theoretical results with simulation results. The
+same numerical parameters in Section VI are employed (with
+NT = 3, NB = 2). We first numerically compute the variance
+expression in Proposition 1 as in [4]:
+t`∆t
+VrEtp¯
+s,¯
+aqs« 1
+2∆t
+ÿ
+Eip¯
+s,¯
+aq2
+–”1
+2∆t
+i“t´∆t
+t`∆t
+ÿ
+i“t´∆t
+Eip¯
+s,¯
+aqı2
+,
+(27)
+where Etp¯
+s,¯
+aq“¯
+Qtp¯
+s,¯
+aq´řNT
+i“1 Q˚
+ipsi,aiqwith ∆t !t.
+The upper bounds on the variance from Proposition 1 and
+Corollary 1 (with K1 = K2 = K3 = 2) and the simulation vari-
+ance for the uncoordinated state-action pair p¯
+s,¯
+aq“p10,2q
+are shown in Fig.5a. The mean error variance approaches 0
+with more iterations. The upper bound from Proposition 1
+holds for all t, whereas the upper bound from Corollary 1
+--- PAGE 13 ---
+13
+(a) Simulation variance vs. upper bounds on vari-
+ance for uncoordinated states
+(a) Simulation Pmis vs. upper and lower bounds
+on Pmis with NT “2
+(b) Simulation variance vs. upper bounds on vari-
+ance for coordinated states
+(c) Behavior of¯
+∆tp¯
+s,¯
+aq
+Fig. 5: Numerical validation of theoretical results.
+holds in the limit (i.e. when the algorithm converges). This
+result also validates the assumption (11) as both bounds hold.
+A similar plot for the expectation of Ep¯
+s,¯
+aqcan also be shown,
+which numerically validates the mean-square convergence of
+Algorithm 1 in uncoordinated states.
+Fig.5b shows two variances for the coordinated state-action
+pair p¯
+s,¯
+aq “ p40,1q. The orange dotted curve represents
+the variance of¯
+Qtp¯
+s,¯
+aq´řNT
+i“1 Q˚
+ipsi,aiq(which converges
+to 0) while the blue solid curve shows the variance of
+(b) Simulation Pmis vs. upper and lower bounds
+on Pmis with NT “5
+Fig. 6: Numerical validation of theoretical results.
+¯
+Qtp¯
+s,¯
+aq´¯
+Q˚p¯
+s,¯
+aq(which converges to some non-zero value),
+and the shaded areas represent the standard deviation over 200
+simulations. This result shows that the joint Q-functions of
+coordinated states converge to¯
+Q˚p¯
+s,¯
+aq, not to the sum of
+individual optimal Q-functions řNT
+i“1 Q˚
+ipsi,aiqas in uncoor-
+dinated states, due to coordination between agents, which also
+shows that¯
+Q˚p¯
+s,¯
+aq‰řNT
+i“1 Q˚
+ipsi,aiq. Although these two
+quantities are related, deriving a closed-form relationship is
+challenging as it depends on real-time ARSS measurements
+and the ARSS threshold.
+Fig.5c shows the evolution of |¯
+∆tp¯
+s,¯
+aq| over time for the
+coordinated state-action pair p¯
+s,¯
+aq“p40,1qand uncoordi-
+nated state-action pair p¯
+s,¯
+aq“p10,2q. Clearly, it approaches
+0 (with different speeds) for both state-action pairs, which
+verifies the deterministic convergence of Algorithm 1, and
+the validity of Proposition 3 (and thus Proposition 2). We
+underline that while Propositions 2 and 3 are derived for
+uncoordinated states, the results apply to both uncoordinated
+and coordinated states.
+Fig.6a illustrates the simulation misdetection probability
+(Pmis) vs. ARSS threshold Ithr, which varies in [Imin,Imax],
+along with the upper and lower bounds from Proposition 4
+for NT “ 2, and the coordination percentage (i.e. |Sc|
+|S|),
+where the blue shaded area represents the standard deviation
+--- PAGE 14 ---
+over 200 simulations. We make several observations. First, the
+upper and lower bounds in Proposition 4 hold for any ARSS
+threshold value. Second, there is a unique ARSS threshold that
+minimizes the Pmis, which can also be theoretically obtained
+in Proposition 4. Third, as the ARSS threshold increases,
+the proportion of coordinated states decreases monotonically.
+When Pmis is minimized, coordinated states make up around
+35%, indicating that even in the optimal scenario, the system
+largely operates independently. Fourth, Pmis is larger when
+Ithr is very small (close to the minimum ARSS measurement)
+than when it is very large (close to the maximum ARSS
+measurement). This is expected as large Ithr causes most
+states to be uncoordinated, reducing the likelihood of mis-
+detection. Similarly, even though Ithr changes significantly,
+the change in Pmis remains relatively modest, demonstrating
+the robustness of the system to change in system parameters
+as in Table V.
+Fig.6b presents very similar results for the NT “ 5 case
+along with the bounds from Corollary 2. Similar results also
+hold for larger NT.) Both bounds hold across all Ithr values,
+but are relatively looser compared to NT “ 2 case. The
+variation in Pmis is also larger, indicating that the system
+is more sensitive to the threshold choice – this is expected
+as coordination now depends on inputs from multiple agents.
+When Ithr is very small, most states are coordinated since
+more agents in close proximity lead to higher ARSS values,
+which will likely be larger than the ARSS threshold, making
+the states coordinated. Similar trends can be observed for
+larger NT with relatively larger Pmis for a given Ithr and
+looser bounds.
+VII. CONCLUSIONS
+We present a novel multi-agent MEMQ algorithm for co-
+operative decentralized wireless networks with multiple net-
+worked transmitters (TXs) and base stations (BSs) to address
+the performance and complexity limitations of single-agent
+MEMQ and existing MARL algorithms. Transmitters lack
+access to global information but can locally measure ARSS
+due to other TXs. TXs act independently to minimize their
+individual costs in uncoordinated states. In coordinated states,
+they employ a Bayesian approach to estimate the joint state
+based on local ARSS measurements and share limited infor-
+mation with only the leader TX to minimize the joint cost.
+This communication scheme incurs an information-sharing
+cost that scales only linearly with the number of TXs, inde-
+pendent of the joint state-action space size. We provide several
+deterministic and probabilistic theoretical results, including
+convergence, upper bounds on estimation error variance, and
+state misdetection probability. We numerically show that our
+algorithm outperforms several decentralized and CTDE algo-
+rithms by achieving 60% lower APE with 45% lower runtime
+complexity and 40% faster convergence with 40% less sample
+complexity. It significantly reduces the complexity of central-
+ized algorithms while achieving comparable APE. It is shown
+that the simulation results closely follow the theoretical results.
+For our future work, we work on developing a theoretical sam-
+ple complexity expression to enable direct comparison with
+14
+MARL algorithms. Our algorithm is not directly applicable to
+continuous state–action spaces. To this end, we are extending
+the tabular multi-agent MEMQ framework to deep RL using an
+actor–critic architecture. Finally, we focus on devising efficient
+sampling methods to ensure good data coverage across all
+environments and all agents as in [36], [37].
+REFERENCES
+[1] W.-K. Yun and S.-J. Yoo, “Q-learning-based data-aggregation-aware
+energy-efficient routing protocol for wireless sensor networks,” IEEE
+Access, vol. 9, pp. 10 737–10 750, 2021.
+[2] S. Lee, H. Yu, and H. Lee, “Multiagent q-learning-based multi-uav
+wireless networks for maximizing energy efficiency: Deployment and
+power control strategy design,” IEEE Internet of Things Journal, vol. 9,
+no. 9, pp. 6434–6442, 2021.
+[3] J. Clifton and E. Laber, “Q-learning: Theory and applications,” Annual
+Review of Statistics and Its Application, vol. 7, no. 1, pp. 279–301, 2020.
+[4] T. Bozkus and U. Mitra, “Multi-timescale ensemble q-learning for
+markov decision process policy optimization,” IEEE Transactions on
+Signal Processing, vol. 72, pp. 1427–1442, 2024.
+[5] ——, “Leveraging digital cousins for ensemble q-learning in large-scale
+wireless networks,” IEEE Transactions on Signal Processing, vol. 72,
+pp. 1114–1129, 2024.
+[6] ——, “Ensemble link learning for large state space multiple access
+communications,” in 2022 30th European Signal Processing Conference
+(EUSIPCO), 2022, pp. 747–751.
+[7] T. Li, K. Zhu, N. C. Luong, D. Niyato, Q. Wu, Y. Zhang, and B. Chen,
+“Applications of multi-agent reinforcement learning in future internet:
+A comprehensive survey,” IEEE Communications Surveys & Tutorials,
+vol. 24, no. 2, pp. 1240–1279, 2022.
+[8] A. Feriani and E. Hossain, “Single and multi-agent deep reinforcement
+learning for ai-enabled wireless networks: A tutorial,” IEEE Communi-
+cations Surveys & Tutorials, vol. 23, no. 2, pp. 1226–1252, 2021.
+[9] Y.-J. Chen, K.-M. Liao, M.-L. Ku, F. P. Tso, and G.-Y. Chen, “Multi-
+agent reinforcement learning based 3d trajectory design in aerial-
+terrestrial wireless caching networks,” IEEE Transactions on Vehicular
+Technology, vol. 70, no. 8, pp. 8201–8215, 2021.
+[10] X. Chen, C. Wang, Z. Zhou, and K. Ross, “Randomized ensembled
+double q-learning: Learning fast without a model,” arXiv preprint
+arXiv:2101.05982, 2021.
+[11] J. K. Gupta, M. Egorov, and M. Kochenderfer, “Cooperative multi-agent
+control using deep reinforcement learning,” in Autonomous Agents and
+Multiagent Systems: AAMAS 2017 Workshops, Best Papers, São Paulo,
+Brazil, May 8-12, 2017, Revised Selected Papers 16. Springer, 2017,
+pp. 66–83.
+[12] S. Kar, J. M. F. Moura, and H. V. Poor, “QD-learning: A collabora-
+tive distributed strategy for multi-agent reinforcement learning through
+consensus `innovations,” IEEE Transactions on Signal Processing,
+vol. 61, no. 7, pp. 1848–1862, 2013.
+[13] F. S. Melo and M. Veloso, “Learning of coordination: Exploiting sparse
+interactions in multiagent systems,” in Proceedings of The 8th Inter-
+national Conference on Autonomous Agents and Multiagent Systems-
+Volume 2. Citeseer, 2009, pp. 773–780.
+[14] L. Matignon, G. J. Laurent, and N. Le Fort-Piat, “Hysteretic q-learning:
+an algorithm for decentralized reinforcement learning in cooperative
+multi-agent teams,” in 2007 IEEE/RSJ International Conference on
+Intelligent Robots and Systems. IEEE, 2007, pp. 64–69.
+[15] J. Jiang and Z. Lu, “I2q: A fully decentralized q-learning algorithm,” Ad-
+vances in Neural Information Processing Systems, vol. 35, pp. 20 469–
+20 481, 2022.
+[16] A. Wong, T. Bäck, A. V. Kononova, and A. Plaat, “Deep multiagent re-
+inforcement learning: Challenges and directions,” Artificial Intelligence
+Review, vol. 56, no. 6, pp. 5023–5056, 2023.
+[17] C. Zhu, M. Dastani, and S. Wang, “A survey of multi-agent deep
+reinforcement learning with communication,” Autonomous Agents and
+Multi-Agent Systems, vol. 38, no. 1, p. 4, 2024.
+[18] T. Doan, S. Maguluri, and J. Romberg, “Finite-time analysis of dis-
+tributed td (0) with linear function approximation on multi-agent rein-
+forcement learning,” in International Conference on Machine Learning.
+PMLR, 2019, pp. 1626–1635.
+[19] D. Silver, J. Schrittwieser, K. Simonyan, I. Antonoglou, A. Huang,
+A. Guez, T. Hubert, L. Baker, M. Lai, A. Bolton et al., “Mastering
+the game of go without human knowledge,” nature, vol. 550, no. 7676,
+pp. 354–359, 2017.
+--- PAGE 15 ---
+15
+[20] K. Zhang, Z. Yang, H. Liu, T. Zhang, and T. Ba¸sar, “Finite-sample
+analysis for decentralized batch multiagent reinforcement learning with
+networked agents,” IEEE Transactions on Automatic Control, vol. 66,
+no. 12, pp. 5925–5940, 2021.
+[21] C. Yu, A. Velu, E. Vinitsky, J. Gao, Y. Wang, A. Bayen, and Y. Wu, “The
+surprising effectiveness of ppo in cooperative multi-agent games,” Ad-
+vances in Neural Information Processing Systems, vol. 35, pp. 24 611–
+24 624, 2022.
+[22] J. K. Terry, N. Grammel, S. Son, and B. Black, “Parameter sharing
+for heterogeneous agents in multi-agent reinforcement learning,” arXiv
+e-prints, pp. arXiv–2005, 2020.
+[23] S. Jayakumar and S. Nandakumar, “Distributed resource optimisation
+using the q-learning algorithm, in device-to-device communication: a
+reinforcement learning paradigm,” Results in Engineering, vol. 23, p.
+102462, 2024.
+[24] A. I. Adamu, D. M. Ali, S. I. B. Kamarudin, S. S. Sarnin, W. H. W.
+Hassan, M. Abubakar, and A. B. Rashed, “Dynamic slot allocation in
+wireless body area networks: Exploring q-learning approaches,” Journal
+of Communications, vol. 20, no. 4, 2025.
+[25] R. Menevse, T. Bozkus, and U. Mitra, “Accelerated generative multi-
+agent q-learning for wireless networks,” in 2025 59th Asilomar Confer-
+ence on Signals, Systems, and Computers. IEEE, 2025, pp. 40–44.
+[26] Z. Ning and L. Xie, “A survey on multi-agent reinforcement learning
+and its application,” Journal of Automation and Intelligence, 2024.
+[27] K. Zhang, Z. Yang, and T. Ba¸sar, “Multi-agent reinforcement learning:
+A selective overview of theories and algorithms,” Handbook of rein-
+forcement learning and control, pp. 321–384, 2021.
+[28] Y. Wu, H. Chen, and F. Zhu, “Dcl-aim: Decentralized coordination
+learning of autonomous intersection management for connected and
+automated vehicles,” Transportation Research Part C: Emerging Tech-
+nologies, vol. 103, pp. 246–260, 2019.
+[29] Z. Ning and L. Xie, “A survey on multi-agent reinforcement learning
+and its application,” Journal of Automation and Intelligence, 2024.
+[30] C. Zhu, M. Dastani, and S. Wang, “A survey of multi-agent deep
+reinforcement learning with communication,” Autonomous Agents and
+Multi-Agent Systems, vol. 38, no. 1, p. 4, 2024.
+[31] Y.-J. Chen, D.-K. Chang, and C. Zhang, “Autonomous tracking using
+a swarm of uavs: A constrained multi-agent reinforcement learning
+approach,” IEEE Transactions on Vehicular Technology, vol. 69, no. 11,
+pp. 13 702–13 717, 2020.
+[32] G. Sun, W. Xie, D. Niyato, F. Mei, J. Kang, H. Du, and S. Mao,
+“Generative ai for deep reinforcement learning: Framework, analysis,
+and use cases,” IEEE Wireless Communications, 2025.
+[33] F. S. Melo, “Convergence of q-learning: A simple proof,” Institute Of
+Systems and Robotics, Tech. Rep, pp. 1–4, 2001.
+[34] R. S. Sutton and A. G. Barto, Reinforcement learning: An introduction.
+MIT press, 2018.
+[35] T. Bozkus and U. Mitra, “Link analysis for solving multiple-access
+mdps with large state spaces,” IEEE Transactions on Signal Processing,
+vol. 71, pp. 947–962, 2023.
+[36] ——, “Coverage analysis of multi-environment q-learning algorithms
+for wireless network optimization,” in 2024 IEEE 25th International
+Workshop on Signal Processing Advances in Wireless Communications
+(SPAWC). IEEE, 2024, pp. 376–380.
+[37] T. Bozkus, T. Javidi, and U. Mitra, “Coverage analysis for digital cousin
+selection-improving multi-environment q-learning,” IEEE Transactions
+on Signal Processing, 2025.
+[38] L. Chan, K. Gomez Chavez, H. Rudolph, and A. Hourani, “Hierarchical
+routing protocols for wireless sensor network: A compressive survey,”
+Wireless Networks, vol. 26, pp. 3291–3314, 2020.
+[39] A. F. Molisch, Wireless communications. John Wiley & Sons, 2012,
+vol. 34.
+[40] T. Bozkus and U. Mitra, “A multi-agent multi-environment mixed q-
+learning for partially decentralized wireless network optimization,” in
+ICASSP 2025 - 2025 IEEE International Conference on Acoustics,
+Speech and Signal Processing (ICASSP), 2025, pp. 1–5.
+[41] C. Yu, M. Zhang, and F. Ren, “Coordinated learning by exploiting sparse
+interaction in multiagent systems,” Concurrency and Computation:
+Practice and Experience, vol. 26, no. 1, pp. 51–70, 2014.
+[42] J. Wang, Z. Ren, B. Han, J. Ye, and C. Zhang, “Towards understanding
+cooperative multi-agent q-learning with value factorization,” Advances
+in Neural Information Processing Systems, vol. 34, pp. 29 142–29 155,
+2021.
+[43] P. Sunehag, G. Lever, A. Gruslys, W. M. Czarnecki, V. Zambaldi,
+M. Jaderberg, M. Lanctot, N. Sonnerat, J. Z. Leibo, K. Tuyls et al.,
+“Value-decomposition networks for cooperative multi-agent learning,”
+arXiv preprint arXiv:1706.05296, 2017.
+[44] J. R. Kok and N. Vlassis, “Sparse cooperative q-learning,” in Proceed-
+ings of the twenty-first international conference on Machine learning,
+2004, p. 61.
+[45] B. Jang, M. Kim, G. Harerimana, and J. W. Kim, “Q-learning algorithms:
+A comprehensive classification and applications,” IEEE access, vol. 7,
+pp. 133 653–133 667, 2019.
+[46] S. Thrun and A. Schwartz, “Issues in using function approximation
+for reinforcement learning,” in Proceedings of the 1993 Connectionist
+Models Summer School Hillsdale, NJ. Lawrence Erlbaum, vol. 6, 1993,
+pp. 1–9.

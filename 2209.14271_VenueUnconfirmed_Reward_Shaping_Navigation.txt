@@ -1,0 +1,777 @@
+--- PAGE 1 ---
+arXiv:2209.14271v2 [cs.RO] 26 Aug 2023
+Generalization in Deep Reinforcement Learning for
+Robotic Navigation by Reward Shaping
+Victor R. F. Miranda1
+· Armando A. Neto2
+Leonardo A. Mozelli2
+· Gustavo M. Freitas3
+·
+Abstract In this paper, we study the application of Deep Reinforcement Learning
+(DRL) algorithms in the context of local navigation problems, in which a robot
+moves towards a goal location in unknown and cluttered workspaces equipped
+only with limited-range exteroceptive sensors, such as Light Detection And Rang-
+ing (LiDAR). Collision avoidance policies based on DRL present some advantages,
+but they are quite susceptible to local minima, once their capacity to learn suit-
+able actions is limited to the sensor range. Since most robots perform tasks in
+unstructured environments, it is of great interest to seek generalized local naviga-
+tion policies capable of avoiding local minima, especially in untrained scenarios.
+To do so, we propose a novel reward function that incorporates map information
+gained in the training stage, increasing the agent’s capacity to deliberate about
+the best course of action. Also, we use the Soft Actor-Critic (SAC) algorithm for
+training our Artificial Neural Network (ANN), which shows to be more effective
+than others in the state-of-the-art literature. A set of sim-to-sim and sim-to-real
+experiments illustrate that our proposed reward combined with the SAC outper-
+forms the compared methods in terms of local minima and collision avoidance.
+Keywords Mobile Robots·Local Navigation·Deep Reinforcement Learning·
+Model Generalization·Unknown Cluttered Environments·Soft Actor-Critic
+1 Introduction
+Among the current problems in Mobile Robotics, safe navigation and exploration of
+unknown scenarios are two of the most challenging ones. In particular, exploration
+missions, like search and rescue, precision farming, or caving, are very important
+in military and civilian field robotics applications. But, although there is a vast
+1 Graduate Program in Electrical Engineering (PPGEE), Universidade Federal de Minas Gerais
+(UFMG), Belo Horizonte, MG, Brazil. E-mail: victormrfm@ufmg.br
+2 Department of Electronics Engineering (DELT), UFMG, Belo Horizonte, MG, Brazil. E-mail:
+{aaneto,mozelli}@cpdee.ufmg.br
+3 Department of Electrical Engineering (DEE), UFMG, Belo Horizonte, MG, Brazil. E-mail:
+gustavomfreitas@ufmg.br
+--- PAGE 2 ---
+2 Victor R. F. Miranda1 et al.
+literature on those subjects, several questions still demand better solutions, such
+as planning on cluttered unknown spaces and real-time trajectory optimization.
+In the last few years, with the recent advent of deep neural networks, Deep
+Reinforcement Learning (DRL) algorithms have been widely employed in several
+problems of autonomous systems [1]. But despite the rapid progress, endowing
+robots with the capability of learning skills in such complex and unstructured
+scenarios remains challenging, as it is quite difficult to train model-free policies in
+growing spaces with a large set of possible obstacle configurations. To be effective,
+Deep Reinforcement Learning (DRL) controllers must be potentially generalized.
+In other words, they must be capable of realizing missions (with relative success)
+not only in those situations in which the police has be trained but also in untrained
+contexts, avoiding the phenomenon of overfitting.
+Several works address the generalization problem in DRL [2], proposing dif-
+ferent solutions such as: increasing the similarity between training and execution
+environments with data augmentation, domain randomization, or generating dif-
+ferent environments along training; and handling differences between environments
+with traditional regularization techniques. However, these generalization strategies
+require wide data variation and training steps to cover all characteristics of dif-
+ferent environments. Still, the algorithms can find problems when running in a
+different environment from those used in training (simulation to the real world,
+for example).
+Here, our proposed neural network is trained using the reinforcement learning
+method with the Soft Actor-Critic (SAC) algorithm and a collision avoidance nav-
+igation policy. SAC is an off-policy actor-critic algorithm for continuous actions
+that optimizes a stochastic policy. Despite being derived from Deep-Deterministic
+Policy Gradient (DDPG) [3] and Twin Delayed Deep-Deterministic Policy Gradi-
+ent (TD3), SAC seeks to maximize the policy entropy together with the reward.
+This strategy increases the exploration of actions (vary the actions to find useful
+learning) during training, helping to deal with local minima problems in cluttered
+environments and to adapt to untrained situations.
+Furthermore, still seeking to reduce local minima problems, we propose a novel
+reward function that penalizes actions that don’t increase information in a local
+map exploration and don’t reduce the distance to the goal location. Therefore,
+we expect that the agent does not receive a reward when selecting actions that
+maintain the robot stuck or moving around the same place, which characterizes a
+local minimum. Finally, our reward function also penalizes collisions and congrats
+the agent for arriving at the target, moving in clear directions (with no obstacles
+or away from them), and performing progressive movements (not standing still).
+The observation state of the proposed training strategy uses data from LiDAR
+and distance to the target point. The local map is only used in the reward function,
+which does not affect the navigation system performance during the execution
+stage.
+When compared to the current literature, we aim for the following contribu-
+tions:
+– a novel reward function that incorporates exteroceptive information (newer
+perception information from the environment map) and improves the agent’s
+robustness to the local minimums of the environment;
+--- PAGE 3 ---
+Title Suppressed Due to Excessive Length 3
+– a comparative analysis between the model trained with the proposed novel
+reward function and others from the literature;
+– a comparative analysis between two DRL algorithms, the Twin Delayed Deep-
+Deterministic Policy Gradient (TD3) [4] and the SAC [5], in which we demon-
+strate that the SAC outperforms the TD3 in the context of safe local navigation
+for mobile robots with continuous actions;
+– a set of sim-to-sim and sim-to-real experiments to evaluate the generalization
+of our proposed approach.
+The remainder of this paper is organized as follows. Section 2 presents the
+related work, especially focusing on DRL navigation and exploration methods.
+Section 3 discusses the problem formalization, presents the proposed solution, and
+details the formal analysis. Simulated results are shown in Section 4, while the
+final remarks are presented in Sec. 5.
+2 Related work
+In the last decades, autonomous navigation tasks have been largely studied in
+the context of Mobile Robotics. Several approaches, ranging from reactive to de-
+liberative hierarchies, have been used to endow the robots with the capacity to
+explore and modify a given scenario. Many researchers propose control methods
+to move a robot from its location to a target point in the environment, avoiding
+obstacles until reaching the objective. Classical strategies are based on following
+a plan minimizing the position or the distance error between the robot and the
+desired path or trajectory [6,7,8,9]. However, these methods require a previously
+planned path/trajectory to be followed, which may demand prior knowledge of
+the environment map and obstacle location to compute a clear path.
+Other control strategies do not use prior planned paths but define actions
+to navigate towards the target, avoiding locally detected obstacles. The authors
+of [10] propose an investigation of bug algorithms, comparing them in simulated
+environments. These algorithms define control actions to navigate toward the goal
+avoiding obstacles that obstruct the robot’s movements. Similarly, the authors
+in [11,12] present a method using potential fields to compute velocities for the
+robot to navigate in the goal direction without colliding with obstacles. However,
+these strategies can present problems, such as local minimum, when performing
+in complex scenarios.
+Considering the advances in Machine Learning, Deep Neural Networks, and
+Reinforcement Learning, researchers began to investigate the use of DRL as a
+basis for control [13,14], navigation [15,16], localization [17,18], and planning [19,
+20] systems. The versatility of neural networks, associated with the possibility of
+training based only on metrics and heuristics as rewards for actions taken, attracts
+current research to adopt these techniques in Robotics.
+Regarding autonomous robot navigation, DRL surveys address the efficiency of
+models trained using reinforcement learning and the various algorithms developed
+for this application [21,22].
+In [23], for example, the authors use discrete prior defined actions as options
+to train a policy model with a Double Deep Q-Network (DDQN) algorithm, con-
+sidering only camera images as input to navigate through an environment while
+--- PAGE 4 ---
+4 Victor R. F. Miranda1 et al.
+avoiding obstacles. Although it works in many scenarios, discrete actions can be
+a problem in environments with a high number of obstacles. Besides that, the
+reward function proposed by the authors does not consider local minimum prob-
+lems. Similarly, [24] presents a navigation strategy also using a policy trained with
+the DDQN algorithm and discrete actions. The reward function also depends only
+on the distance between the robot and target, grants for arrival, and penalizes
+collisions. Additionally, the proposed method requires an occupancy grid map as
+input, increasing the computational processing on runtime.
+Still using discrete actions, the authors of [25] propose a navigation policy
+trained using the Asynchronous Advantage Actor Critic (A3C) that allows training
+a global agent from parallel agents in learning. In terms of generalization, this
+approach helps to cover a large number of maps or navigation situations, despite
+the discrete actions. Our proposed strategy, on the other hand, focuses on avoiding
+static and dynamic obstacles by utilizing data from an occupancy map and LiDAR,
+which increases computation processing for training and runtime.
+Considering continuous actions of velocities for the robot navigation, the au-
+thors in [26] present a method that uses the DDPG algorithm to train a policy
+to control a hybrid Unmanned Aerial Vehicle (UAV) to navigate towards a target
+point, avoiding local detected obstacles. The model uses the robot’s states, LiDAR
+measurements, and distance to the target point, to select the best control actions
+for the UAV. Despite the qualitative results presented, the chosen reward function
+is too simple and may result in poor performance in more complex scenarios.
+In the map exploration context, [27] and [28] present strategies to explore the
+space using a navigation system with a trained policy. The first one uses the TD3
+algorithm to train and offers a reward function that observes only arrivals, colli-
+sions, and nonprogressive movement conditions. For the second one, the authors
+use the DDPG for training and a reward that includes a safety clearance term,
+avoiding obstacles, and moving in the target direction. Since the robot must nav-
+igate the environment across long distances, local minimum issues are frequently
+seen in map exploration tasks. The authors of [27] propose auxiliary algorithms
+to help in the target destination to avoid local minimum and increase the method
+generalization, and [28] use a safety clearance reward to prevent a high attrac-
+tion of the robot to the target. However, the algorithms used for training do not
+have high action exploration during the agent learning, and the proposed reward
+function does not deal with this issue directly.
+Generalization is a paradigm for neural network model training. In the con-
+text of reinforcement learning, several studies discuss the capability of models in
+actuating on untrained environments or situations and address methods to im-
+prove their efficiency [2]. Some papers present forms of quantifying, measuring,
+and characterizing the generalization in DRL methods [29,30], and others focus
+on developing strategies to increase the generalization capability of the models by
+modifying the learning algorithms, as in the present paper. Another concern in
+terms of generalization is the transfer of simulation-trained models to real-world
+situations. Similarly to [31], we also address the sim-to-real problem.
+The model generalization is also linked to its exploration capability, i.e., vary
+the actions during training to find useful learning. Exploration is generally a chal-
+lenge in Reinforcement Learning, but an important technique for sparse prob-
+lem applications. It is common in most advanced learning algorithms to include
+--- PAGE 5 ---
+Title Suppressed Due to Excessive Length 5
+techniques for exploration, some more advanced than others. There are different
+techniques to increase exploration during training, as presented in [32].
+3 Deep Reinforcement Learning setup
+The navigation problem generally consists of computing a sequence of commands
+that moves the robot along a path represented by a curve or a sequence of
+waypoints in the workspace. Furthermore, we can incorporate safe navigation to
+this problem when facing environments with obstacles and then using obstacle-
+avoidance techniques. The most common strategies for safe navigation involve
+planning and motion control steps, which often require the environment map and
+impose a high computational cost. In our approach, a trained neural network com-
+mands the robot to navigate the unknown map avoiding obstacles until reaching
+the target position.
+Fig. 1 illustrates the complete procedure of the proposed navigation system.
+First, sensors collect data from the robot’s states and the environment, and also a
+goal point is defined. In the sequence, the system processes these data in order to
+create the observation state for the trained navigation policy model. Finally, the
+policy defines actions of velocities for the robot based on the states observed.
+Robot
+Environment Data Processing
+LiDAR
+Robot Pose
+Target Position
+Reading Sections
+Minimum Values
+Polar Coordinates
+Relative Position
+Navigation Policy
+Fig. 1 Proposed navigation system overview.
+3.1 Observation state and action representation
+The observation state vector s includes the robot’s relative position to the target
+region p ∈R2, absolute linear v and angular ω velocities, and the information data
+provided by the robot’s planar LiDAR l ∈Rl, with l being the number of laser
+beams. Formally, it can be represented as:
+s =
+
+p
+v
+ω
+l
+. (1)
+On the other hand, the continuous action vector includes the commanded linear
+velocity ¯v ∈R+ and commanded angular velocity ¯ω ∈R, such that it can be
+--- PAGE 6 ---
+6 Victor R. F. Miranda1 et al.
+represented by:
+a =
+¯
+v
+ω
+¯
+. (2)
+3.2 Reward function
+An important part of reinforcement learning concerns defining a reward function
+for the policy. This function will guide the agent to select correct actions according
+to the observation state. Therefore, the reward must be well defined according to
+the learning objective in the environment.
+We propose a reward function for collision avoidance navigation policy that
+encourages the robot to take actions that will move it towards the target together
+while keeping away from local minimums of the environment. Combining environ-
+mental information extracted via sensors with exteroceptive information provided
+by auxiliary algorithms, the proposed reward merges four different terms in a
+system described by:
+r =
+
+ra if d ≤dmin,
+rc if collision,
+(3)
+rt if steps ≥Timeout,
+rGd + rl + rv otherwise,
+where ra is a positive reward given when the Euclidean distance d between the
+robot and the target is less than or equal to a minimal value dmin, rc is a penalty
+reward given in case of collision, and rt is a negative reward given if the number o
+steps exceed a Timeout limit. In other cases, the reward adds three different values
+respecting the following equations:
+G
+rGd =
+d , (4)
+rl = min(lidar|l2
+l1 ), (5)
+rv = v −|ω|, (6)
+where rGd represents the ratio between the increased map information G since the
+last measurement (with regards to newly mapped areas) and d, rl is the minimum
+value measured by the LiDAR in an interval between l1 and l2 representing a
+read in the robot’s front side, and rv is a reward based on the linear and angular
+velocities.
+The first part rGd prevents or reduces local minimum problems, providing a
+reward only if the robot is moving to new places (avoiding already visited places
+that do not allow approaching the destination point) and increasing this reward
+value as the distance between the robot and the target decreases. To encourage
+actions moving into free spaces, rl gives a reward according to the minimum Li-
+DAR measure in front of the robot. Finally, aiming to prevent movements without
+progression, rv provides a reward following the robot’s velocities [27].
+--- PAGE 7 ---
+Title Suppressed Due to Excessive Length 7
+Actor network
+Input
+p
+2×1
+v, ω
+2×1
+l
+57×1
+Dense
+61×512
+ReLU
+Dense
+512×512
+ReLU
+Dense
+512×512
+ReLU
+Dense
+512×2
+Linear
+Sigmoid
+¯
+v
+¯
+ω
+Output
+a
+2×1
+Tanh
+Critic network
+Input s
+61×1
+a
+2×1
+Dense
+63×512
+ReLU
+Dense
+512×512
+ReLU
+Dense
+512×512
+ReLU
+Dense
+512×1
+Linear
+Output
+Q
+Fig. 2 Actor network: input layer formed by the observation state space, followed by three
+dense ReLU layers of 512 nodes, and the output action generated by merging values from a
+linear layer with a sigmoid and hyperbolic tangent activation functions. Critic network: input
+layer formed by the observation state space merged with the action space, followed by three
+dense ReLU layers of 512 nodes and the output Q-value generated by a dense linear layer.
+3.2.1 Network structure
+The SAC uses a double-Q trick that requires two critic networks and one actor.
+Fig. 2 shows the proposed actor deep network structure composed of the observa-
+tion state input layer, three hidden dense ReLU1 layers with 512 nodes each, and
+the action output generated by merging values from a linear layer with a sigmoid
+activation function for linear velocity and a hyperbolic tangent function for the
+angular velocity.
+For the critic networks, the action generated by the actor is used as input
+merged to the observation state. As shown in Fig. 2, the critic network structure
+also has three dense ReLU layers with 512 nodes each, and the Q-value is generated
+by a linear activation function.
+4 Results
+In this section, we evaluate our proposed approach by comparing it with the current
+literature. Two main aspects have been analyzed at this point: i) the impact of
+employing TD3 or SAC algorithms in the context of safe local navigation for mobile
+robots, and ii) the effect of using our novel reward function instead others. To do
+so, we have first trained our policies in different simulated cluttered (sparse and
+complex) scenarios. Then, concerning the success rate (the number of times the
+robot reaches the goal region without collision in a limited time), we compare our
+1 Activation Function
+--- PAGE 8 ---
+8 Victor R. F. Miranda1 et al.
+(a) 12 ×12 m (b) 20 ×20 m Fig. 3 Simulated scenarios used for training in learning step.
+(c) 40 ×40 m
+method with other approaches in environments distinct from those used in the
+training stage. Next, to advance the generalization analysis of the solution, we
+added comparative trials in a second simulator (sim-to-sim analysis). Finally, we
+demonstrate the effectiveness of our proposal in a real-world cluttered scenario
+(sim-to-real analysis).
+4.1 Training setup
+The training process has been performed on a laptop with Ubuntu 20.04, equipped
+with an NVIDIA GTX 3060 graphics card, 16 GB of RAM, and Intel Core i7-
+11800H CPU. The learning environment is represented by a differential wheeled
+robot navigating in limited workspaces, running in the standalone simulator pre-
+sented in [33]. The three maps illustrated in Fig. 3 have been employed at this
+step, whose dimensions are 12 ×12 m, 20 ×20 m, and 40 ×40 m, respectively.
+All policies used in the experiments were modeled according to the actor-critic
+deep networks illustrated in Fig. 2, and they were trained by using the SAC and the
+TD3 algorithms, both with 20000 episodes. Each training episode ends when the
+robot reaches the goal region, collides with some obstacle, or violates the Timeout
+of 500 steps. The map changes randomly every 500 episodes among those shown
+in Fig. 3. Besides that, the actions was limited to v ∈[0, 0.5] m/s and ω ∈[−1, 1]
+rad/s. Also, dmin = 0.5. The LiDAR has readings between−135◦ to 135◦ with
+684 distance measurements. Seeking to reduce the state space for the training, we
+have divided these 684 values into 57 groups of 12 measures and selected the 57
+minimal distances of each group [34].
+Table 1 describes the learning parameters used for the training stage of the
+neural networks. In addition, we have set the constant reward values as: ra = 100,
+rc =−200 and rt =−200. In the specific case of TD3, the delayed rewards were
+updated over the last 10 steps. Additionally, from Eq. 5, l1 = 336 and l2 = 348,
+representing the LiDAR beam interval for the robot’s front side read.
+Table 1 Learning parameters for SAC and TD3.
+Learning Rate Batch Size Discount Factor Update Rate Policy Noise
+0.0003 256 0.99 0.005 0.2
+--- PAGE 9 ---
+Title Suppressed Due to Excessive Length 9
+(a) Map 1: 40 ×40 m (b) Map 2: 40 ×40 m (c) Map 3: 60 ×60 m
+Fig. 4 Simulated scenarios used for testing and evaluating the algorithms learning perfor-
+mance.
+4.2 Comparative Analysis
+Our main goal in this paper is to evaluate how generalizable our technique is when
+compared to other existing ones. Therefore, after obtaining the trained policies, we
+execute some tests to analyze how they perform in scenarios distinct from those
+previously trained. Fig. 4 illustrates the tested maps, relatively larger than those
+of Fig. 3, with dimensions 40 ×40 m, 40 ×40 m, and 60 ×60 m, respectively.
+In our comparative analysis, we have used three different reward functions
+from the state-of-the-art literature. In [27], the reward is based only on the robot’s
+linear and rotational speeds, its distance to the goal, and collision information. In
+[28], the authors also used the robot’s speeds and distance to the goal, but they
+incorporates exteroceptive (LiDAR) data to compute a safety clearance reward
+term for collision avoidance purposes. Finally, in [26], the reward is the simplest
+one, using only collision information and the arrival at the goal.
+Our trials were separated into two groups. First, for all rewards functions
+(including ours), we have applied the TD3 algorithm proposed in [4] to train
+them. Here it is important to highlight that [27] have used the TD3 to learn the
+navigation policy, while [28] and [26] used the DDPG [3], a predecessor of the TD3
+and SAC. Second, for the same reward functions, we have replaced TD3 by SAC
+algorithm.
+The learning parameters used for training all structures were the same in Ta-
+ble 1. However, as we have considered different reward functions for comparing,
+the reward constants received values according to the author’s proposal of each
+paper in analysis, as shown in Table 2.
+Table 2 Policy reward constant values used by literature papers considered for comparing.
+Reward/Reference Strategy-[27] Strategy-[28] Strategy-[26]
+Collision Arrival Others rc =−100 ra = 80 - rc =−10
+ra = 100
+ra = 40 - rcp = rcpo = rav = rlv =−1 -
+Fig. 5 presents the moving average evolution for all aforementioned reward
+functions, each one trained with both, TD3 and SAC algorithms. In most cases,
+--- PAGE 10 ---
+10 Victor R. F. Miranda1 et al.
+Reward
+0
+−100
+−200
+−300
+−400
+−500
+Reward
+TD3 algorithm
+SAC algorithm
+50
+0
+−50
+−100
+−150
+TD3 algorithm
+SAC algorithm
+0 2500 5000 7500 10000 12500 15000 17500 20000
+Episodes
+0 2500 5000 7500 10000 12500 15000 17500 20000
+Episodes
+(a) Reward function in [27].
+(b) Reward function in [28].
+Reward
+100
+80
+60
+40
+20
+0
+Reward
+TD3 algorithm
+SAC algorithm
+400
+300
+200
+100
+0
+−100
+−200
+TD3 algorithm
+SAC algorithm
+0 2500 5000 7500 10000 12500 15000 17500 20000
+Episodes
+0 2500 5000 7500 10000 12500 15000 17500 20000
+Episodes
+(c) Reward function in [26].
+(d) Our reward function.
+Fig. 5 Moving average of all compared reward functions for the TD3 (in red) and the SAC
+(in blue) algorithms.
+the rewards evolve side by side (with some variations) throughout the training.
+The periodic oscillations that appear in the graphs refer to each change in the
+training map, where the value decreases for a while and increases according to the
+train evolution in the new map.
+Table 3 compiles the results obtained for the first set of simulations using
+the TD3. The percentage value for each entry scenario/method was calculated by
+counting the number of trials in which the robot was capable of reaching the goal
+position before the timeout of 1500 steps or colliding with an obstacle after 500
+attempts. For each attempt, we have set the starting and goal locations following
+15 pairs of positions that were repeated during all experiments. The first obser-
+vation is that our reward function outperforms all others in terms of completed
+missions. The results were significantly superior, although [28] also stood out from
+the other two. It can possibly be explained by the fact that, with the use of a
+safety clearance reward, the agent learns better how to avoid collisions and local
+minima. Additionally, the use of perception information about the increasing of
+the map (exteroceptive information) helped to deal with local minima problems.
+Table 3 Performance comparison among our proposed reward and others from the literature
+using the TD3 algorithm on untrained scenarios.
+Scenario/Method TD3-[27] TD3-[28] TD3-[26] TD3-Ours
+Map 1 – Fig.4(a) 63.4% 81.6% 56.2% 86.4%
+Map 2 – Fig.4(b) 51.4% 54.2% 36.6% 57.2%
+Map 3 – Fig.4(c) 18.2% 38.4% 33.8% 42.0%
+--- PAGE 11 ---
+Title Suppressed Due to Excessive Length 11
+The results also allow us to conclude that Map 1 (Fig.4(a)) is the least complex
+environment, while Map 3 (Fig.4(c)) is the most complex regarding obstacles and
+local minima situations, once all reward functions follow this pattern. Still evalu-
+ating the reward functions, an outlier appears in scenario 3 when solely comparing
+the performance obtained by the rewards presented in [27] and [26]. Although [27]
+is better in maps 1 and 2, the performance deteriorates sharply in map 3 even
+with a simpler reward function as the one proposed in [26].
+Table 4 contains the results obtained from tests performed using the SAC, and
+following the same test parameters used for TD3. Results show an increase in the
+number of successfully completed trials when using SAC for training compared to
+TD3. This performance shows that, for the robot navigation policies, increasing
+the exploration of actions during training helps the agent to select better actions in
+untrained scenarios, that is, increasing the generalization of the trained network.
+Therefore, adopting exploration techniques as including the entropy maximization
+on training, which is done in the SAC algorithm, helps to increase the generaliza-
+tion.
+Although most of the results present this performance increase comparing the
+model trained using SAC instead of TD3, the proposed rewards functions presented
+in [28] and [26] decreased only in scenario 3. However, these results can be observed
+as outliers since, in all other experiments, the SAC results were better than TD3,
+and also maintaining the performance results observed about the different rewards
+function.
+Table 4 Performance comparison among our proposed reward and others from the literature
+using the SAC algorithm on untrained scenarios.
+Scenario/Method SAC-[27] SAC-[28] SAC-[26] SAC-Ours
+Map 1 – Fig.4(a) 80.2% 88.8% 64.8% 95.2%
+Map 2 – Fig.4(b) 61.0% 61.6% 45.2% 83.0%
+Map 3 – Fig.4(c) 35.6% 34.2% 31.6% 59.4%
+Regarding the proposed reward function some benefits can be commented.
+Even when using the TD3 algorithm, our approach outperforms SAC-[27] and
+SAC-[26], for map 1; SAC-[26] for map 2; and all methods for map 3. It is slightly
+worse than SAC-[28], for maps 1 and 2 and (under 4.5% difference), and than
+SAC-[27], for map 2 (under 4% difference).
+When the best combinations of reward and training algorithm are compared,
+our approach outperforms all competitors. Comparing to the second best method,
+it is 7.2%, 34.7% and 54.7% for maps 1 to 3, respectively.
+4.3 Sim-to-sim analysis
+Sim-to-sim analysis is often an intermediate step to sim-to-real transfer tests since,
+in Robotics, collecting and validating data in the real world is more costly [35].
+Although we have demonstrated in the previous section that our approach is more
+generalizable than others in the current literature in the context of robot naviga-
+tion in cluttered environments, it has been done using the standalone simulator
+presented in [33], which is more simple in terms of dynamics, friction effects, and
+--- PAGE 12 ---
+12 Victor R. F. Miranda1 et al.
+(a) 40 ×30 m Fig. 6 Simulated scenarios used for the test in CoppeliaSim.
+(b) 40 ×30 m
+disturbances in general. Our choice was based on the fact that a simpler simulator
+tends to be more efficient in the training stage, allowing greater exploration of the
+environment in a shorter time.
+Therefore, in this section, we present a comparative analysis concerning a more
+realistic simulator, the CoppeliaSim2, integrated with Robot Operating System
+(ROS) Noetic in a laptop with Ubuntu 20.04, NVIDIA GTX 3060 graphics card,
+16 GB of RAM, and Intel Core i7-11800H CPU. The simulations rely on a Pioneer
+P3dx equipped with a Velodyne VPL-16 but reading only a 2D scan from the
+3D point cloud. The 2D scans also have readings between−135◦ to 135◦ with 684
+distance measurements and decimated in 57 values of minimum distances detected,
+as described in Section 3.1.
+Here, the set of trials was performed in the two environments illustrated in
+Fig. 6, both with dimensions 40 ×30 m. In the last section, the reward function in
+[28] shows to be the second most efficient, then we incorporate it in this new test
+in two versions, one with the TD3 algorithm and another with the SAC. Also, we
+have limited our proposed method to the SAC method, which presented a better
+performance in the previous section.
+Table 4.3 presents the success rates for the simulations in the CoppeliaSim,
+using the same policies trained in the previous section. This time, due to the
+higher cost of running the simulator, we executed 200 trials for each table entry.
+As it can be seen, our method also outperforms [28], both with the TD3 and the
+SAC, in the two specific scenarios.
+Table 5 Performance comparison between the proposed learning structure and the literature
+best results obtained using SAC and TD3 in CoppeliaSim simulator scenarios.
+Scenario/Method TD3-[28] SAC-[28] SAC-Ours
+Coppelia map 1 – Fig.6(a) 75.0% 83.5% 91.0%
+Coppelia map 2 – Fig.6(b) 72.5% 76.5% 92.5%
+Concerning the binomial probability for the first map (Fig.6(a)) the SAC-[28]
+presents 90% confidence interval of approximately [78%, 87%], while our method
+falls between [87%, 94%]. Then, our method has a 90% chance of being better
+than the best one in the current literature. Results are even better for the second
+map (Fig.6(b)) where the 99% confidence interval is [67%, 83%] for the SAC-[28],
+and [88%, 94%] for our method. The main conclusion at this point is that our
+2 https://www.coppeliarobotics.com/
+--- PAGE 13 ---
+Title Suppressed Due to Excessive Length 13
+proposed approach was capable of dealing better with the differences between the
+previous simulator (in which all policies have been trained) and the CoppeliaSim,
+at least for the used maps.
+4.4 Sim-to-real experiments
+Finally, to evaluate our proposed method, we have applied it to navigate a robot
+in the real world. Here, the main idea is to qualitatively evaluate the sim-to-
+real transfer capacity, which are concrete instances of the generalization problem
+[2]. Therefore, we didn’t perform a comparison with other methods addressed in
+previous experiments.
+The experiment consists of navigating through an environment formed by cor-
+ridors to a target point, avoiding obstacles. The robot selected for the task was
+a Pioneer 3at equipped with a Hokuyo UTM-30LX-EW LiDAR, an intel Realsense
+T267 for localization, and a Jetson TX2 NVIDIA Pascal GPU architecture with
+256 CUDA cores, Ubuntu 18.04 and ROS Melodic.
+Fig. 7 presents the performed experiment in a sequence of frames. Fig. 8 and
+9 show the path performed by the robot in two experiments illustrated by the
+green line, starting on the blue point and finishing on the red point. Additionally,
+a map was created simultaneously using the software Gmapping3 only for visual
+feedback of the environment. The results in Fig. 8 show that, in the first moment,
+the trained policy missed the passage on the left for the target and passed through
+straight. However, the robot does not get stuck in a local minima, returning and
+arriving at the target. In the experiment in Fig. 9, the robot goes directly to the
+target, avoiding obstacles (black points on the map).
+Fig. 7 Frame sequence of the real-world experiment.
+In the first experiment, the robot navigates a distance of 105.34 m, and in
+the second 87.47 m. Using the proposed local navigation police, the robot was
+capable of successfully navigating towards the goal region in unknown cluttered
+environments, avoiding collisions and local minima. The first distance traveled is
+3 Gmapping ROS - http://wiki.ros.org/gmapping
+--- PAGE 14 ---
+14 Victor R. F. Miranda1 et al.
+Fig. 8 Sim-to-real results of the first experiment using our proposed navigation police for
+the robot navigating in the hallways of the UFMG School of Engineering (located in Belo
+Horizonte - MG, Brazil). The green line represents the robot’s path from the starting (blue)
+point to the target (red) point. The grey area is the free space on the map, black points are
+obstacles, and dark green is the unknown area or places to be discovered.
+greater due to the passage lost during the experiment. A video illustrating the
+training, sim-to-sim, and sim-to-real experiments can be seen in https://youtu.
+be/U2s61JZ_wTQ.
+5 Conclusion and future work
+In this paper, we have proposed a novel reward function for reinforcement learning
+and used the Soft Actor-Critic algorithm to train a DRL policy in the context of
+local navigation for autonomous mobile robots in unknown cluttered environments.
+Our method improved the generalization of the policy, in the sense that it was
+capable of navigating the robot throughout the workspace with higher success
+rates than others existing approaches. By success, we mean the ability to reach
+the target region avoiding collisions and local minima. Our first conclusion is that
+using the surrounding (LiDAR) information in the reward function significantly
+improves the success rate when compared with others [27,28,26]. In the reward,
+the map information gained during navigation prevents actions that do not provide
+an exploration of new places, and the distance to the target prevents navigation
+away from it. Another conclusion is that the SAC outperforms the TD3 for almost
+all reward functions used here and in the previous studies, justifying the use of
+learning algorithms that adopt techniques for increasing action exploration.
+Regarding future works, we intend to study the use of asynchronous algo-
+rithms for learning by using the proposed reward function to optimize the process,
+including a high number of scenarios, and evaluate its influence on generalization.
+--- PAGE 15 ---
+Title Suppressed Due to Excessive Length 15
+Fig. 9 Sim-to-real results of the second experiment using our proposed navigation police for
+the robot navigating in the hallways of the UFMG School of Engineering. The green line
+represents the robot’s path from the starting (blue) point to the target (red) point. The grey
+area is the free space on the map, black points are obstacles, and dark green is the unknown
+area or places to be discovered.
+Additionally, we want to perform experiments as an ablation study, checking the
+effects of noise in the sensor measures in the policy.
+Autonomous exploration tasks could be carried out as future work, considering
+the presented navigation policy and another policy trained with the proposed
+strategy for frontier selection to increase the map information gain and reduce the
+exploration time.
+Acknowledgements This work has been financed by the Coordena¸c˜ao de Aperfei¸coamento
+de Pessoal de N´ıvel Superior - Brasil (CAPES), Conselho Nacional de Desenvolvimento Cient´ıfico
+e Tecnol´ogico - Brasil (CNPq), and the Funda¸c˜ao de Amparo `a Pesquisa do Estado de Minas
+Gerais (FAPEMIG). Also, we gratefully acknowledge the support of NVIDIA Corporation with
+the donation of the Jetson TX2 GPU used for this research.
+References
+1. V. Mnih, K. Kavukcuoglu, D. Silver, A. A. Rusu, J. Veness, M. G. Bellemare, A. Graves,
+M. Riedmiller, A. K. Fidjeland, G. Ostrovski, S. Petersen, C. Beattie, A. Sadik,
+I. Antonoglou, H. King, D. Kumaran, D. Wierstra, S. Legg, D. Hassabis, Human-level
+control through deep reinforcement learning, Nature 518 (7540) (2015) 529–533.
+2. R. Kirk, A. Zhang, E. Grefenstette, T. Rockt¨aschel, A survey of generalisation in deep
+reinforcement learning, arXiv preprint arXiv:2111.09794.
+3. T. P. Lillicrap, J. J. Hunt, A. Pritzel, N. Heess, T. Erez, Y. Tassa, D. Silver, D. Wierstra,
+Continuous control with deep reinforcement learning, arXiv preprint arXiv:1509.02971.
+--- PAGE 16 ---
+16 Victor R. F. Miranda1 et al.
+4. S. Fujimoto, H. van Hoof, D. Meger, Addressing function approximation error in actor-
+critic methods, in: J. Dy, A. Krause (Eds.), Int. Conf. on Machine Learning, Vol. 80 of
+Machine Learning Research, PMLR, 2018, pp. 1587–1596.
+5. T. Haarnoja, A. Zhou, P. Abbeel, S. Levine, Soft actor-critic: Off-policy maximum entropy
+deep reinforcement learning with a stochastic actor, in: J. Dy, A. Krause (Eds.), Int. Conf.
+on Machine Learning, Vol. 80 of Machine Learning Research, PMLR, 2018, pp. 1861–1870.
+6. I. S´anchez, A. D’Jorge, G. V. Raffo, A. H. Gonz´alez, A. Ferramosca, Nonlinear model pre-
+dictive path following controller with obstacle avoidance, Journal of Intelligent & Robotic
+Systems 102 (1) (2021) 1–18. doi:10.1007/s10846-021-01373-7.
+7. A. M. C. Rezende, G. P. C. J´unior, R. Fernandes, V. R. F. Miranda, H. Azp´urua, G. Pessin,
+G. M. Freitas, Indoor localization and navigation control strategies for a mobile robot
+designed to inspect confined environments, in: 2020 IEEE 16th International Conference
+on Automation Science and Engineering (CASE), 2020, pp. 1427–1433. doi:10.1109/
+CASE48305.2020.9217005.
+8. L. A. A. Pereira, A. H. D. Nunes, A. M. C. Rezende, V. M. Gon¸calves, G. V. Raffo,
+L. C. A. Pimenta, Collision-free vector field guidance and mpc for a fixed-wing uav, in:
+2021 IEEE International Conference on Robotics and Automation (ICRA), 2021, pp. 176–
+182. doi:10.1109/ICRA48506.2021.9560850.
+9. L. Zhang, Z. Lin, J. Wang, B. He, Rapidly-exploring random trees multi-robot map ex-
+ploration under optimization framework, Robotics and Autonomous Systems 131 (2020)
+103565. doi:https://doi.org/10.1016/j.robot.2020.103565.
+10. S. S, D. A. Nandesh, R. Raman K, G. K, R. R, An investigation of bug algorithms for mo-
+bile robot navigation and obstacle avoidance in two-dimensional unknown static environ-
+ments, in: 2021 International Conference on Communication information and Computing
+Technology (ICCICT), 2021, pp. 1–6. doi:10.1109/ICCICT50803.2021.9510118.
+11. J. Sfeir, M. Saad, H. Saliah-Hassane, An improved artificial potential field approach to real-
+time mobile robot path planning in an unknown environment, in: 2011 IEEE International
+Symposium on Robotic and Sensors Environments (ROSE), 2011, pp. 208–213. doi:
+10.1109/ROSE.2011.6058518.
+12. P. Sudhakara, V. Ganapathy, B. Priyadharshini, K. Sundaran, Obstacle avoidance and nav-
+igation planning of a wheeled mobile robot using amended artificial potential field method,
+Procedia Computer Science 133 (2018) 998–1004, international Conference on Robotics
+and Smart Manufacturing (RoSMa2018). doi:https://doi.org/10.1016/j.procs.2018.
+07.076.
+13. M. Kasaei, M. Abreu, N. Lau, A. Pereira, L. P. Reis, Robust biped locomotion using deep
+reinforcement learning on top of an analytical control approach, Robotics and Autonomous
+Systems 146 (2021) 103900. doi:https://doi.org/10.1016/j.robot.2021.103900.
+14. I. Carlucho, M. De Paula, S. Wang, Y. Petillot, G. G. Acosta, Adaptive low-level control
+of autonomous underwater vehicles using deep reinforcement learning, Robotics and Au-
+tonomous Systems 107 (2018) 71–86. doi:https://doi.org/10.1016/j.robot.2018.05.
+016.
+15. N. Patel, A. Choromanska, P. Krishnamurthy, F. Khorrami, A deep learning gated archi-
+tecture for ugv navigation robust to sensor failures, Robotics and Autonomous Systems
+116 (2019) 80–97. doi:10.1016/j.robot.2019.03.001.
+16. G. Kahn, A. Villaflor, B. Ding, P. Abbeel, S. Levine, Self-supervised deep reinforce-
+ment learning with generalized computation graphs for robot navigation, in: 2018 IEEE
+International Conference on Robotics and Automation (ICRA), 2018, pp. 5129–5136.
+doi:10.1109/ICRA.2018.8460655.
+17. X. Gao, H. Luo, B. Ning, F. Zhao, L. Bao, Y. Gong, Y. Xiao, J. Jiang, Rl-akf: An adaptive
+kalman filter navigation algorithm based on reinforcement learning for ground vehicles,
+Remote Sensing 12 (11).
+18. S. Bohez, T. Verbelen, E. De Coninck, B. Vankeirsbilck, P. Simoens, B. Dhoedt, Sensor
+fusion for robot control through deep reinforcement learning, in: 2017 IEEE/RSJ Inter-
+national Conference on Intelligent Robots and Systems (IROS), 2017, pp. 2365–2370.
+doi:10.1109/IROS.2017.8206048.
+19. R. Reinhart, T. Dang, E. Hand, C. Papachristos, K. Alexis, Learning-based path planning
+for autonomous exploration of subterranean environments, in: IEEE Int. Conf. on Robotics
+and Automation (ICRA), 2020, pp. 1215–1221.
+20. C. You, J. Lu, D. Filev, P. Tsiotras, Advanced planning for autonomous vehicles using
+reinforcement learning and deep inverse reinforcement learning, Robotics and Autonomous
+Systems 114 (2019) 1–18. doi:https://doi.org/10.1016/j.robot.2019.01.003.
+--- PAGE 17 ---
+Title Suppressed Due to Excessive Length 17
+21. K. Zhu, T. Zhang, Deep reinforcement learning based mobile robot navigation: A re-
+view, Tsinghua Science and Technology 26 (5) (2021) 674–691. doi:10.26599/TST.2021.
+9010012.
+22. H. Jiang, H. Wang, W.-Y. Yau, K.-W. Wan, A brief survey: Deep reinforcement learning
+in mobile robot navigation, in: 2020 15th IEEE Conference on Industrial Electronics and
+Applications (ICIEA), 2020, pp. 592–597. doi:10.1109/ICIEA48937.2020.9248288.
+23. X. Ruan, D. Ren, X. Zhu, J. Huang, Mobile robot navigation based on deep reinforcement
+learning, in: 2019 Chinese Control And Decision Conference (CCDC), 2019, pp. 6174–6178.
+doi:10.1109/CCDC.2019.8832393.
+24. G. Chen, L. Pan, Y. Chen, P. Xu, Z. Wang, P. Wu, J. Ji, X. Chen, Deep reinforcement
+learning of map-based obstacle avoidance for mobile robot navigation, SN Computer Sci-
+ence 2 (6) (2021) 1–14. doi:10.1007/s42979-021-00817-z.
+25. L. Liu, D. Dugas, G. Cesari, R. Siegwart, R. Dub´e, Robot navigation in crowded environ-
+ments using deep reinforcement learning, in: 2020 IEEE/RSJ International Conference on
+Intelligent Robots and Systems (IROS), 2020, pp. 5671–5677. doi:10.1109/IROS45743.
+2020.9341540.
+26. R. B. Grando, J. C. de Jesus, V. A. Kich, A. H. Kolling, N. P. Bortoluzzi, P. M. Pinheiro,
+A. A. Neto, P. L. J. Drews, Deep reinforcement learning for mapless navigation of a hybrid
+aerial underwater vehicle with medium transition, in: IEEE Int. Conf. on Robotics and
+Automation (ICRA), 2021, pp. 1088–1094.
+27. R. Cimurs, I. H. Suh, J. H. Lee, Goal-driven autonomous exploration through deep rein-
+forcement learning, IEEE Robotics and Automation Letters 7 (2) (2022) 730–737.
+28. J. Hu, H. Niu, J. Carrasco, B. Lennox, F. Arvin, Voronoi-based multi-robot autonomous
+exploration in unknown environments via deep reinforcement learning, IEEE Trans. on
+Vehicular Technology 69 (12) (2020) 14413–14423.
+29. K. Cobbe, O. Klimov, C. Hesse, T. Kim, J. Schulman, Quantifying generalization in re-
+inforcement learning, in: K. Chaudhuri, R. Salakhutdinov (Eds.), Proceedings of the 36th
+International Conference on Machine Learning, Vol. 97 of Proceedings of Machine Learning
+Research, PMLR, 2019, pp. 1282–1289.
+30. S. Witty, J. K. Lee, E. Tosch, A. Atrey, K. Clary, M. L. Littman, D. Jensen, Measuring
+and characterizing generalization in deep reinforcement learning, Applied AI Letters 2 (4)
+(2021) e45. doi:10.1002/ail2.45.
+31. L. Tai, G. Paolo, M. Liu, Virtual-to-real deep reinforcement learning: Continuous control
+of mobile robots for mapless navigation, in: IEEE/RSJ Int. Conf. on Intelligent Robots
+and Systems (IROS), 2017, pp. 31–36.
+32. P. Ladosz, L. Weng, M. Kim, H. Oh, Exploration in deep reinforcement learning: A survey,
+Information Fusion 85 (2022) 1–22. doi:10.1016/j.inffus.2022.03.003.
+33. H. Surmann, C. Jestel, R. Marchel, F. Musberg, H. Elhadj, M. Ardani, Deep reinforce-
+ment learning for real autonomous mobile robot navigation in indoor environments, arXiv
+preprint arXiv:2005.13857.
+34. J. Choi, C. Dance, J.-e. Kim, K.-s. Park, J. Han, J. Seo, M. Kim, Fast adaptation of deep
+reinforcement learning-based navigation skills to human preference, in: IEEE Int. Conf.
+on Robotics and Automation (ICRA), 2020, pp. 3363–3370.
+35. S. James, P. Wohlhart, M. Kalakrishnan, D. Kalashnikov, A. Irpan, J. Ibarz, S. Levine,
+R. Hadsell, K. Bousmalis, Sim-to-real via sim-to-sim: Data-efficient robotic grasping via
+randomized-to-canonical adaptation networks, in: IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), 2019, pp. 12619–12629.

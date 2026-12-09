@@ -1,0 +1,2068 @@
+
+--- PAGE 1 ---
+arXiv:2210.07011v3 [cs.LG] 23 Dec 2024
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 1
+Variational Graph Generator for Multi-View Graph
+Clustering
+Jianpeng Chen, Yawen Ling, Jie Xu, Yazhou Ren, Member, IEEE, Shudong Huang, Xiaorong Pu,
+Zhifeng Hao, Senior Member, IEEE, Philip S. Yu, Fellow, IEEE, Lifang He, Senior Member, IEEE
+Abstract—Multi-view graph clustering (MGC) methods are
+increasingly being studied due to the explosion of multi-view data
+with graph structural information. The critical point of MGC is
+to better utilize view-specific and view-common information in
+features and graphs of multiple views. However, existing works
+have an inherent limitation that they are unable to concurrently
+utilize the consensus graph information across multiple graphs
+and the view-specific feature information. To address this issue,
+we propose Variational Graph Generator for Multi-View Graph
+Clustering (VGMGC). Specifically, a novel variational graph
+generator is proposed to extract common information among
+multiple graphs. This generator infers a reliable variational
+consensus graph based on a priori assumption over multiple
+graphs. Then a simple yet effective graph encoder in conjunction
+with the multi-view clustering objective is presented to learn
+the desired graph embeddings for clustering, which embeds the
+inferred view-common graph and view-specific graphs together
+with features. Finally, theoretical results illustrate the rationality
+of the VGMGC by analyzing the uncertainty of the inferred
+consensus graph with the information bottleneck principle. Ex-
+tensive experiments demonstrate the superior performance of our
+VGMGC over SOTAs. The source code is publicly available at
+https://github.com/cjpcool/VGMGC.
+Index Terms—Multi-view graph clustering, graph generator,
+graph learning, variational inference, information bottleneck.
+Graph
+Clusters
+⋮ ⋮
+⨁
+embedding
+⋮
+Graph
+embedding
+Partition global affinity matrix Partition incorporated embeddings
+Fig. 1. Two types of multi-view graph clustering. ⊕denotes any combination
+operation (e.g., concatenation). One type tries to capture consensus topological
+information, but view-specific information in features is ignored (left); another
+Tries to capture view-common topological information
+type embeds view-specific graphs at first, then learns a global embedding
+Lost view-specific information in features
+cooperatively, but global topological information is lost (right).
+Global topological information is ignored
+I. INTRODUCTION
+ATTRIBUTED graph clustering has received increasing
+attention with the development of graph structure data,
+such as social networks, academic networks, and world wide
+web [1, 2, 3]. Attributed graph clustering aims to better analyze
+(Corresponding author: Yazhou Ren)
+Jianpeng Chen was with the School of Computer Science and Engineering,
+University of Electronic Science and Technology of China, Chengdu 611731,
+China. He is now with the Department of Computer Science, Virginia Tech,
+Blacksburg, VA 24061, USA (e-mail: jianpengc@vt.edu).
+Yawen Ling, Jie Xu are with the School of Computer Science and
+Engineering, University of Electronic Science and Technology of China,
+Chengdu 611731, China (e-mail: {yawen.Ling, jiexuwork}@outlook.com).
+Yazhou Ren and Xiaorong Pu are with the School of Computer Science
+and Engineering, University of Electronic Science and Technology of China,
+Chengdu 611731, China, and also with the Shenzhen Institute for Advanced
+Study, University of Electronic Science and Technology of China, Shenzhen
+518000, China (e-mail: {yazhou.ren, puxiaor}@uestc.edu.cn).
+Shudong Huang is with the College of Computer Science, Sichuan Univer-
+sity, Chengdu 610065, China (e-mail: huangsd@scu.edu.cn).
+Zhifeng Hao is with the Department of Mathematics, the Col-
+lege of Science, Shantou University, Shantou 515063, China (e-mail:
+haozhifeng@stu.edu.cn).
+Philip S. Yu is with the Department of Computer Science, University of
+Illinois Chicago, Chicago, IL 60607, USA (e-mail: psyu@cs.uic.edu).
+Lifang He is with the Department of Computer Science and Engineering,
+Lehigh University, PA 18015, USA (e-mail: lih319@lehigh.edu).
+the graphs with its attributed features for clustering task, which
+can benefit lots of fields such as product recommendation [4]
+and community detection [5]. On the other hand, many graph
+structure data contain multiple views in real-world applica-
+tions. For example, graphs in social networks can be con-
+structed based on common interests or followers of users, and
+graphs in academic networks can be established by co-authors
+or citations of papers. Therefore, lots of multi-view graph
+clustering (MGC) methods have emerged in recent years for
+better mining the information of multi-view graphs [6, 7, 8, 9].
+Generally, MGC methods could be categorized into two
+types [7, 10, 11, 12] as shown in Figure 1. One type generates
+a global affinity matrix of all samples for all views and
+then groups them into different clusters [10, 13, 14, 15].
+These methods successfully demonstrate the effectiveness of
+learning a consensus graph for analyzing all views. Another
+type learns representations for individual views via graph
+embedding techniques and then incorporates them into global
+representations. Subsequently, traditional clustering methods,
+such as k-means [16], can be adopted to obtain clustering re-
+sults [6, 17, 18]. Benefitting from the graph embedding ability
+of Graph Neural Networks (GNNs) [3, 19, 20, 21], the two
+types of methods have been greatly improved [6, 7, 18, 22, 23].
+Nevertheless, both studies have inherent limitations. For the
+first type of work, the consensus graph reflects the common
+topological information of all views. But if we directly parti-
+tion the consensus graph, the latent view-specific information
+in features will be ignored. As for the second type of work,
+each view’s graph embeddings are learned separately, so the
+global topological information might be ignored. Therefore,
+it is desirable to develop a method that is able to assimilate
+0000–0000/00$00.00 © 2021 IEEE
+
+--- PAGE 2 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 2
+both the view-common and view-specific topological informa-
+tion, and in the meantime, embed the feature information by
+utilizing the superior graph embedding ability of GNNs.
+To achieve the above goal, we will have two major chal-
+lenges: 1) how to explore the consensus information to gen-
+erate a consensus graph that is applicable to GNNs, and 2)
+how to design a GNN that could embed the view-specific
+information and the generated consensus graph into features
+together. C1. Consensus exploration for graph generation:
+Considering the first challenge, the generated consensus graph
+requires some properties. First, it must imply the common
+information from both features and graphs. Second, if there
+is an observed graph that is unreliable, it should depend
+less on this unreliable graph, in other words, different graphs
+have different probabilities to be employed for generating the
+consensus graph, requiring us to infer a consensus graph with
+a specific probability. Third, it should be sparse to avoid
+excessive storage and computational consumption, which can
+simultaneously enhance robustness. [24, 25]. Based on these
+concerns, the technique of variational inference is a perfect
+match, which could infer sparse and discrete variables with a
+specific probability. More importantly, with our novel design,
+the proposed variational graph generator can extract the com-
+mon information among multiple graphs and global features,
+as well as some task-relevant information (see Section III-C).
+C2. GNN designing for consensus and specific information
+fusion: Regarding the second challenge, we design a simple
+yet effective encoder with a parameter-free message-passing
+method to embed the view-specific and view-common graph
+information together (see Section III-D). The design of this
+graph encoder comes mainly from previous related research on
+GNNs [3, 25, 26] which has suggested that many parameters in
+GNNs are redundant, and the powerful representation ability of
+GNNs comes from the message-passing process. In addition,
+we introduce our multi-view fusion method to incorporate
+graph embeddings from all views (see Section III-E). For
+brevity, we call the proposed framework VGMGC (Variational
+Graph Generator for Multi-View Graph Clustering).
+Furthermore, we have theoretically analyzed the rationality
+of the generated graph (see Section III-G), and empirically
+demonstrated the effectiveness of VGMGC (see Section IV).
+In summary, the main contributions of this work include:
+• Novel variational graph generator: We propose a novel
+variational graph generator based on a priori assumption
+over multi-graphs to produce a variational consensus
+graph with desired properties for GNNs. To the best
+of our knowledge, this work is the first trial utilizing
+variational inference to infer a discrete graph for multi-
+view graph learning. The use of variational inference
+for inferring discrete graphs in the context of multi-view
+graph learning is a significant advancement.
+• Efficient parameter-free message-passing encoder: We
+present an efficient encoder that embeds the consensus
+graph and view-specific graphs into embeddings in a
+parameter-free message-passing manner. The design of
+a parameter-free encoder advances the computational
+efficiency and scalability of multi-graph processing.
+• Theoretical and empirical validation: Theoretical anal-
+ysis illustrates the rationality of the inferred consensus
+graph and our proposals, providing a reference for re-
+search about graph information bottleneck. Experiments
+on eight diverse datasets demonstrate the superior perfor-
+mance of our method compared to SOTAs.
+II. RELATED WORKS
+A. Graph Neural Networks for Multi-View Graph Clustering
+Ren et al. [27] reviewed some methods for deep multi-view
+clustering, such as dual self-paced multi-view clustering [28],
+self-supervised discriminative feature learning for deep multi-
+view clustering [29, 30, 31, 32], and unsupervised deep
+embedding for cluster analysis [33, 34], but the issues in
+multi-view graph clustering still remain to be explored. Xu
+et al. [26] has theoretically proved that GNNs can efficiently
+embed graph structural information with features. Promoted by
+the success of GNNs, several multi-view clustering methods
+have emerged. Specifically, Fan et al. [7] first employed
+GNN [19] for MGC. It selects an informative graph with fea-
+tures and conducts GNN to generate embeddings for clustering
+and multi-view information is injected by backpropagation.
+However, the information implied in the unselected graphs
+is largely lost in this way. Cheng et al. [6] adopted GNN
+for multiple features with a shared graph, but it cannot be
+generalized to data with multiple graphs. In contrast, Chen
+et al. [35] designed a GNN for view-shared features with
+multiple graphs named SAMGC. Alternatively, researchers
+in [22] and [23] embedded the graph-structured information in
+each view separately through the graph filter and then learned
+a consensus graph for spectral clustering. However, due to the
+fact that their clustering results are only determined by the
+generated graph, some useful information within features is
+ignored.
+Most recently, some innovative approaches in multi-view
+graph clustering have emerged. Notably, the dual label-
+guided graph refinement for multi-view graph clustering (Du-
+aLGR) [36] and the method for reconstructing structure in
+graph-agnostic clustering (DGCN) [37] have been introduced,
+specifically targeting heterophilous graphs in multi-view data
+scenarios. Following the two works, Wen et al. [38] proposed
+an adaptive hybrid graph filter (AGHGC) for heterophilous
+graph multi-view clustering. Yi et al. [17] have made signif-
+icant strides by focusing on the redundancy of edges within
+graphs, leading to the development of a relational redundancy-
+free graph learning method. Additionally, Liu et al. [39]
+proposed the use of stationary diffusion as a novel technique to
+acquire a consensus graph. Similarly Wu et al. [40] advanced
+the field by devising a method to obtain the consensus graph
+through the identification of optimal neighbors. However, these
+two methodologies fundamentally adhere to the first type
+mentioned before. Consequently, they are subject to similar
+inherent limitations, where the clustering results are only
+determined by the consensus graph, thus leading to a notable
+loss of feature information.
+In contrast, the proposed VGMGC could reserve useful
+feature information and utilize the powerful graph embedding
+ability of GNNs to assimilate both the view-consensus and
+view-specific graph information for clustering tasks.
+
+--- PAGE 3 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 3
+B. Variational Inference for Multi-View Graph Clustering
+Kingma and Welling [41] proposed variational autoencoders
+(VAE), which have subsequently influenced many fields. For
+example, Dilokthanakul et al. [42] and Cui et al. [43] intro-
+duced VAE for clustering task. Xu et al. [44] disentangled
+view-specific and view-common information via VAE for
+multi-view clustering task. In the field of graph clustering,
+Kipf and Welling [45] first adopted this technique to graph rep-
+resentation learning for link prediction. Following this work,
+Pan et al. [46] proposed a variational adversarial approach
+to learn a robust graph embedding. Sun et al. [47] extended
+graph VAE to infer stochastic node representations. Cho [48]
+proposed D-VGAE for link prediction by considering node
+similarity and node popularity. However, all these works aim at
+inferring the node representations rather than directly inferring
+a graph structure.
+It seems hard to utilize variation to infer a graph since the
+observed input graph is certain and the priori distribution of
+the input graph is unknown. Even so, a few works have tried
+to infer a graph. Luo et al. [49] introduced a prior to graph,
+and sampled a new graph from observed one via uniform
+distribution. However, this graph is not essentially a generated
+one, but only a subgraph of the observed graph. Elinas et al.
+[50] introduced two hyper-parameters to control the degree
+of uncertainty of a graph and generated a graph based on
+variational inference and k-nearest neighbors (kNN), but it
+also has two potential issues. First, the selection of the two
+hyper-parameters is groundless. Second, its variational ability
+is greatly restricted by kNN, and the k in kNN is difficult
+to set. In the most recent years, some works explored the
+graph generation ability of diffusion models for high-quality
+discrete graph generation [51, 52]. However, these works
+require large numbers of observed graphs for supervision,
+and the diffusion-denoising process is time-consuming, which
+limits their application in the MGC task. On the contrary, in
+the proposed variational graph generator, the uncertainty for
+inferring the consensus graph depends on how reliable the
+observed graphs are for the clustering task (Theorems 1 and 2).
+Therefore, the inferred graph is more robust and task-related.
+Moreover, to the best of our knowledge, this is the first trial
+to directly infer a graph for multi-view clustering.
+III. METHODS
+A. Problem Statement
+Given multiple graphs with their attributed features {Gv =
+(Xv
+,Av)}V
+v=1, where Xv ∈Rn×dv denotes the features of n
+nodes in the graph of the v-th view, and Av = {aij |aij ∈
+{0,1}}denotes the corresponding adjacency matrix (with self-
+loop), respectively, MGC aims to partition the nsamples into
+c clusters. Let a diagonal matrix Dv (where Dv
+ii = jav
+ij)
+represent the degree matrix of Av, the normalized adjacent
+matrix is defined as Av = (Dv)−1Av. We define X ∈Rn×d′
+as a global feature shared by all views. Generally, if the
+dataset does not contain this feature, it is generated by concate-
+nating {Xv}V
+v=1, i.e., X= Concat(X1
+,X2
+,...,XV) where
+Concat(·
+,·) denotes concatenating operation. Specifically, let
+Z ∈ Rn×(V·D) and Zv ∈ Rn×D be the global and each
+view’s latent representation, respectively. The goal of this work
+is to learn better MGC by leveraging the novel variational
+graph generator and an effective graph encoder. The overall
+descriptions of notations are shown in Appendix A.
+B. Overview of Variational Graph Generator for Multi-View
+Graph Clustering
+The overview of VGMGC is shown in Figure 2. In the
+following, we will concentrate on three questions to dis-
+assemble our proposed framework: a) how the variational
+consensus graph is inferred from multi-view graph data (see
+Section III-C), b) how the variational consensus graph is
+incorporated with each view’s specific graph and features to
+generate latent feature Zv (see Section III-D), and c) how to
+fuse multi-view latent features for collaborative training and
+clustering (see Section III-E).
+C. Variational Graph Generator
+We first present our variational graph generator, which can
+infer a discrete consensus graph containing the common fea-
+ture information as well as common topological information
+simultaneously, and we will introduce how the two kinds of
+common information are captured in each step. On top of that,
+another difference between our variational graph generator and
+previous VAEs [41, 42, 44, 45] is that we aim at inferring a
+discrete graph directly, but previous VAEs are to infer latent
+embeddings of nodes and construct the graph by computing
+the similarities between these embeddings.
+Letˆ
+S= {ˆ
+sij |ˆ
+sij ∈{0,1}}be an independent consensus
+graph. We aim to model the multi-graph data {Av}V
+v=1 to find
+ˆ
+a better consensus graph, i.e.,
+S. Therefore, this generative
+model tries to learn the joint distribution:
+ˆ
+ˆ
+p(Xv
+,
+S,Av) = p(Av |Xv
+,
+S)p(Xv
+,
+ˆ
+S), (1)
+ˆ
+where p(Xv
+,
+S,Av) represents the joint probability of Xv
+,
+ˆ
+S,
+and Av
+.
+1) A Priori Assumption Over Multi-Graph: The priori as-
+sumption could not only give the consensus graph a definition
+but also inject some task-relevant information and consensus
+information among graphs into the consensus graph.
+Begin with the definition of this graph, we consider that the
+consensus graph is a Gilbert random graph [53], where the
+edges inˆ
+S are conditionally independent with each other, so
+the probability of generatingˆ
+S could be factorized as:
+ˆ
+p(
+S) =
+p(ˆsij).
+i,j
+1qq An evident instantiation of p(ˆsij) is the Bernoulli distri-
+bution, i.e.,
+ˆ
+sij∼ Bern(βij). p(ˆsij = 1) = βij is the prior
+probability of whether there exists an edge between nodes i
+and j, where β are parameters determined by all observed
+graphs {Av}V
+v=1 with their corresponding optimizable beliefs
+{bv}V
+v=1. The belief bv ∈(0,1] of Av, which could be ob-
+tained by a self-supervised method (which will be introduced
+in Section III-E), is to control how much the v-th graph
+should be trusted for our clustering task. Then, we aggregate
+all graphs {Av}V
+v=1 with their corresponding beliefs {bv}V
+v=1
+
+--- PAGE 4 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 4
+(a) Variational graph generating 𝓖𝓖1 = (𝐗𝐗1
+, 𝐀𝐀1)
+(b) Global and specific
+graph encoding
+(c) Multi-view fusion and
+joint training
+𝐙𝐙1
+𝑓𝑓1(𝜓𝜓 𝐗𝐗1
+,
+�
+𝐒𝐒 ⨁𝜓𝜓 𝐗𝐗1
+,
+�
+𝐀𝐀1 )
+�
+𝐗𝐗
+S ~ q (�
+𝐒𝐒|�
+𝐗𝐗)
+S�
+𝐒𝐒
+�
+𝑓𝑓𝑓(
+𝐗𝐗)
+p (�
+𝐒𝐒)
+⋮ ⋮ ⋮
+Objective
+Function
+𝓖𝓖𝑉𝑉 = (𝐗𝐗𝑉𝑉
+, 𝐀𝐀𝑉𝑉)
+𝐙𝐙𝑉𝑉
+𝑓𝑓𝑉𝑉(𝜓𝜓 𝐗𝐗𝑉𝑉
+,
+�
+𝐒𝐒 ⨁𝜓𝜓 𝐗𝐗𝑉𝑉
+,
+�
+𝐀𝐀𝑉𝑉 )
+ˆ
+Fig. 2. Overview of the VGMGC framework. The symbols X,
+S, Av and Zv represent the global representation derived from all views {Xv}V
+v=1, the learned
+consensus graph, the adjacency matrix, and final output representations of v-th view, respectively. q(·) and p(·) denote the posterior and prior probabilities,
+respectively. Symbol ⊕denotes the concatenation operation. ψ(·) is the proposed message passing scheme in Eq. (9) and f(·) is the MLP for low-dimensional
+representation learning. VGMGC first infers a cross-view consensus graphˆ
+S by the variational graph generator (a). Then this variational consensus graph,
+combined with each attributed view-specific graph, is processed by the global and specific graph encoder (b). This encoder generates the latent features Zv
+for each view. Finally, the latent features from all views are weighted and concatenated for training and clustering (c).
+by computing the consensus among them to learn the prior
+parameter β:
+βij=
+v[bv
+·av
+ij + (1−bv)·(1−av
+ij)]
+vbv. (2)
+From Eq. (2), the belief (or task relevance β) of each graph
+and the consensus among the multiple graphs can be injected
+into the consensus graph. This conclusion is also proved in
+Theorems 1 and 2.
+2) Inference Process: In the inference process, the vari-
+ational graph generator tries to capture the common feature
+information from global features by computing the posterior
+probability.
+Specifically, the variational consensus graphˆ
+S is generated
+from global features X, so the posterior ofˆ
+S could be written
+ˆ
+as p(
+S |X). However, considering the posterior is intractable
+to be calculated [41, 42], we propose a neural network which
+ˆ
+is based on self-attention [54] to approximate it, i.e., qϕ′ (
+S |
+X) where ϕ′ denotes the trainable parameters of the neural
+network. The proposed neural network could be written as:
+α = KQT
+, where K= f′(X),Q= KW, (3)
+where α = {αij}∈Rn×n denotes the neurons used to obtain
+variableˆ
+S, f′ represents a multilayer perceptron (MLP), and
+W is the trainable parameters. Therefore, ϕ′contains trainable
+parameters in f′ and W.
+Moreover, due to the structural information α needs to
+reserve the important information of global features X, we are
+expected to maximize the mutual information between α and
+X, i.e., I(α,X). However, maximizing I(α,X) is intractable,
+we achieve this by maximizing its lower bound.
+In doing so, from Eq. (3), we can know that the information
+in α is deterministic given K and Q. So, we have:
+arg max I(α,X)∼
+= arg max I(K,X) and arg max I(Q,X).
+Considering the three variables K, Q and X, we have the
+Markov chain: X →K →Q. According to Data Processing
+Inequality, we can get I(K,X) ≥I(Q,X).This demonstrates
+that I(Q,X) is the lower bound of I(K,X), and we have:
+arg max I(K,X) and arg max I(Q,X)∼
+= arg max I(Q,X).
+By concluding the two equations above, we obtain Eq. (4):
+arg max
+I(α,X)∼
+= arg max
+I(Q,X). (4)
+ϕ′
+ϕ′
+Eq. (4) enforces the posterior probability to reserve as much
+global feature information as possible.
+On the other hand, due to the discrete nature of graph
+ˆ
+S, we adopt reparameterization trick to optimize these pa-
+rameters with gradient-based methods [55]. In this work we
+utilize binary concrete distribution for relaxation, i.e., sij∼
+BinConcrete(αij,τ), where τ >0 and αij represent the tem-
+perature and location parameters respectively. Specifically, let
+variable U∼ Uniform(0,1), the relaxed weight sij ∈(0,1)
+of edge (i,j) is calculated as:
+qϕ′ (ˆsij |x) = σ((log U−log (1−U) + αij)/τ),
+with U∼ Uniform(0,1),
+(5)
+where σ(·) denotes the Sigmoid function. It is easy to demon-
+strate the rationality of using the binary concrete distribution of
+sij to approximate the priori Bernoulli distribution ofˆ
+sij [56].
+
+--- PAGE 5 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 5
+�
+𝐗𝐗
+𝐗𝐗𝑣𝑣
+�
+𝐒𝐒
+𝐀𝐀𝑣𝑣
+Fig. 3. The Bayesian net of our variational graph generator about variables:
+ˆ
+Av
+,
+S, X and Xv
+.
+3) Generative Process: The generative process can enhance
+the common topological information among multiple graphs
+by reconstructing every graph. Concretely, after obtaining the
+latent consensus graphˆ
+S, in the generative process, we model
+all views’ graphs {Av}V
+v=1 in a collaborative manner. Let
+{ξv}V
+v=1 be the learnable parameters of decoder, the likelihood
+of v-th graph is as follow:
+˘
+Av
+= pξv(Av |Xv
+,
+ˆ
+S). (6)
+4) Evidence Lower Bound: According to Jensen’s inequal-
+ity and our Bayesian net (Figure 3), it is easy to prove that
+maximizing the likelihood of observed graphs (i.e., p(Av)) is
+equal to maximizing the evidence lower bound (ELBO):
+V
+v=1
+=
+log p(Av) =
+V
+log p(av
+,
+v=1
+log q(ˆs|x)
+q(ˆs|x)p(av
+,
+ˆ
+s,xv)dˆsdxv
+=
+≥
+=
+≥
+=
+V
+v=1
+V
+v=1
+V
+v=1
+V
+v=1
+V
+v=1
+V
+v=1
+ˆ
+s,xv)dˆsdxv
+log Eq(ˆs|x)
+p(av
+ˆ
+,
+s,xv)
+q(ˆs|x) dxv
+Eq(ˆs|x) log p(av
+ˆ
+,
+s,xv)
+q(ˆs|x) dxv
+Eq(ˆs|x) log p(av |ˆ
+s,xv)p(ˆs)
+q(ˆs|x) p(xv)dxv
+, (ˆ
+s⊥xv |∅),
+Eq(ˆs|x)p(xv) log p(av |ˆ
+s,xv) + Eq(ˆs|x) log p(ˆs)
+q(ˆs|x)
+Eq(ˆs|x)p(xv) log p(av |ˆ
+s,xv)−KL(q(ˆs|x)∥p(ˆs)).
+Here,ˆ
+s⊥xv |∅is derived from the Bayesian net (Figure 3).
+Therefore, our first objective function, i.e., ELBO, can be
+written as:
+arg max
+ϕ′
+,{ξv}V
+v=1
+LE =
+, (Jensen’s inequality),
+V
+E
+ˆ
+qϕ′ (
+S|X)p(Xv) log pξv(Av |ˆ
+S,Xv)
+v=1
+−KL qϕ′ (
+ˆ
+ˆ
+S |X) ∥p(
+S).
+(7)
+The first term of Eq. (7) is the expectation of the conditional
+likelihood over the approximate posterior, i.e., expected log
+likelihood (ELL), and the second term is the KL divergence
+between the approximate posterior of the variational consensus
+graph and its prior. Under our priori assumption, i.e., p(sij) =
+Bern(βij), the KL divergence is bounded:
+KL qϕ′ (
+ˆ
+ˆ
+S |X) ∥p(
+S) =−H(qϕ′ (
+ˆ
+S)) +
+ij
+log 1
+βij
+(8)
+≤
+ij
+log 1
+βij
+,
+where H(·) denotes entropy and β is determined by the
+observed graphs and corresponding beliefs (see Eq. (2)).
+From this bound, we can know that the maximum variational
+information in the variational consensus graph is dependent
+on the consistency of these observed graphs and how relative
+they are to our clustering task. For example, when all graphs
+are consistent with {av
+ij = 1}V
+v=1, we could get log βij = 1,
+which enforces H(q(ˆsij)) = 0.
+D. Global and Specific Graph Encoding
+In this section, we will propose our graph encoder, which
+contains three inputs, i.e., observed graph data Av with its
+attributed features Xv, and a variational consensus graphˆ
+S.
+The aim of this graph encoder is to inject the consensus graph
+structure information into each specific view and generate
+embeddings. So this module could be decomposed into two
+steps: 1) message-passing-based graph embedding (denoted
+by ψ(·)) to embed the specific and consensus graph struc-
+ture, respectively; 2) low-dimensional representation learning
+(denoted by fv(·)) to fuse view-specific graph embeddings
+and consensus graph embeddings while obtaining a lower-
+dimensional representation.
+1) Message-Passing-Based Graph Embedding: Inspired by
+previous GNNs [3, 21, 57], we remove most redundant param-
+eters in GNNs and introduce a simple yet effective message-
+passing method in this part.
+Let E(l) be the embedding of l-th layer, the definition of
+vanilla GNN [19] is as follows:
+E(l+1) = (AE(l)W(l)),where E(0) = X.
+We first remove the unnecessary parameters W from this
+equation, and then, add a residual connection to every layer
+from the input features X. Therefore, the improved parameter-
+free graph neural network could be written as:
+E(l+1) = AE(l) + X.
+Finally, we can obtain our message-passing method via math-
+ematical induction:
+ψ(X,A) =
+order
+l=0
+Al + I X, (9)
+where order is a hyper-parameter which denotes the aggre-
+gation orders on graph A, and I denotes the identity matrix.
+A and X are normalized graphs and their attributed features,
+respectively.
+
+--- PAGE 6 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 6
+,
+2) Low-Dimensional Representation: A straightforward in-
+stantiation of fv(A,
+ˆ
+S,X) is MLP. Concretely, we concatenate
+the specific graph embeddings and consensus graph embed-
+dings and feed them into this MLP to get a lower-dimensional
+embedding Zv ∈Rn×D:
+Zv
+= fv(Av
+ˆ
+,
+S,Xv)
+= fv Concat(ψ(Xv
+,Av),ψ(Xv
+ˆ
+S)),
+(10)
+Here, the propagation of Xv over ψ and fv will lead to
+some information loss. To reserve more view-specific feature
+information, we maximize the mutual information I(Xv
+,Zv):
+arg max
+I(Zv
+,Xv), (11)
+ϕv
+where ϕv represents the learnable parameters in fv.
+E. Multi-View Fusion for Clustering Task
+1) Multi-View Fusion: To effectively fuse all views’ embed-
+dings {Zv}V
+v=1 for the clustering task, a natural approach is to
+assign a task-relevant weight to each view. According to this
+intuition, we assign beliefs {bv}V
+v=1 for V views. These beliefs
+imply how the corresponding view is relative to the clustering
+task, and their values are optimized in the training process
+by a self-supervised strategy (see Section III-E2). After the
+beliefs are obtained, we reweight every view and concatenate
+them to get final global representations Z ∈Rn×(V·D):
+Z= Concat(b1 Z1 ,b2 Z2 ,...,bV ZV). (12)
+In the decision process, the optimized beliefs are directly used
+to obtain the global representation Z via Eq. (12) which is then
+fed into k-means for clustering. Next, we will introduce how
+the beliefs are optimized in the training process.
+2) Beliefs Updating: To effectively find the beliefs for each
+view, we propose a self-supervised strategy. Firstly, all beliefs
+are initialized to 1, i.e., {b(0),v |b(0),v = 1}V
+v=1, where b(0),v
+denotes the initial belief of v-th view. Then, in t-th training
+epoch, Z(t−1) is generated via Eq. (12) and fed into k-means
+on to obtain the pseudo-labels of this epoch. These pseudo-
+labels are used to evaluate the quality of each view’s em-
+beddings Z(t−1). Specifically, each view’s embeddings Z(t−1)
+are simultaneously fed into k-means to get view-specific
+predictions. The pseudo-labels from Z(t−1) are considered
+as ground-truth and other predicted labels from {Zv}V
+v=1
+are considered as prediction results to compute each view’s
+clustering score (e.g., using normalized mutual information),
+i.e., {score(t),v}V
+v=1. These scores are then normalized for
+updating beliefs:
+b(t),v =
+score(t),v
+max(score(t),1,score(t),2,...,score(t),V)
+ρ
+,
+(13)
+where ρ ≥0 is a soft parameter. When ρ = 0, we can get
+b(t),v = 1 for all t and v, which denotes that all graphs are
+equally believed; when ρ → ∞, {b(t),v}V
+v=1 are binarized.
+Finally, we can generate Z(t) via Eq. (12) under the new
+beliefs {b(t),v}V
+v=1, which will be utilized to train the model
+and generate a more correct belief in next epoch.
+3) Multi-View Clustering Loss: The clustering loss is
+widely used in the traditional clustering task [6, 33, 58],
+which encourages the assignment distribution of samples in
+the same cluster to be more similar. Concretely, let Qv be
+a soft assignment calculated by Student’s t-distribution [59]
+of v-th view, and Pv be a target distribution calculated by
+sharpening the soft assignment Qv. For MGC, we encourage
+each view’s soft distribution to fit the global representation’s
+target distribution by KL divergence:
+Lc =
+V
+KL(P∥Qv) + KL(P∥Q), (14)
+v=1
+where P and Qdenote the target and soft distribution of global
+representation Z.
+F. Objective Function
+Our objective function contains three parts: maximizing
+ELBO (LE) to optimize the variational graph generator;
+maximizing mutual information (I(Zv
+,Xv) and I(Q,X)) to
+preserve feature information; and minimizing clustering loss
+(Lc) to optimize the task-related clustering results. γc and γE
+are introduced to trade off the numerical value of Lc and LE.
+Formally, we have the objective function:
+arg min
+Lr + γcLc−γELE. (15)
+ϕ′,η′
+,{ϕv}V
+v=1,{ηv}V
+v=1
+Here, Lr is an instantiation of negative lower bound of
+I(Zv
+,Xv) and I(α,X) (see Section III-G3), and {ηv}V
+v=1
+and η′denote corresponding learnable parameters. Notably, the
+parameters of pξv(Av |ˆ
+S,Xv) and fv are shared in our model,
+so {ξv}V
+v=1 is omitted in Eq. (15). More implementation
+details of each term can be found in Appendix C.
+G. Theoretical Analysis
+In this subsection, we propose two theorems for demon-
+strating that the consensus and task relevance are implied in
+the generated consensus graph at first (see Section III-G1).
+Then, we introduce the variational graph information bot-
+tleneck (IBgraph), and prove the connection between our
+objective function with IBgraph. This can further explain
+what kind of information is learned by the consensus graph
+(see Section III-G2). Finally, we compute the lower bound of
+mutual information to optimize the proposed I(Zv
+,Xv) and
+I(α,X) (see Section III-G3).
+ˆ
+1) Uncertainty of Consensus Graph: Let H(
+S) denote the
+uncertainty ofˆ
+S, and dHam(A1
+,A2 ) denote the Hamming
+distance, which quantizes the inconsistency of graph A1 and
+A2 . We have the following theorems:
+Theorem 1 (Consensus among graphs). Assume all graphs
+are equally reliable, the more consistent the observed graphs
+are, the less uncertain the consensus graph is, and vice versa:
+ˆ
+H(
+S) ∝dHam(A1
+,A2 ). (16)
+Proof. Assume there are two views with equal belief, i.e.,
+V = 2 and b1 = b2 = b, we have:
+b(a1
+ij + a2
+ij) + (1−b)(2−(a1
+ij + a2
+ij))
+log βij = log
+2b .
+
+--- PAGE 7 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 7
+Note that KL divergence is always positive, so we have :
+KL qϕ′ (
+ˆ
+ˆ
+S |X) ∥p(
+S) =−H(
+ˆ
+S) +
+log 1
+≥0
+βij
+ij
+ˆ
+⇒H(
+S) ≤
+log 1
+βij
+ij
+=
+log 2b
+b(a1
+ij
+ij + a2
+ij) + (1−b)(2−(a1
+ij + a2
+ij))
+=
+log 2b−
+Cij,
+ij
+ij
+where Cij = log b(a1
+ij + a2
+ij) + (1−b)(2−(a1
+ij + a2
+ij)), and
+we have:
+Cij=
+
+log (b+ 1−b) = 0, if a1
+ij ̸= a2
+ij,
+log 2b, if a1
+ij= a2
+ij = 1,
+log 2(1−b), if a1
+ij= a2
+ij = 0.
+Let n, tand k be the numbers of all edges, a1
+ij= a2
+ij = 1 and
+a1
+ij= a2
+ij = 0 respectively, so we have:
+ˆ
+H(
+S) ≤nlog 2b−tlog 2b−klog 2(1−b).
+Considering dHam = ij|a1
+ij−a2
+ij|= n−t−k, we have:
+ˆ
+H(
+S) ≤dHamlog 2b+ klog b
+1−b.
+ˆ
+So, the maximized H(
+S) is proportional to dHam, i.e.,
+ˆ
+H(
+S) ∝dHam.
+ˆ
+Using H(Av
+,
+S) (e.g., cross entropy) to depict the similarity
+between the distribution ofˆ
+S and Av, and the belief bv ∈(0,1]
+can represent the relevance of v-th view to our clustering task,
+we have:
+Theorem 2 (Task relevance of each graph). For a specific
+graph, the more relevant the graph is to the clustering task,
+the greater the similarity between the distribution ofˆ
+S and
+this graph, and vice versa:
+ˆ
+H(Av
+,
+S) ∝bv
+. (17)
+Proof.
+ˆ
+H(Av
+,
+S)
+=
+av
+ijlog 1
+p(ˆsij) + (1−av
+ij) log 1
+1−p(sij)
+ij
+=
+log 1
++
+log 1
+βij
+1−βij
+,
+i,j∈U
+i,j∈T
+where U= {i,j | av
+ij = 1}and T= {i,j | av
+ij = 0}.
+Therefore, we have:
+ˆ
+H(Av
+,
+S)
+=
+i,j∈U
+log
+V
+k=1 bk
+bvav
+ij + (1−bv)(1−av
+ij)
++
+i,j∈T
+log
+V
+k=1 bk
+V
+k=1 bk
+−bvav
+ij−(1−bv)(1−av
+ij)
+=
+log (
+ij
+⇒H(Av
+,
+V
+k=1
+ˆ
+S) ∝bv
+.
+bk)−(
+i,j∈U
+log bv +
+i,j∈T
+log (bv
+−1 +
+V
+k=1
+From this equation, we can know that the more the v-th graph
+relative to the clustering task i.e., bv is larger, the more theˆ
+S
+ˆ
+is similar to this graph, i.e., H(Av
+,
+S) is smaller.
+From Theorem 1 and Theorem 2, we can conclude the
+following corollary:
+Corollary 1. The distribution ofˆ
+S is dependent on the
+consistency of observed graphs and how much they are related
+to the clustering task.
+2) Variational Graph Information Bottleneck: To under-
+stand how the variational graph generator infers a graph with
+sufficient information, we build a connection between the
+objective function of the variational graph generator (Sec-
+tion III-C) and Information Bottleneck (IB) principle [60, 61].
+Recall the definition of supervised IB [62]:
+Definition 1 (Supervised IB). The supervised IB is to maxi-
+mize the Information Bottleneck Lagrangian:
+IBsup = I(Y,ZX)−ωI(X,ZX),where ω>0. (18)
+This shows that the supervised IB aims to maximize the
+mutual information between latent representation ZX and
+corresponding target labels Y, meanwhile trying to compress
+more information from X (i.e., minimize the mutual infor-
+mation between X and ZX). The intuition behind IB is
+that the latent variable ZX tries to collect less but sufficient
+information from X to facilitate the task.
+Recall the proposed method, VGMGC aims at inferring the
+graphˆ
+S from global features X in the inference process, and
+generating the observed graphs Av in the generative process.
+Intuitively, only the topological information in X is useful
+and most others are redundant. Therefore, we can obtain our
+variational graph IB:
+Definition 2 (Variational graph IB). The IB in the variational
+graph generator is:
+IBgraph=
+v
+I(Av
+,
+ˆ
+ˆ
+S)−ωI(
+S,X),where ω>0. (19)
+Theorem 3. Maximizing the ELBO (Eq. (7)) is equivalent to
+maximizing variational graph IB:
+arg max LE
+∼
+= arg max IBgraph. (20)
+Proof. Here, IBgraph is defined in Definition 2. For simpli-
+fication, we rewrite mutual information as I(·;·); A, X, Xv
+andˆ
+S as A, X, Xv andˆ
+S.
+Recall the property of mutual information:
+I(X; Y |Z) = I(X; Y) + H(Z |X) + H(Z |Y)
+−H(Z |X,Y)−H(Z),
+where, H(·) denotes Entropy. From this property, we have:
+ˆ
+ˆ
+I(Av
+;
+S |X,Xv) = I(Av
+;
+S) + H(X,Xv |ˆ
+S)
+ˆ
++ H(X,Xv |Av)−H(X,Xv |Av
+,
+S)−H(X,Xv).
+Note that X and Xv are observed, so H(X) and H(Xv) are
+bk))
+two constants. We have:
+I(Av;
+ˆ
+S) ∝I(Av;
+ˆ
+S |X,Xv).
+
+--- PAGE 8 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 8
+Let pD(av) denote data distribution of av, from the
+Bayesian network (Figure 3), we have the following derivation:
+ˆ
+I(Av
+;
+S |X,Xv)
+= Ep(x,xv) p(a
+v
+ˆ
+,
+s|x,x
+v) log p(av
+ˆ
+,
+s|x,xv)
+pD(av |x,xv)q(ˆs|x,xv) dˆsdav
+= Ep(x)p(xv) pD(a
+v)q(ˆs|x) log p(av |ˆ
+s,xv)
+pD(av) dˆsdav
+= Ep(x)p(xv) pD(a
+v)q(ˆs|x) log p(a
+v |ˆ
+s,x
+v)dˆsdav
++ H(Av)
+≥Ep(x)p(xv) pD(a
+v)q(ˆs|x) log p(a
+v |ˆ
+s,x
+v)dˆsdav
+≥Ep(x)p(xv)Eq(ˆs|x) log pξv(a
+v |ˆ
+s,x
+v),
+(21)
+where pξv(av |ˆ
+s,xv) is a variational approximation of p(av |
+ˆ
+s,xv). The last term of Eq. (21) is deduced from KL(p(av |
+ˆ
+s,xv)∥pξv(av |ˆ
+s,xv)) ≥0. Therefore, we have obtained the
+first term in LE from Eq. (21). For the second term, we have:
+ˆ
+I(
+S,X) = q(ˆs,x) log q(ˆs,x)
+s
+q(ˆs)p(x)dxdˆ
+= Ep(x) q(ˆs|x) log q(ˆs|x)
+p(ˆs)
+(22)
+s
+q(ˆs)
+p(ˆs)dˆ
+≤Ep(x)KL(q(ˆs|x)∥p(ˆs)).
+Here, p(ˆs) and p(x) denote the prior distribution ofˆ
+s and
+data distribution of x, and q(·) denotes the distribution can be
+approximated. This upper bound is the second term in LE. So,
+Theorem 3 can be obtained by concluding the above formulas:
+ˆ
+ˆ
+arg max I(Av
+,
+S)−ωI(
+S,X)∼
+= arg max Eq(ˆs|x) log pξv(a
+v |ˆ
+s,x
+v)
+−ωKL(q(ˆs|x)∥p(ˆs))
+⇒arg max IBgraph
+∼
+= arg max LE.
+TABLE I
+THE STATISTICS INFORMATION OF EXPERIMENTAL DATASETS.
+Dataset #Clusters #Nodes #Features Graphs
+ACM 3 3025 1830 G1 co-paper
+G2 co-subject
+DBLP 4 4057 334
+G1 co-author
+G2 co-conference
+G3 co-term
+Photos 8 7487 745 G1 co-purchase
+7487
+Computers 10 13381 767 G1 co-purchase
+13381
+Cora 7 2708 1433 G1 citation network
+Citeseer 6 3327 3703 G1 citation network
+BBC Sport 5 544 3283 G1 kNN graph
+3183 G2 kNN graph
+3Sources 6 169
+3560 G1 kNN graph
+3631 G2 kNN graph
+3068 G3 kNN graph
+Eq. (20) indicates that by optimizing Eq. (7), the consensus
+graphˆ
+S can capture the most useful topological information
+and discard redundant information from global feature X.
+3) Lower Bound of Mutual Information: Following [63,
+64], we analyze the lower bound of mutual information to
+optimize I(Zv
+,Xv) and I(αv
+,X).
+Definition 3. The mutual information I(Zv
+,Xv) is:
+I(Zv
+,Xv) = Ep(zv
+,xv) log p(zv
+,xv)
+p(zv)p(xv). (23)
+Considering that the entropy H(·) is always positive, we
+have:
+I(Zv
+,Xv)
+= p(zv
+,xv) log p(xv |zv)
+p(xv) dxvdzv
+= p(xv)p(zv |xv) log p(xv |zv)dxvdzv
++ p(xv)p(zv |xv) log 1
+p(xv)dxvdzv
+= p(xv)p(zv |xv) log p(xv |zv)dxvdzv + H(xv)
+≥ p(xv)p(zv |xv) log p(xv |zv)dxvdzv
+.
+Here, because p(xv | zv) is intractable, qηv(xv | zv) is
+introduced as a variational approximation of p(xv |zv). Con-
+sidering that KL divergence is always positive, i.e., KL(p(xv |
+zv)∥qηv(xv |zv)) ≥0, we can obtain the lower bound of
+mutual information:
+p(xv)p(zv |xv) log p(xv |zv)dxvdzv
+= p(xv)p(zv |xv) log p(xv |zv)
+qηv(xv |zv)qηv(xv |zv)dxvdzv
+= p(zv)KL(p(xv |zv)∥qηv(xv |zv))dxvdzv
++ p(xv)p(zv |xv) log qηv(xv |zv)dxvdzv
+≥ p(xv)p(zv |xv) log qηv(xv |zv)dxvdzv
+= Ep(xv)p(zv|xv) log qηv(xv |zv).
+Therefore, the mutual information here can be maximized
+by maximizing its lower bound:
+arg max I(Zv
+,Xv)∼
+= arg max Ep(xv)p(zv|xv) log qηv(xv |zv).
+(24)
+In our case, xv
+j is subordinated to Bernoulli distribution,
+so−Ep(zv|xv)p(xv) log qηv(xv |zv) can be instantiated by a
+binary cross entropy loss between xv and its reconstruction
+˘xv. The lower bound of all I(Zv
+,Xv) and I(α,X) are added
+together, written as Lr.
+IV. EXPERIMENTS
+A. Experimental Settings
+1) Datasets: Four common benchmark multi-view graph
+datasets, i.e., ACM, DBLP, Amazon photos, and Amazon
+computers, two traditional single-view graph datasets Cora and
+Citeseer, and two traditional multi-view datasets BBC Sport
+and 3Sources, are selected to evaluate the proposed VGMGC.
+
+--- PAGE 9 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 9
+TABLE II
+THE OVERALL CLUSTERING RESULTS. THE VALUES IN THE TABLE ARE
+SHOWN AS PERCENTAGE. THE BEST AND SECOND-BEST RESULTS ARE
+SHOWN IN BOLD AND UNDERLINED, AND ‘
+−
+’ DENOTES THE RESULTS NOT
+REPORTED IN THE ORIGINAL PAPERS.
+Methods / Datasets Amazon photos NMI ARI ACC F1 Amazon computers
+NMI ARI ACC F1
+MAGCN [6] (2020) COMPLETER [65] (2021) MVGRL [66] (2021) MvAGC [23] (2021) MCGC [22] (2021) 39.0 24.0 51.7 47.3− − − −
+26.1 7.6 36.8 30.7 15.6 5.4 24.2 16.0
+43.3 23.8 50.5 46.0 10.1 5.5 24.5 17.1
+52.4 39.7 67.8 64.0 39.6 32.2 58.0 41.2
+61.5 43.2 71.6 68.6 53.2 39.0 59.7 52.0
+VGMGC (ours) 66.8 58.4 78.5 76.9 53.5 47.5 62.2 50.2
+Methods / Datasets ACM DBLP
+RMSC [13] (2014) LINE [67] (2015) GAE [45] (2016) PMNE [68] (2017) SwMC [69] (2017) MNE [70] (2018) O2MAC [7] (2020) MvAGC [23] (2021) MCGC [22] (2021) DuaLGR [36] (2023) R2FGC [17] (2023) BTGF [71] (2024) DIAGC [72] (2024) 39.7 33.1 63.2 57.5 71.1 76.5 89.9 82.5
+39.4 34.3 64.8 65.9 66.8 69.9 86.9 85.5
+49.1 54.4 82.2 82.3 69.3 74.1 88.6 87.4
+46.5 43.0 69.4 69.6 59.1 52.7 79.3 79.7
+8.4 4.0 41.6 47.1 37.6 38.0 65.4 56.0
+30.0 24.9 63.7 64.8− − − −
+69.2 73.9 90.4 90.5 72.9 77.8 90.7 90.1
+67.4 72.1 89.8 89.9 77.2 82.8 92.8 92.3
+71.3 76.3 91.5 91.6 83.0 77.5 93.0 92.5
+73.2 79.4 92.7 92.7 75.5 81.7 92.4 91.8
+72.4 78.7 92.4 92.5 50.8 56.3 81.0 80.5
+75.8 80.9 93.2 93.3 62.4 59.7 83.1 83.8
+71.6 77.0 91.8 91.8 78.3 83.7 93.3 92.8
+VGMGC (ours) 76.3 81.9 93.6 93.6 78.3 83.7 93.2 92.7
+The statistics information of these datasets is listed in Table I.
+Specifically,
+• ACM1: This is a paper network from the ACM database.
+It consists of two different graphs, co-paper and co-
+subject, representing the relationship of the same author
+with papers and the relationship of the same subject with
+papers respectively. The node feature is a bag-of-words
+representation of each paper’s keywords.
+• DBLP2: This is an author network from the DBLP
+database. The dataset includes three graphs, i.e. co-author
+(co-authors for the same paper), co-conference (papers
+published on the same conference) and co-term (papers
+published on the same term). The node feature is a bag-
+of-words representation of each author’s keywords.
+• Amazon datasets: Amazon photos and Amazon comput-
+ers are the subsets of the Amazon co-purchase network
+from [22]. The network means the two goods that are
+purchased together. The node feature is a bag-of-words
+representation of each good’s product reviews. Due to
+Amazon photos and Amazon computers only having
+single-view features, we constructed the second view
+features through Cartesian product following by [6].
+• Cora3 and Citeseer4: Cora and Citeseer are two classical
+single-view graph datasets. Each node represents a paper
+with features extracted from the bag-of-word of the paper.
+The network is a paper citation network.
+1https://dl.acm.org/
+2https://dblp.uni-trier.de/
+3https://graphsandnetworks.com/the-cora-dataset/
+4https://deepai.org/dataset/citeseer
+TABLE III
+CLUSTERING RESULTS ON TWO SINGLE-VIEW GRAPH DATASETS (CORA
+AND CITESEER) AND TWO TRADITIONAL MULTI-VIEW DATASETS (BBC
+SPORT AND 3SOURCES). THE VALUES IN THE TABLE ARE SHOWN AS
+PERCENTAGE. THE BEST AND SECOND-BEST RESULTS ARE SHOWN IN
+BOLD AND UNDERLINED, AND ‘
+−
+’ REPRESENTS THE RESULTS NOT
+REPORTED IN THE ORIGINAL PAPERS.
+Methods / Datasets Cora NMI ARI ACC F1 Citeseer
+NMI ARI ACC F1
+VGAE [45] (2016) ARVGE [46] (2018) AGC [1] (2019) DAEGC [73] (2019) GMM-VGAE [74] (2020) MAGCN [6] (2020) DNENC [75] (2022) DAsNMF [76] (2024) 40.8 34.7 59.2 45.6 45.0 37.4 63.8 62.7 53.7 44.8 68.9 65.6 52.8 49.6 70.4 68.2 16.3 10.1 39.2 27.8
+26.1 24.5 54.4 52.9
+41.1 42.0 67.0 62.3
+39.7 41.0 67.2 63.6
+54.4− 71.5 67.8 55.3 47.6 71.0− 51.2 44.7 68.3− 36.8 24.4 47.2 37.6 42.3− 67.4 63.2
+41.8 40.3 69.8−
+42.6 44.9 69.2−
+16.4 12.1 40.0 31.7
+VGMGC (ours) 57.2 53.5 73.6 71.6 44.7 46.5 69.9 65.2
+Methods / Datasets BBC Sport 3Sources
+GMC [14] (2020) CGD [77] (2020) O2MAC [7] (2020) SDSNE [39] (2022) PGSC [40] (2023) TUMCR [78] (2024) SIWCL [79] (2024) 70.5 60.1 73.9 72.1 91.0 93.1 97.4 94.7 89.1 90.6 96.4 96.5 94.8 95.8 98.5 96.8 54.8 44.3 69.2 60.5
+69.5 61.1 78.1 70.9
+72.7 75.5 65.0 66.9
+84.8 86.7 93.5 89.8
+86.6 88.5 95.6 91.3 89.0− 96.7− 91.9 93.0 97.6− 71.4 66.0 81.06 74.4
+− − − −
+− − − −
+VGMGC (ours) 96.1 96.9 98.9 99.0 85.9 87.6 94.1 92.7
+• BBC Sport5: BBC Sport is a widely-used traditional
+multi-view dataset. Each node is a document from one
+of five classes with two features extracted from the
+document. Two graphs are constructed from features in
+SDSNE [39].
+• 3Sources6: 3Sources is a traditional multi-view dataset,
+containing 169 reports reported in different three sources.
+Each node represents a report with three features ex-
+tracted from three sources respectively. The graphs are
+constructed from features in SDSNE [39].
+2) Comparison Methods: On four multi-view graph
+datasets, our comparison methods in Table II can be divided
+into three categories:
+• Single-view baselines: LINE & GAE: LINE [67] and
+GAE [45] are two typical single-view clustering methods.
+• Multi-view graph baselines: PMNE [68], SwMC [69] and
+MNE [70] are four classical multi-view clustering meth-
+ods that try to generate final embedding for clustering.
+RMSC [13] is a robust spectral clustering model.
+• SOTAs: O2MAC [7] and MAGCN [6] are the meth-
+ods that learn from both attribute features and struc-
+tural information. In addition, graph filter-based MGC
+methods, such as MvAGC [23] and MCGC [22], are
+included. COMPLETER [65] and MVGRL [66] are con-
+trastive learning methods to learn a common represen-
+tation for clustering. The latest methods, R2FGC [17],
+DuaLGR [36], BTGF [71], and DIAGC [72] are also
+included for comparison.
+5http://mlg.ucd.ie/datasets/bbc.html
+6http://mlg.ucd.ie/datasets/3sources.html
+
+--- PAGE 10 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 10
+On other traditional two single-graph (Cora and Citeseer) and
+two multi-view datasets (BBC Sport and 3Scources), eight
+baselines dedicated to single-graph clustering and seven base-
+lines for traditional multi-view clustering are benchmarked.
+Specifically:
+• Traditional single-graph clustering methods: VGAE [45],
+ARVGE [46], and GMM-VGAE [74] are three
+variational-based baselines; AGC [1] is a classical
+graph clustering baseline. DAEGC [73], DNENC [75],
+MAGCN [6], and DAsNMF [76] are four latest clustering
+SOTAs conducted on single-view graph data.
+• Traditional multi-view clustering methods: GMC [14],
+CGD [77], SDSNE [39] and PGSG [40] are graph-based
+clustering methods, which are designed to learn a unified
+graph from multi-view data for clustering. O2MAC [7]
+conducts GNN for multi-view clustering. TUMCR [78]
+and SIWCL [79] are two latest multi-view clustering
+methods.
+3) Evaluations: Following the work of the pioneers, we
+adopt four common metrics, i.e., normalized mutual infor-
+mation (NMI), adjusted rand index (ARI), accuracy (ACC),
+and F1-score (F1), as the metrics to evaluate the clustering
+performance of the proposed VGMGC. For comparison, we
+collect the best-reported performances from the literature.
+More implementation details can be found in Appendix B.
+B. Overall Results
+Table II shows the clustering performance of the pro-
+posed VGMGC and comparison methods on four multi-graph
+datasets. Intuitively, VGMGC outperforms the best SOTA, i.e.,
+MCGC, with ACC boosting 6.9%, 2.5%, on the two Amazon
+datasets respectively. Moreover, it shows an overwhelming
+advantage with respect to ACM and competitive results on
+DBLP. In all, with the help of the generated variational
+consensus graph, the proposed VGMGC achieves competitive
+performance compared with the existing MGC SOTAs.
+C. Generalization to Other Datasets
+In this section, we explore how well VGMGC performed
+on the other two types of datasets, i.e., single-view graph
+datasets Cora and Citeseer, and traditional multi-view datasets
+3Sources and BBC Sport.
+In Table III, it is clear that VGMGC outperforms the pre-
+vious SOTA methods on both single-view graph datasets and
+traditional multi-view datasets. Specifically, we can see that
+the F1 score of VGMGC increases by 2.1% on Cora and 2.9%
+on 3Sources compared to the previous graph clustering and
+multi-view clustering baselines, GMM-VGAE and SDSNE,
+respectively, which demonstrates that VGMGC can be well
+generalized to both single-view graph clustering and traditional
+multi-view clustering tasks.
+D. Ablation Study
+We present the ablation study of VGMGC on ACM and
+DBLP datasets in this subsection, including the effect of each
+component and the performance on each single view.
+1.0
+View 1
+View 2
+View 3
+B
+elief of each view (bv)
+0.8
+0.6
+0.4
+0.2
+0.0
+ACM DBLP AMZ Photos AMZ CS BBC Sport 3Sources
+Dataset
+Fig. 4. The learned bv on six multi-view datasets, which shows the task
+relevance of each view. The parameter ρ is fixed to 1 in this figure. ‘AMZ’
+means Amazon and ‘CS’ denotes Computers.
+1) Effect of Each Component: As shown in the upper part
+of Table IV, without any of the components, the performance
+of VGMGC is negatively affected to varying degrees. Specif-
+ically, the generated consensus graphˆ
+S plays an important
+role. Without the consensus graph and its guidance (see w/o
+ˆ
+S & LE), the dramatic drop in performance demonstrates
+that the variational consensus graphˆ
+S can mine enough
+global topological information.Lr also makes a considerable
+contribution to the overall performance (see w/o Lr), as the
+Zv of specific view can preserve useful information from
+Xv. Furthermore, this means the latent representations Z have
+included enough clustering information. Thus, the clustering
+loss Lc is helpful, while it seems to be faint (see w/o Lc).
+More specifically, Lc is the clustering loss (Eq. (14))
+conducting on final embeddings Z. The lower effect of Lc
+shown in Table IV implies that the better global clustering
+information is already obtained by the embedding Z, poten-
+tially demonstrating that the components of variational graph
+generator and graph encoder could effectively capture the
+global clustering information without clustering loss.
+2) Performance on Each View: We run VGMGC on each
+single view to test how much effect VGMGC has gained from
+these multiple views helping with each other. The last three
+rows of Table IV show the results (see VGMGC-single), and
+Figure 4 depicts the task relevance of each view (bv) learned
+by VGMGC on six multi-view datasets. It can be seen that
+the clustering results of VGMGC (original) outperform all
+other single views, which indicates that VGMGC can take
+advantage of all views to obtain better clustering results. For
+example, on DBLP, even though the first graph and third graph
+perform badly as View 1 and View 3 shown in Figure 4, the
+NMI of VGMGC still increases by 2.5% compared to the
+best single-view results (VGMGC-single (G2 )). One possible
+reason for this is that the noisy part of a feature in one view
+is corrected by the consideration of other views in VGMGC.
+This can be partially demonstrated via the visualization of the
+clustering results of DBLP shown in Figure 7. Comparing the
+visualization of Z and Z2 , it can be observed that the error
+samples in the best view (Z2 in Figure 4) are corrected after
+the combination of all views (Z in Figure 4).
+
+--- PAGE 11 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 11
+TABLE IV
+THE ABLATION STUDY RESULTS ON ACM AND DBLP. THE ORIGINAL RESULTS OF VGMGC ARE SHOWN IN BOLD, AND THE THIRD VIEW G3 THAT
+DOES NOT EXIST IN ACM IS DENOTED BY ‘*’. VALUES IN PARENTHESES COMPARE THE PERFORMANCE WITH THE ORIGINAL VGMGC.
+Components ACM DBLP
+NMI% ARI% ACC% F1% NMI% ARI% ACC% F1%
+w/o Lc w/o Lr w/oˆ
+S & LE 75.0 (-1.3) 80.6 (-1.3) 93.1 (-0.5) 93.1 (-0.5) 67.6 (-8.7) 70.4 (-11.5) 88.7 (-4.9) 88.4 (-5.2) 44.4 (-31.9) 42.4 (-39.5) 70.9 (-22.7) 71.4 (-22.2) 77.9 (-0.4) 83.2 (-0.5) 93.0 (-0.2) 92.4 (-0.3)
+76.2 (-2.1) 81.4 (-2.3) 92.1 (-1.1) 91.3 (-1.4)
+20.7 (-57.6) 17.8 (-65.9) 47.1 (-46.1) 44.8 (-47.9)
+VGMGC-single (G1 ) 73.1(-3.2) 79.6(-1.3) 92.8(-0.8) 92.8(-0.8) 47.7(-30.6) 52.5(-31.2) 79.0(-14.2) 78.6(-14.1)
+VGMGC-single (G2 ) VGMGC-single (G3 ) 59.3(-17.0) 61.2(-20.7) 84.4(-9.2) 84.0(-9.6) 75.8(-2.5) 80.9(-2.8) 91.9(-1.3) 91.0(-1.7)
+* * * * 15.6(-62.7) 11.1(-72.6) 45.9(-47.3) 45.3(-47.4)
+Original 76.3 81.9 93.6 93.6 78.3 83.7 93.2 92.7
+ $ & &
+   
+   
+   
+   
+   
+   
+   
+  R V V
+ $ & 0
+ ' %  3
+ $ P D  R Q  S  R W R V
+ $ P D  R Q  F R P S X W H U V
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+r
+c
+E
+TABLE V
+EXPERIMENTS OF LARGER τ ON ACM. THE LAST TWO COLUMNS DENOTE
+THE MEAN AND VARIANCE OF sij COMPUTED FROM TRAINING VGMGC
+WITH 200 EPOCHS.
+Temperature NMI% ACC% Mean (1e-2) Variance (1e-2)
+                     
+                        
+ 2 U G H U
+ ( S R F 
+Fig. 5. The performance of VGMGC with different orders (left), and the
+training process on ACM (right).
+τ = 0.1 τ = 1 τ = 2 τ = 5 τ = 10 τ = 50 τ = 100 77.4 93.8 50.46 22.5
+77.5 93.9 50.297 8.337
+77.7 94.0 50.192 3.542
+77.7 94.1 50.091 0.758
+77.7 94.0 50.046 0.201
+77.6 94.0 50.009 8.217 (1e-5)
+77.2 93.9 50.0004 2.056 (1e-5)
+E. Analysis and Visualization
+1) Oversmoothing Analysis: The left of Figure 5 shows the
+performance of VGMGC with different orders. Overall, the
+ACC increases with the increase of orders, which suggests
+that VGMGC can mitigate oversmoothing. This effect benefits
+from the elaborately designed massage-passing scheme in
+Section III-D. Notably, the plot on DBLP is steady even
+when the aggregation order is 0, which might be due to that
+VGMGC has learned sufficient clustering-related information
+from original features directly before message-passing.
+2) Convergence Analysis: The right of Figure 5 shows the
+trend of losses with training epochs. We can see that all losses
+converge after training around 100 epochs. Specifically, the
+value of LE is large, and Lc is relatively small.
+3) Parameter Sensitive Analysis: Figure 6 depicts how
+much the parameter ρand τ influence VGMGC. In general, ρ
+is more influential than τ, and the influences of both ρ and τ
+are minor to VGMGC. The stable performance regarding the
+two parameters is because they can only sharpen or smooth,
+rather than determine, the positive or negative influences
+from multiple views, and these influences are also adaptively
+adjusted by VGMGC itself. More specifically, Eq. (13) shows
+that the belief of each view is determined by the adaptively
+adjusted scores instead of hyper-parameter ρ. Similarly, Eq. (5)
+indicates that the temperature parameter τ cannot determine
+the final distribution of the generated graph. It is also notable
+that the ACC performs stable on the two datasets with the
+variation of ACC within 3%. Looking into the results of NMI,
+VGMGC has a more stable performance on DBLP. Specif-
+ically, it can be seen that NMI trends to increase on ACM
+but decrease on DBLP as the hyper-parameter ρ increases.
+We could speculate that the information from different views
+may be harmful on ACM but more compatible and helpful on
+DBLP. This is because the ρinfluences how much the bad view
+affects our model, as discussed in Section III-E. VGMGC, on
+the other hand, behaves relatively stable for different values
+of τ which impacts the distribution of sij.
+Furthermore, we explore a wider range of τ to observe its
+influence on the distribution of the generated graph, which
+is represented by the mean and variance of sij. According
+to Table V, as τ increases, the variance of sij decreases and
+its mean value gradually approaches 50%. This occurs because
+increasing τ introduces more noise from a uniform distribution
+(Uniform(0,1)) into sij, which consistently aligns with the
+theory.
+4) Visualization of Each View: Figure 7 visualizes the
+embedding learned by VGMGC for each view, providing a
+more intuitive understanding of the outstanding clustering
+performance of the proposed VGMGC. Obviously, the third
+view Z3 in DBLP performs poorly, whereas Z2 in DBLP
+performs relatively well. It is worth noting that the generated
+variational fused view Z can differentiate some ambiguous
+points in the second view Z2 . The fused view manages to have
+an impressive performance by effectively mining enough view-
+specific and view-common information from all views. This
+finding corroborates the results presented in Section IV-D2.
+V. CONCLUSIONS
+In this paper, we proposed a multi-view graph clustering
+method to better mine and embed the consensus topologi-
+cal information of all graphs while reserving useful feature
+information and extracting some task-relevant information,
+
+--- PAGE 12 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 12
+0.78
+0.76
+三 0.74
+0.72
+4 3 2 1
+9 9 9 9
+nu nu nu nu
+00〈
+0.01
+0.01
+0.2
+0.2
+0.4
+ρ0.6
+0.8
+0.6
+0.8 0.2
+0.01
+0.4
+T
+(a) NMI on ACM. (b) NMI on DBLP.
+Fig. 6. Sensitive analysis with ρ and τ on ACM and DBLP.
+η4
+nu
+nu
+nu
+0.4
+0.8
+ρ 0.6
+(c) ACC on ACM. nu
+A斗
+no
+0 7
+(d) ACC on DBLP.
+Fig. 7. The visualization of t-SNE on each view’s latent representation of DBLP dataset. Z denotes the multi-view fused latent representation, and the rest
+denotes other views’ representation of the dataset.
+which is called variational graph generator for multi-view
+graph clustering (VGMGC). We also theoretically proved
+its effectiveness from information theories. Our experiments
+showed that VGMGC outperforms previous MGC works on
+eight datasets. In the future, we expect our work could inspire
+more research, such as graph generation and multi-graph
+learning. A limitation of the proposed method is that it is
+limited to the clustering task. For other tasks, it needs to
+change the score function to compute the belief of each graph.
+ACKNOWLEDGEMENTS
+This work is supported in part by National Natural
+Science Foundation of China (No. 62476052), Sichuan
+Science and Technology Program (No. 2024NSFSC1473),
+and Shenzhen Science and Technology Program (No.
+JCYJ20230807115959041). Philip S. Yu is supported in part
+by NSF under grant III-2106758. Lifang He is partially
+supported by the NSF grants (MRI-2215789, IIS-1909879,
+IIS-2319451), NIH grant under R21EY034179, and Lehigh’s
+grants under Accelerator and CORE.
+REFERENCES
+[1] X. Zhang, H. Liu, Q. Li, and X.-M. Wu, “Attributed graph
+clustering via adaptive graph convolution,” in IJCAI, 2019, pp.
+4327–4333.
+[2] P. Velickovic, W. Fedus, W. L. Hamilton, P. Li`o, Y. Bengio, and
+R. D. Hjelm, “Deep graph infomax,” ICLR, 2019.
+[3] F. Wu, A. H. S. Jr., T. Zhang, C. Fifty, T. Yu, and K. Q.
+Weinberger, “Simplifying graph convolutional networks,” in
+ICML, 2019, pp. 6861–6871.
+[4] Z. A. Kakarash, N. F. Ahmed, and K. M. Hamakarim, “A
+temporal and social network-based recommender using graph
+clustering,” Passer Journal of Basic and Applied Sciences, 2022.
+[5] D. Jin, Z. Yu, P. Jiao, S. Pan, D. He, J. Wu, P. Yu, and W. Zhang,
+“A survey of community detection approaches: From statistical
+modeling to deep learning,” TKDE, pp. 1–1, 2021.
+[6] J. Cheng, Q. Wang, Z. Tao, and Q. Gao, “Multi-view attribute
+graph convolution networks for clustering,” in IJCAI, 2020, pp.
+2973–2979.
+[7] S. Fan, X. Wang, C. Shi, E. Lu, K. Lin, and B. Wang,
+“One2multi graph autoencoder for multi-view graph clustering,”
+in WWW, 2020, pp. 3070–3076.
+[8] Y. Liang, D. Huang, C.-D. Wang, and P. S. Yu, “Multi-view
+graph learning by joint modeling of consistency and inconsis-
+tency,” TNNLS, pp. 1–15, 2022.
+[9] S. Lin, C. Liu, P. Zhou, Z.-Y. Hu, S. Wang, R. Zhao, Y. Zheng,
+L. Lin, E. Xing, and X. Liang, “Prototypical graph contrastive
+learning,” IEEE TNNLS, pp. 1–12, 2022.
+[10] F. Nie, J. Li, and X. Li, “Self-weighted multiview clustering
+with multiple graphs.” in IJCAI, 2017, pp. 2564–2570.
+[11] S. Shi, F. Nie, R. Wang, and X. Li, “Multi-view clustering via
+nonnegative and orthogonal graph reconstruction,” TNNLS, pp.
+1–14, 2021.
+[12] X. Yang, C. Deng, Z. Dang, and D. Tao, “Deep multiview
+collaborative clustering,” TNNLS, pp. 1–11, 2021.
+[13] R. Xia, Y. Pan, L. Du, and J. Yin, “Robust multi-view spectral
+clustering via low-rank and sparse decomposition,” in AAAI,
+2014, p. 2149–2155.
+[14] H. Wang, Y. Yang, and B. Liu, “Gmc: Graph-based multi-view
+clustering,” TKDE, vol. 32, no. 6, pp. 1116–1129, 2020.
+[15] X. L. Li, M. S. Chen, C. D. Wang, and J. H. Lai, “Refining
+graph structure for incomplete multi-view clustering,” TNNLS,
+pp. 1–14, 2022.
+[16] J. Macqueen, “Some methods for classification and analysis of
+multivariate observations,” in In 5-th Berkeley Symposium on
+Mathematical Statistics and Probability, 1967, pp. 281–297.
+
+--- PAGE 13 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 [17] S. Yi, W. Ju, Y. Qin, X. Luo, L. Liu, Y. Zhou, and M. Zhang,
+“Redundancy-free self-supervised relational learning for graph
+clustering,” IEEE TNNLS, pp. 1–15, 2023.
+[18] X. Ling, L. Wu, S. Wang, T. Ma, F. Xu, A. X. Liu, C. Wu,
+and S. Ji, “Multilevel graph matching networks for deep graph
+similarity learning,” IEEE TNNLS, vol. 34, no. 2, pp. 799–813,
+2023.
+[19] T. N. Kipf and M. Welling, “Semi-supervised classification with
+graph convolutional networks,” in ICLR, 2017.
+[20] P. Veliˇckovi´c, G. Cucurull, A. Casanova, A. Romero, P. Li`
+o,
+and Y. Bengio, “Graph attention networks,” in ICLR, 2018.
+[21] H. Zhu and P. Koniusz, “Simple spectral graph convolution,” in
+ICLR, 2021.
+[22] E. Pan and Z. Kang, “Multi-view contrastive graph clustering,”
+NeurIPS, vol. 34, pp. 2148–2159, 2021.
+[23] Z. Lin and Z. Kang, “Graph filter-based multi-view attributed
+graph clustering,” in IJCAI, 2021, pp. 19–26.
+[24] C. Zheng, B. Zong, W. Cheng, D. Song, J. Ni, W. Yu, H. Chen,
+and W. Wang, “Robust graph representation learning via neural
+sparsification,” in ICML, 2020, pp. 11 458–11 468.
+[25] C. Morris and P. Mutzel, “Towards a practical k-dimensional
+weisfeiler-leman algorithm,” in NeurIPS, 2020.
+[26] K. Xu, W. Hu, J. Leskovec, and S. Jegelka, “How powerful are
+graph neural networks?” in ICLR, 2019.
+[27] Y. Ren, J. Pu, Z. Yang, J. Xu, G. Li, X. Pu, P. S. Yu, and L. He,
+“Deep clustering: A comprehensive survey,” IEEE TNNLS, pp.
+1–21, 2024.
+[28] Z. Huang, Y. Ren, X. Pu, L. Pan, D. Yao, and G. Yu, “Dual
+self-paced multi-view clustering,” Neural Networks, vol. 140,
+pp. 184–192, 2021.
+[29] J. Xu, Y. Ren, H. Tang, Z. Yang, L. Pan, Y. Yang, and X. Pu,
+“Self-supervised discriminative feature learning for deep multi-
+view clustering,” TKDE, 2022.
+[30] Z. Huang, Y. Ren, X. Pu, S. Huang, Z. Xu, and L. He, “Self-
+supervised graph attention networks for deep weighted multi-
+view clustering,” in AAAI, vol. 37, no. 7, 2023, pp. 7936–7943.
+[31] Z. Huang, Y. Ren, X. Pu, and L. He, “Non-linear fusion for
+self-paced multi-view clustering,” in ACM MM, 2021, pp. 3211–
+3219.
+[32] J. Xu, Y. Ren, X. Shi, H. T. Shen, and X. Zhu, “Untie: Clus-
+tering analysis with disentanglement in multi-view information
+fusion,” Information Fusion, vol. 100, p. 101937, 2023.
+[33] J. Xie, R. Girshick, and A. Farhadi, “Unsupervised deep em-
+bedding for clustering analysis,” in ICML, 2016, pp. 478–487.
+[34] Y. Ren, U. Kamath, C. Domeniconi, and G. Zhang, “Boosted
+mean shift clustering,” in Machine Learning and Knowledge
+Discovery in Databases. Berlin, Heidelberg: Springer-Verlag,
+2014, p. 646–661.
+[35] J. Chen, Z. Yang, J. Pu, Y. Ren, X. Pu, L. Gao, and
+L. He, “Shared-attribute multi-graph clustering with global
+self-attention,” in Neural Information Processing, M. Tanveer,
+S. Agarwal, S. Ozawa, A. Ekbal, and A. Jatowt, Eds. Cham:
+Springer International Publishing, 2023, pp. 51–63.
+[36] Y. Ling, J. Chen, Y. Ren, X. Pu, J. Xu, X. Zhu, and L. He, “Dual
+label-guided graph refinement for multi-view graph clustering,”
+AAAI, vol. 37, no. 7, pp. 8791–8798, Jun. 2023.
+[37] E. Pan and Z. Kang, “Beyond homophily: Reconstructing struc-
+ture for graph-agnostic clustering,” in ICML, ser. Proceedings of
+Machine Learning Research, A. Krause, E. Brunskill, K. Cho,
+B. Engelhardt, S. Sabato, and J. Scarlett, Eds., vol. 202. PMLR,
+23–29 Jul 2023, pp. 26 868–26 877.
+[38] Z. Wen, Y. Ling, Y. Ren, T. Wu, J. Chen, X. Pu, Z. Hao,
+and L. He, “Homophily-related: Adaptive hybrid graph filter
+for multi-view graph clustering,” in AAAI, vol. 38, Mar. 2024,
+pp. 15 841–15 849.
+[39] C. Liu, Z. Liao, Y. Ma, and K. Zhan, “Stationary diffusion state
+neural estimation for multiview clustering,” in AAAI, 2022, pp.
+7542–7549.
+[40] H. Wu, S. Huang, C. Tang, Y. Zhang, and J. Lv, “Pure graph-
+13
+guided multi-view subspace clustering,” Pattern Recognition,
+vol. 136, p. 109187, 2023.
+[41] D. P. Kingma and M. Welling, “Auto-encoding variational
+bayes,” in ICLR, 2014.
+[42] N. Dilokthanakul, P. A. Mediano, M. Garnelo, M. C. Lee,
+H. Salimbeni, K. Arulkumaran, and M. Shanahan, “Deep un-
+supervised clustering with gaussian mixture variational autoen-
+coders,” arXiv preprint arXiv:1611.02648, 2016.
+[43] C. Cui, Y. Ren, J. Pu, J. Li, X. Pu, T. Wu, Y. Shi, and
+L. He, “A novel approach for effective multi-view clustering
+with information-theoretic perspective,” NeurIPS, vol. 36, 2024.
+[44] J. Xu, Y. Ren, H. Tang, X. Pu, X. Zhu, M. Zeng, and L. He,
+“Multi-VAE: Learning disentangled view-common and view-
+peculiar visual representations for multi-view clustering,” in
+ICCV, 2021, pp. 9214–9223.
+[45] T. N. Kipf and M. Welling, “Variational graph auto-encoders,”
+in NeuIPS, 2016.
+[46] S. Pan, R. Hu, G. Long, J. Jiang, L. Yao, and C. Zhang, “Adver-
+sarially regularized graph autoencoder for graph embedding,” in
+IJCAI, 2018, pp. 2609–2615.
+[47] L. Sun, Z. Zhang, J. Zhang, F. Wang, H. Peng, S. Su, and P. S.
+Yu, “Hyperbolic variational graph neural network for modeling
+dynamic graphs,” in AAAI, 2021.
+[48] Y.-S. Cho, “Decoupled variational graph autoencoder for link
+prediction,” in WWW 2024, ser. WWW ’24. Association for
+Computing Machinery, 2024, p. 839–849.
+[49] D. Luo, W. Cheng, D. Xu, W. Yu, B. Zong, H. Chen, and
+X. Zhang, “Parameterized explainer for graph neural network,”
+in NeuIPS, 2020.
+[50] P. Elinas, E. V. Bonilla, and L. C. Tiao, “Variational inference
+for graph convolutional networks in the absence of graph data
+and adversarial settings,” in NeuIPS, 2020.
+[51] X. Chen, J. He, X. Han, and L.-P. Liu, “Efficient and degree-
+guided graph generation via discrete diffusion modeling,” in
+ICML, 2023.
+[52] C. Vignac, I. Krawczuk, A. Siraudin, B. Wang, V. Cevher, and
+P. Frossard, “Digress: Discrete denoising diffusion for graph
+generation,” in ICLR, 2023.
+[53] E. N. Gilbert, “Random Graphs,” Ann Stat, vol. 30, no. 4, pp.
+1141 – 1144, 1959.
+[54] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N.
+Gomez, L. Kaiser, and I. Polosukhin, “Attention is all you need,”
+in NeuIPS, 2017, p. 6000–6010.
+[55] E. Jang, S. Gu, and B. Poole, “Categorical reparameterization
+with gumbel-softmax,” arXiv preprint arXiv:1611.01144, 2016.
+[56] C. J. Maddison, A. Mnih, and Y. W. Teh, “The concrete distri-
+bution: A continuous relaxation of discrete random variables,”
+arXiv preprint arXiv:1611.00712, 2016.
+[57] M. Chen, Z. Wei, Z. Huang, B. Ding, and Y. Li, “Simple and
+deep graph convolutional networks,” in ICML, 2020, pp. 1725–
+1735.
+[58] J. Xu, Y. Ren, G. Li, L. Pan, C. Zhu, and Z. Xu, “Deep
+embedded multi-view clustering with collaborative training,”
+Inf. Sci., vol. 573, pp. 279–290, 2021.
+[59] L. v. d. Maaten and G. Hinton, “Visualizing data using t-sne,”
+JMLR, vol. 9, no. 2605, pp. 2579–2605, 2008.
+[60] A. A. Alemi, I. Fischer, J. V. Dillon, and K. Murphy, “Deep
+variational information bottleneck,” in ICLR, 2017.
+[61] R. A. Amjad and B. C. Geiger, “Learning representations
+for neural network-based classification using the information
+bottleneck principle,” TPAMI, vol. 42, no. 9, pp. 2225–2239,
+2020.
+[62] N. Tishby, F. C. Pereira, and W. Bialek, “The information
+bottleneck method,” arXiv preprint physics/0004057, 2000.
+[63] I. Belghazi, S. Rajeswar, A. Baratin, R. D. Hjelm, and A. C.
+Courville, “Mutual information neural estimation,” in ICML,
+2018.
+[64] B. Poole, S. Ozair, A. van den Oord, A. A. Alemi, and
+G. Tucker, “On variational bounds of mutual information,” in
+
+--- PAGE 14 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 ICML, 2019.
+[65] Y. Lin, Y. Gou, Z. Liu, B. Li, J. Lv, and X. Peng, “Completer:
+Incomplete multi-view clustering via contrastive prediction,” in
+CVPR, 2021, pp. 11 174–11 183.
+[66] K. Hassani and A. H. Khasahmadi, “Contrastive multi-view
+representation learning on graphs,” in ICML, 2020, pp. 4116–
+4126.
+[67] J. Tang, M. Qu, M. Wang, M. Zhang, J. Yan, and Q. Mei, “Line:
+Large-scale information network embedding,” in WWW, 2015,
+pp. 1067–1077.
+[68] W. Liu, P.-y. Chen, S. Yeung, T. Suzumura, and L. Chen,
+“Principled multilayer network embedding.” in ICDMW, 2017,
+pp. 134–141.
+[69] F. Nie, J. Li, X. Li et al., “Self-weighted multiview clustering
+with multiple graphs.” in IJCAI, 2017, pp. 2564–2570.
+[70] K. Zhan, F. Nie, J. Wang, and Y. Yang, “Multiview consensus
+graph clustering,” TIP, vol. 28, no. 3, pp. 1261–1270, 2018.
+[71] X. Qian, B. Li, and Z. Kang, “Upper bounding barlow twins:
+A novel filter for multi-relational clustering,” in AAAI, vol. 38,
+no. 13, 2024, pp. 14 660–14 668.
+[72] J.-Q. Lin, M.-S. Chen, X.-R. Zhu, C.-D. Wang, and H. Zhang,
+“Dual information enhanced multiview attributed graph cluster-
+ing,” IEEE TNNLS, 2024.
+[73] C. Wang, S. Pan, R. Hu, G. Long, J. Jiang, and C. Zhang,
+“Attributed graph clustering: A deep attentional embedding
+approach,” in IJCAI, 2019, p. 3670–3676.
+[74] H. Binyuan, Z. Pengfei, and H. Qinghua, “Collaborative graph
+convolutional networks: Unsupervised learning meets semi-
+supervised learning,” in AAAI, 2020.
+[75] C. Wang, S. Pan, C. P. Yu, R. Hu, G. Long, and C. Zhang, “Deep
+neighbor-aware embedding for node clustering in attributed
+graphs,” Pattern Recognit., vol. 122, p. 108230, 2022.
+[76] A. Hajiveiseh, S. A. Seyedi, and F. Akhlaghian Tab, “Deep
+asymmetric nonnegative matrix factorization for graph cluster-
+ing,” Pattern Recognition, vol. 148, p. 110179, 2024.
+[77] C. Tang, X. Liu, X. Zhu, E. Zhu, Z. Luo, L. Wang, and W. Gao,
+“Cgd: Multi-view clustering via cross-view graph diffusion,” in
+AAAI, 2020.
+[78] J. Ji, S. Feng, and Y. Li, “Tensorized unaligned multi-view clus-
+tering with multi-scale representation learning,” in SIGKDD,
+ser. KDD ’24, 2024, p. 1246–1256.
+[79] H. Liu, X. Yu, Y. Lin, X. Song, and L. Nie, “Similarity-induced
+weighted consensus laplacian matrix learning for multiview
+clustering,” IEEE Transactions on Systems, Man, and Cyber-
+netics: Systems, pp. 1–14, 2024.
+APPENDIX
+A. Overall Notations
+The explanations of all notations are shown in Table VI.
+B. Implementation Details
+1) Experimental Environments: The experiments are con-
+ducted on a CentOS machine with a NVIDIA Tesla V100
+SXM2 GPU and Cascade LakeP82 v6@2.4GHz CPU. CUDA
+version is 10.2 and PyTorch version is 1.11.0.
+2) Details of Global and Specific Graph Encoder: Similar
+to the MLP f′
+, fv also has three layers, the dimensions
+of hidden and output layers are chosen to be 512. The
+parameters ϕv are initialized with Kaiming, and ReLu is
+selected as the activation function.
+3) Details of Inference Process: The variational consensus
+graphˆ
+S is generated through a f′ from global features X.
+The instantiation of f′ is an MLP, playing a role of encoder
+to extract the information from X. Specifically, f′ consists
+14
+TABLE VI
+OVERALL NOTATIONS.
+Av Av ∈Rn×n
+, v-th view’s adjacent matrix with self-loop.
+Dv Dv
+ii = jav
+ij, degree matrix of Av
+.
+Av Av = (Dv)−1Av, normalized adjacent matrix.
+˘
+Av Reconstructed graph in generative process (Eq. (6)).
+Xv Xv ∈Rn×dv
+, v-th view’s attributed features.
+˘
+Xv Reconstructed features to calculate Lr.
+X X ∈Rn×d′
+, global features from all views’ features.
+Gv Gv = (Xv
+,Av), v-th view’s graph.
+Zv Zv ∈Rn×D
+, v-th view’s graph embedding.
+Z Z ∈Rn×(V·D), final global embedding from {Zv}V
+v=1.
+α α ∈Rn×n are the neurons used to obtain S.
+S S= {sij |sij∼ BinConcrete(αij,τ)}.
+ˆ
+S
+ˆ
+S ∈Rn×n, the variational consensus graph.
+bv The belief of v-th graph, calculated from Eq. (13).
+βij βij ∈(0,1], the parameter of Bernoulli distribution.
+U Sampled from Uniform distribution, U∼ Uniform(0,1).
+ϕ′ ˆ
+The learnable parameters in qϕ′ (
+S |X).
+η′ The learnable parameters in qη′ (α |X).
+ηv The learnable parameters in qηv(Xv |Zv).
+ϕv The learnable parameters of fv.
+ρ ρ≥0 is a hyper-parameter for belief bv in Eq. (13).
+τ τ >0 is a hyper-parameter of temperature in Eq. (5).
+order A hyper-parameter of aggregation orders in Eq. (9).
+Lc Task related loss for optimizing clustering results.
+Lr Reconstruction loss for optimizing mutual information.
+LE ELBO for optimizing variational graph generator.
+γc A hyper-parameter to trade off the numerical value of Lc.
+γE A hyper-parameter to trade off the numerical value of LE.
+of three layers, i.e., input →hidden →output, and each
+layer follows a Dropout operation. In our model, we set the
+dimensions of both hidden and output layers as 512, drop
+rate of Dropout operation as 0.1 and all parameters of ϕ′ are
+initialized with Xavier.
+C. Details of Loss Functions
+1) Evidence Lower Bound Loss: In the generative process,
+the decoder of pv
+ξ(Av|ˆ
+S,Xv) shares structure and parameters
+with fv and ϕv. Finally,˘
+Av can be reconstructed through
+σ(Zv(Zv)T), where σ(·) denotes Sigmoid function. Thus LE
+can be written as:
+LE =−
+V
+v=1
+H(Av
+,
+˘
+ˆ
+Av) + H(
+S)−
+ij
+log 1
+βij
+. (25)
+2) Lower Bound of Mutual Information Loss: For the
+reconstruction of Xv
+, Zv is fed into an MLP decoder, whose
+
+--- PAGE 15 ---
+IEEE TRANSACTIONS ON NEURAL NETWORKS AND LEARNING SYSTEMS, VOL. XX, NO. X, DECEMBER 2022 15
+,
+[xv
+i log ˘xv
+i + (1−xv
+i) log(1−˘xv
+i)],
+structure is the opposite of fv. To reconstruct the global
+features X to˘
+X, the obtained Q is fed into an MLP decoder
+opposite of f′. Subsequently, the reconstruction losses Lv
+r and
+L′
+r for maximizing the lower bound of mutual information can
+be written as follows:
+Lv
+r
+=
+V
+H(Xv
+˘
+Xv)
+v=1
+(26)
+=−
+V
+v=1 i
+L′
+r
+˘
+= H(X,
+X)
+=−
+i
+xilog˘
+xi + (1−xi) log(1−
+˘
+xi).
+(27)
+Finally, we can obtain our overall reconstruction loss Lr:
+Lr =
+Lv
+r + L′
+r (28)
+v
+3) Clustering Loss: Clustering loss is specialized for clus-
+tering task [6, 33, 58], which encourages the assignment
+distribution of samples in a same cluster being more similar.
+Concretely, let Qv = {qv
+ij}be a soft assignment of i-th node
+to j-the cluster in v-th view, µv ∈Rc×D be c centroids of c
+clusters, qv
+ij is calculated by Student’s t-distribution [59]:
+(1 + ∥zv
+i−µv
+qv
+ij=
+j∥2)−1
+j(1 + ∥zv
+i−µv
+j∥2)−1. (29)
+By sharpening the soft assignment qv
+ij, we can obtain its target
+distribution Pv = {pv
+ij}:
+(qv
+ij)2/ iqv
+pv
+ij=
+ij
+j((qv
+ij)2/ iqv
+ij). (30)
+The clustering loss encourages soft assignment distribution
+Qv to fit target distribution Pv by KL divergence, i.e.,
+KL(Pv∥Qv). In our multi-view clustering task, we assume
+that every view’s soft distribution could fit the most correct
+target distribution, i.e., the target distribution of global rep-
+resentation Z. Using P and Q denote the target and soft
+distribution of Z, the multi-view clustering loss could be
+improved as:
+Lc =
+V
+v=1
+KL(P∥Qv) + KL(P∥Q). (31)

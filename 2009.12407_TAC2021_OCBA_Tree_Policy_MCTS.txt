@@ -1,0 +1,2335 @@
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+1
+An Optimal Computing Budget Allocation Tree
+Policy for Monte Carlo Tree Search
+Yunchuan Li, Michael C. Fu and Jie Xu
+Abstract—We analyze a tree search problem with an under-
+lying Markov decision process, in which the goal is to identify
+the best action at the root that achieves the highest cumulative
+reward. We present a new tree policy that optimally allocates
+a limited computing budget to maximize a lower bound on the
+probability of correctly selecting the best action at each node.
+Compared to widely used Upper Conﬁdence Bound (UCB) tree
+policies, the new tree policy presents a more balanced approach
+to manage the exploration and exploitation trade-off when the
+sampling budget is limited. Furthermore, UCB assumes that the
+support of reward distribution is known, whereas our algorithm
+relaxes this assumption. Numerical experiments demonstrate the
+efﬁciency of our algorithm in selecting the best action at the root.
+Index Terms—Stochastic optimal control, Monte Carlo tree
+search, machine learning, optimization algorithms
+I. INTRODUCTION
+We consider a reinforcement learning problem where an
+agent interacts with an underlying environment. A Markov
+Decision Process (MDP) with ﬁnite horizon is used to model
+the environment. In each move, the agent will take an action,
+receive a reward and land in a new state. The reward is usually
+random, and its distribution depends on both the state of the
+agent and the action taken. The distribution of the next state
+is also determined by the agent’s current state and action.
+Our goal is to determine the optimal sequence of actions that
+leads to the highest expected reward. The optimality of the
+decision policy will be evaluated by the probability of correctly
+selecting the best action in the ﬁrst stage of the underlying
+MDP.
+If the distributions and the dynamics of the environment are
+known, the optimal set of actions can be computed through
+dynamic programming [2]. Under more general settings where
+the agent does not have perfect information regarding the
+environment, [3] proposed an adaptive algorithm based on
+This work was supported in part by the National Science Foundation under
+Grant CMMI-1434419 and DMS-1923145, the Air Force Ofﬁce of Scientiﬁc
+Research under Grant FA9550-19-1-0383 and by the Defense Advanced
+Research Projects Agency (DARPA) under Grant N660011824024. The views,
+opinions, and/or ﬁndings expressed are those of the authors and should not
+be interpreted as representing the ofﬁcial views or policies of the Department
+of Defense or the U.S. Government. A preliminary version of this work [1]
+was published in the proceedings of the 2019 IEEE Conference on Decision
+and Control.
+Y. Li is with the Department of Electrical and Computer Engineering and
+the Institute of Systems Research, University of Maryland, College Park USA,
+e-mail: yli93@terpmail.umd.edu.
+M. C. Fu is with the R. H. Smith School of Business and the Institute
+of Systems Research, University of Maryland, College Park USA, e-mail:
+mfu@umd.edu.
+Jie Xu is with the Department of Systems Engineering and Opera-
+tions Research, George Mason University, Fairfax VA 22030, USA, email:
+jxu13@gmu.edu.
+a Multi-Armed Bandit (MAB) model and Upper Conﬁdence
+Bound (UCB) [4]. [5] and [6] applied UCB to tree search,
+and [6] invented the term Monte Carlo Tree Search (MCTS)
+and used it in a Go-playing program for the ﬁrst time. Since
+then, MCTS has been developed extensively and applied to
+various games such as Othello [7] and Go [8]. To deal with
+different types of problems, several variations of MCTS have
+been introduced, e.g., Flat UCB (and its extension Bandit
+Algorithm for Smooth Trees) [9] and Single-Player MCTS
+(for single-player games) [10].
+However, most bandit-based MCTS algorithms are designed
+to minimize regret (or maximize the cumulative reward of the
+agent), whereas in many situations, the goal of the agent may
+be to efﬁciently determine the optimal set of actions within a
+limited sampling budget. To the best of our knowledge, there
+is limited effort in the literature that aims at addressing the
+latter problem. [11] ﬁrst incorporated Best Arm Identiﬁcation
+(BAI) into MCTS for a MIN-MAX game tree, and provided
+upper bounds of play-outs under different settings. [12] had
+an objective similar to [11], but with a tighter bound. Their
+tree selection policy selects the node with largest conﬁdence
+interval, which can be seen as choosing the node with the
+highest variance. In some sense, this is a pure exploration pol-
+icy and would not efﬁciently use the limited sampling budget.
+In our work, we are motivated to establish a tree policy that
+intelligently balances exploration and exploitation (analogous
+to the objective of UCB). The algorithms developed in [11]
+and [12] are only for MIN-MAX game trees, whereas our
+new tree policy can be applied to more general types of tree
+search problems. The MCTS algorithm in [13] is more general
+than [11] and [12], but its goal is to estimate the maximum
+expected cumulative reward at the root node, whereas we focus
+on identifying the optimal action.
+Algorithms that focus on minimizing regret tend to dis-
+courage exploration. This tendency can be seen in two ways.
+Suppose at some point an action was performed and received
+a small reward. To minimize regret, the algorithm would
+be discouraged from taking this action again. However, the
+small reward could be due to the randomness in the reward
+distribution. Mathematically, [14] showed that for MAB al-
+gorithms, the number of times the optimal action is taken is
+exponentially more than sub-optimal ones, which makes sense
+when the objective is to maximize the cumulative reward,
+since the exploration of other actions is highly discouraged.
+This leads to our second motivation: is there a tree policy that
+explores sub-optimal actions more to ensure the optimal action
+is found?
+Apart from the lack of exploration as a result of the
+underlying MAB model’s objective to minimize regret or
+arXiv:2009.12407v1  [eess.SY]  25 Sep 2020
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+2
+maximize cumulative reward, most MCTS algorithms assume
+that the support of the reward distribution is bounded and
+known (typically assumed to be [0,1]). With the support of
+reward distribution being known, the parameter in the upper
+conﬁdence term in UCB is tuned or the reward is normalized.
+However, a general tree search problem may likely have an
+unknown and practically unbounded range of rewards. In such
+case, assuming a range can lead to very poor performance.
+Therefore, the third motivation of our research is to relax the
+known reward support assumption.
+To tackle the challenge in balancing exploration and ex-
+ploitation with a limited sampling budget for a tree policy,
+we model the tree selection problem at each stage as a
+statistical Ranking & Selection (R&S) problem and propose
+a new tree policy for MCTS based on an adaptive algorithm
+from the R&S community. Similar to the MAB problem, R&S
+assumes that we are given a set of bandit machines (often
+referred to as alternatives in the R&S literature) with unknown
+reward distributions, and the goal is to select the machine
+with the highest mean reward. Speciﬁcally, we will develop an
+MCTS tree policy based on the Optimal Computing Budget
+Allocation (OCBA) framework [15]. OCBA was ﬁrst proposed
+in [16], and aims at maximizing the probability of correctly
+selecting the action with highest mean reward using limited
+sampling budget. More recent developments of OCBA include
+addressing multiple objectives [17] and subset selection [18],
+[19].
+The objective of the proposed OCBA tree policy is to
+maximize the Approximate Probability of Correct Selection
+(APCS), which is a lower bound on the probability of correctly
+selecting the optimal action at each node. Intuitively, the
+objective function of the new OCBA tree selection policy
+would lead to an optimal balance between exploration and
+exploitation with a limited sampling budget, and thus help
+address the drawbacks of existing work that either pursues pure
+exploration [11], [12] or exponentially discourages exploration
+[14]. Our new OCBA tree policy also removes the known
+and bounded support assumption for the reward distribution,
+because the new OCBA policy determines the sampling allo-
+cation based on the posterior distribution of each action, which
+is updated adaptively according to samples.
+To summarize, contributions of this paper include the fol-
+lowing:
+1) We propose a new tree policy for MCTS with an objective
+to maximize APCS with a limited sampling budget. The
+new tree policy optimally balances exploration and ex-
+ploitation to efﬁciently select the optimal action. The new
+OCBA tree selection policy also relaxes the assumption
+of known bounded support on the reward distribution.
+2) We present a sequential algorithm to implement the new
+OCBA tree policy that maximizes the APCS at each
+sampling stage and prove that our algorithm converges
+to the optimal action.
+3) We provide theoretical analyses, such as convergence
+guarantee, proof of optimality of the proposed algorithm,
+and the exploration-exploitation trade-off of the proposed
+algorithm, which works differently than bandit-based
+algorithms, and is more suitable for identifying the best
+action.
+4) We demonstrate the efﬁciency of our algorithm through
+numerical experiments.
+Remark 1. In much of the computer science/artiﬁcial intel-
+ligence literature, an algorithm that focuses on determining
+the optimal set of actions under a limited budget is deﬁned
+as a pure exploration algorithm (see, e.g., [20], [21], [22]),
+whereas we view such algorithms as retaining a balance
+between exploration and exploitation, as the analysis in Sec-
+tion III shows. In statistical R&S, pure exploration algorithms
+generally implies sampling based primarily on the variance of
+each action, which often leads to sampling suboptimal actions
+more. It will be clearer in the Section V where we show that
+OCBA-MCTS actually samples less those highly suboptimal
+actions and “exploits” those potential actions more.
+The rest of the paper is organized as follows. We present
+the problem formulation in Section II, and review the proposed
+OCBA-MCTS algorithm in Section III. Theoretical analyses,
+including convergence theorems and exploration-exploitation
+analysis, are carried out in Section IV. Proofs are given in
+the Appendix. Numerical examples are presented in Section
+V to evaluate the performance of our algorithm. Section VI
+concludes the paper and points to future research directions.
+A preliminary version of this work was presented in [1],
+where a simpler tree policy (not employing the node repre-
+sentation adopted in the current work) was used. In addition
+to improving the efﬁciency of the MCTS algorithm, here we
+prove that our proposed algorithm converges asymptotically
+to the optimal action, and provide an exploration-exploitation
+trade-off analysis, both analytically and through a more com-
+prehensive set of numerical experiments.
+II. PROBLEM FORMULATION
+Consider a ﬁnite horizon MDP M = (X,A,P,R) with horizon
+length H, ﬁnite state space X, ﬁnite action space A with
+|A| > 1, bounded reward function R = {Rt,t = 0,1,...H} such
+that Rt maps a state-action pair to a random variable (r.v.), and
+transition function P = {Pt,t = 0,1,...H} such that Pt maps
+a state-action pair to a probability distribution over X. We
+assume that Pt is unknown and/or |X| and |A| are very large,
+and hence it is not feasible to solve the problem by dynamic
+programming. Further deﬁne Xa and Ax as the available
+child states when taking action a and available actions at
+state x, respectively. Denote by Pt(x,a)(y) the probability of
+transitioning to state y ∈Xa from state x ∈X when taking
+action a ∈Ax in stage t, and Rt(x,a) the reward in stage t by
+taking action a in state x. Let Π be the set of all possible
+nonstationary Markovian policies π = {πi|πi : X →A,i ≥0}.
+Bandit-based algorithms for MDPs seek to minimize the
+expected cumulative regret, whereas our objective is to identify
+the best action that leads to maximum total expected reward
+given by E
+
+∑H−1
+t=0 Rt(xt,πt(xt))
+
+for given x0 ∈X. We ﬁrst
+deﬁne the optimal reward-to-go value function for state x in
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+3
+stage i by
+V ∗
+i (x) = max
+π∈Π E
+H−1
+∑
+t=i
+Rt(xt,πt(xt))
+xi = x
+
+,
+i = 0,1,...,H −1
+(1)
+with V ∗
+H(x) = 0 for all x ∈X. Also deﬁne
+Qi(x,a) = E[R(x,a)]+ ∑
+y∈Xa
+Pt(x,a)(y)V ∗
+i+1(y),
+with QH(x,a) = 0. It is well known [2] that eq. (1) can be
+written via the standard Bellman optimality equation:
+V ∗
+i (x) = max
+a∈Ax(E[Ri(x,a)]+EPt(x,a)V ∗
+i+1(Y)),
+= max
+a∈Ax(E[Ri(x,a)]+ ∑
+y∈Xa
+Pt(x,a)(y)V ∗
+i+1(y))
+= max
+a∈Ax(Qi(x,a)), i = 0,1,...,H −1,
+where Y ∼Pi(x,a)(·) represents the random next state.
+Since we are considering a tree search problem, some
+additional notation and deﬁnitions beyond MDP settings are
+needed. Deﬁne a state node by a tuple that contains the state
+and the stage number:
+x = (x,i) ∈X
+∀x ∈X, 0 ≤i ≤H,
+where X is the set of state nodes. Similarly, we deﬁne a state-
+action node by a tuple of state, stage number and action (i.e.,
+a state node followed by an action):
+a = (x,a) = (x,i,a),
+∀x ∈X, 0 ≤i ≤H, a ∈Ax,
+Now, we can rewrite the immediate reward function, value
+function for state, state-action pair with state node and state-
+action node and state transition distribution, respectively, by
+R(a) = R(x,a) := Ri(x,a)
+V ∗(x) := V ∗
+i (x),
+Q(a) = Q(x,a) := Qi(x,a)
+P(a) = P(x,a) := Pi(x,a).
+Similarly, V ∗(x) and Q(x,a) are assumed to be zero for all
+terminal state nodes x. To make our presentation clearer,
+we adopt the following deﬁnitions based on nodes: deﬁne
+N(x) and N(x,a) the number of visits to node x and (x,a),
+respectively, Xa the set of child state nodes given parent nodes,
+and Ax the set of available child actions at node x, respectively.
+Traditionally, MCTS algorithms aim at estimating V ∗(x) and
+model the selection process in each stage as an MAB problem,
+i.e., view Q(x,a) as a set of bandit machines where (x,a) are
+child state-action nodes of x ([3], [5]), and minimize the regret,
+namely,
+min
+a1,...,aN∈Ax{N max
+a∈Ax(Q(x,a))−
+N
+∑
+k=1
+Q(x,ak)}
+= {NV ∗(x)−
+N
+∑
+k=1
+Q(x,ak)}
+for x in stage 1,2,...H, where N and ak are the number of
+rollouts/simulations (also known as total sampling budget in
+much of Ranking & Selection literature) and the k-th action
+sampled at state node x by the tree policy, respectively. The
+meaning of rollout will be clearer in Section III. In this paper,
+our goal is to identify the optimal action that achieves the
+highest cumulative reward at the root with initial state x, that
+is, ﬁnd
+a∗
+x0 = arg max
+a∈Ax0
+Q(x0,a),
+where the root state node x0 = (x,0). Let ˆQ(x,a) = R(x,a)+
+V ∗(y) be the random cumulative reward by taking action a
+at state node x, where y is the random state node reached.
+Clearly, ˆQ(x,a) is a random variable. We assume ˆQ(x,a) is
+normally distributed with known variance, and its mean µ(x,a)
+has a conjugate normal prior with a mean equals Q(x,a).
+Hence we have
+Q(x,a) = E[E[ ˆQ(x,a)|µ(x,a)]].
+Remark 2. For our derivations, we assume the variance of the
+sampling distribution of ˆQ(x,a) is known; however, in practice,
+the prior variance may be unknown, in which case estimates
+such as the sample variance are used [23].
+Consider the non-informative case, i.e., the prior mean
+Q(x,a) is unknown, it can be shown that [24] the posterior
+of µ(x,a) given observations (i.e., samples) is also normal.
+For convenience, deﬁne the t-th sample by ˆQt(x,a). Then the
+conditional distribution of µ(x,a) given the set of samples
+( ˆQ1(x,a), ˆQ2(x,a),..., ˆQN(x,a)(x,a)) is
+˜Q(x,a) ∼N( ¯Q(x,a), σ2(x,a)
+N(x,a) ),
+(2)
+where
+¯Q(x,a) =
+1
+N(x,a)
+N(x,a)
+∑
+t=1
+ˆQt(x,a),
+˜Q(x,a) = µ(x,a)|( ˆQ1(x,a), ˆQ2(x,a),..., ˆQN(x,a)(x,a)),
+and σ2(x,a) is the variance of ˆQ(x,a) and can be approxi-
+mated by the sample variance:
+ˆσ2(x,a) =
+1
+N(x,a)
+N(x,a)
+∑
+t=1
+  ˆQt(x,a)−¯Q(x,a)
+2.
+Remark 3. If the samples of Q(x,a) are not normally dis-
+tributed, the normal assumption can be justiﬁed by batch
+sampling and the central limit theorem.
+Under these settings, our objective is to maximize the
+Probability of Correct Selection (PCS) deﬁned by
+PCS = P
+
+\
+a∈A,a̸= ˆa∗x
+( ˜Q(x, ˆa∗
+x) ≥˜Q(x,a))
+
+(3)
+for a state node x, where ˆa∗
+x is the action that achieves
+the highest mean sample Q-value at such node, i.e., ˆa∗
+x =
+argmaxa∈Ax ¯Q(x,a).
+PCS is hard to compute because of the intersections in the
+(joint) probability. We seek to simplify the joint probability
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+4
+by changing the intersections to sums using the Bonferroni
+inequality to make the problem tractable. By the Bonferroni
+inequality, PCS is lower bounded by the Approximate Proba-
+bility of Correct Selection (APCS), that is,
+PCS ≥1−
+∑
+a∈Ax,a̸= ˆa∗x
+P
+
+˜Q(x, ˆa∗
+x) ≤˜Q(x,a)
+
+(4)
+=:APCS.
+The objective of our new tree policy is to maximize APCS
+as given in Equation (4). Compared to MAB’s objective
+of minimizing the expected cumulative regret, this objective
+function will result in an allocation of sampling budget to
+alternative actions in a way that optimally balances exploration
+and exploitation. This objective function is motivated by the
+OCBA algorithm [15] in the R&S literature. We will present
+and analyze our OCBA tree policy in the following sections.
+III. ALGORITHM DESCRIPTION
+In this section, we ﬁrst brieﬂy describe the main four phases,
+i.e., selection, expansion, simulation and backpropagation, in
+an MCTS algorithm. Then, we propose a novel tree policy in
+the selection stage that aims at ﬁnding the optimal action at
+each state node.
+A. Canonical MCTS algorithm
+Here we brieﬂy summarize the four phases in a typical
+MCTS algorithm. We refer readers to [25] for a complete
+illustration of these phases. Algorithm 1 represents a canonical
+MCTS, with detailed descriptions of the main phases below.
+1) Selection: In this phase, the algorithm will navigate
+down the tree from the root state node to an expandable
+node, i.e., a node with unvisited child nodes. We assume
+that expansion is automatically followed when a state-action
+is encountered. Therefore, when determining the path down,
+there are three possible situations:
+(i) If a state-action node is encountered (denoted by (x,a)),
+we will land into a new state node y which is obtained by
+calling the expansion function. Then, we continue with
+the selection algorithm.
+(ii) If an expandable state node (which could be a leaf
+node) is encountered, we call the expansion function
+to add a new child state-action node and a state node
+(by automatically expanding the state-action node) to the
+path. Then, we stop the selection phase and return the
+path from the root to this state node. Finally, we proceed
+with the simulation and backpropagation phase
+(iii) If an unexpandable state node is encountered (denoted
+by x), we employ a tree policy to determine which child
+action to sample. Then we enter the new state-action node
+(x,a) and continue the selection algorithm with this state-
+action node. The tree policies can be brieﬂy categorized
+into two types: deterministic, such as UCB1 and several
+of its variants (e.g., UCB-tuned, UCB-E), and stochastic,
+such as ε-greedy and EXP3; see [25] for a review.
+2) Expansion: In this phase, a random child state or state-
+action node of the given node is added. If the incoming node
+is a state node x, the next node is selected randomly (usually
+uniform) from those unvisited child state-action nodes. If the
+incoming node is a state-action node (x,a), the subsequent
+state node is found by simply sampling from distribution
+P(x,a)(·).
+3) Simulation: In some literature, this phase is also known
+as “rollout”. The simulation phase starts with a state node.
+The purpose of this step is to simulate a path from this
+node to a terminal node and produce a sample of cumulative
+reward by taking this path (which is a sample of the value for
+this node). The simulated path is taken by a default policy,
+which is usually sample the feasible child sate-action nodes
+uniformly. With this node’s value sample, we may proceed to
+the backpropagation phase.
+4) Backpropagation: This phase simply takes the simulated
+node value and update the values of the nodes in the path
+(obtained in selection step) backward.
+In the next section, we will propose our tree policy based
+on OCBA and illustrate the detailed implementations of the
+four phases.
+B. OCBA selection algorithm
+We now present an efﬁcient tree policy to estimate the
+optimal actions in every state node by estimating V ∗(x) and
+Q(x,a) for all possible a ∈Ax at the state node. Denote the
+estimates of V ∗(x) at node x by ˆV ∗(x), which is initialized
+to 0 for all state nodes. Our algorithm estimates Q(x,a) for
+each action a by its sample mean, and selects the action that
+maximizes the sample mean as ˆa∗
+x. During the process, the
+estimate of Q(x,a) is given by Equation (2) and the proposed
+new OCBA tree policy is applied. Our algorithm follows the
+algorithmic framework described in Section III-A, with the
+tree policy changed to OCBA and other mild modiﬁcations.
+The structure of the proposed OCBA-MCTS algorithm is
+shown in Algorithms 1 to 6. There are two major characteris-
+tics: the ﬁrst is to use the proposed OCBA algorithm for the
+tree policy. The second is to require each state-action node to
+be expanded n0 > 1 times, because we need a sample variance
+for each state-action node, which will become clearer after the
+tree policy illustration. The process is run for a prespeciﬁed
+N times (which will be later referred to as number of rollouts
+or sampling budget) from the root state node x0, after which a
+partially expanded tree is obtained and the optimal action ˆa∗
+x0
+can be derived.
+When steering down the tree and a state node x is visited,
+the selection phase, which is illustrated in Algorithm 2, will
+ﬁrst determine if there is a child state-action node that was
+visited for less than n0 times at the given state node. If there
+is, then the state-action node will be sampled and added to the
+path. In other words, we try to expand each state node when
+it is visited, and require each node to be expanded n0 times.
+If all the state-action nodes are well-expanded, Algorithm 2
+will call Algorithm 3 (OCBASelection), which calculates the
+allocation of samples to child state-action nodes of the current
+state node for a total sampling budget ∑a∈A N(x,a) + 1. To
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+5
+determine the number of samples allocated to each state-action
+node, denoted by ( ˜N(x,a1), ˜N(x,a2),..., ˜N(x,a|Ax|)) (where
+ai ∈Ax,i = 1,...,|Ax|), the OCBA tree policy ﬁrst identiﬁes the
+child state-action node with the largest sample mean (sample
+optimal) and ﬁnds the difference between the sample means
+of the sample optimum and all other nodes:
+ˆa∗
+x := argmax
+a
+¯Q(x,a)
+δx( ˆa∗
+x,a) := ¯Q(x, ˆa∗
+x)−¯Q(x,a), ∀a̸ = ˆa∗
+x.
+The set of allocations ( ˜N(x,a1), ˜N(x,a2),..., ˜N(x,a|A|)) that
+maximizes APCS can be obtained by solving the following
+set of equations:
+˜N(x,an+1)
+˜N(x,an)
+=
+ 
+σ(x,an+1)/δx( ˆa∗
+x,an+1)
+σ(x,an)/δx( ˆa∗x,an)
+!2
+,
+∀an,an+1̸ = ˆa∗
+x, an,an+1 ∈Ax,
+(5)
+˜N(x, ˆa∗
+x) =σ(x, ˆa∗
+x)
+v
+u
+u
+t ∑
+a∈A,a̸= ˆa∗x
+( ˜N(x,a))2
+σ2(x,a) ,
+(6)
+∑
+a∈A
+˜N(x,a) = ∑
+a∈A
+N(x,a)+1.
+(7)
+The derivations of Equations (5) to (7) are illustrated in the
+appendix.
+After the new budget allocation is computed, the algorithm
+will select the “most starving” action to sample [23], i.e.,
+sample
+ˆa = argmax
+a∈Ax( ˜N(x,a)−N(x,a)).
+(8)
+We highlight some major modiﬁcations to the canonical
+MCTS in the proposed algorithm. First, in the selection phase,
+we will try to expand all “expandable” nodes visited when
+obtaining a path to leaf. Since the variances of the values of
+a state node’s child nodes are required in the proposed tree
+policy, we deﬁne a state node as expandable if it has child
+nodes that are visited less than n0 > 1 times. State-action nodes
+are always expandable.
+At the expansion phase as shown in Algorithm 4, a state-
+action node is expanded by simply sampling the transition
+distribution P(x,a)(·), and the resulting state node is subse-
+quently added to the path. The reward by taking the action
+in the state node is also recorded and will be used in the
+backpropagation stage.
+In the simulation and backpropagation phases illustrated in
+Algorithm 5 and 6, a leaf-to-terminal path is simulated, and
+its reward is used to update the value for the leaf node. If
+we denote the leaf node and the reward from the simulated
+path by xl and r, respectively, the leaf node value estimate is
+updated by
+ˆV ∗(xl) ←N(xl)−1
+N(xl)
+ˆV ∗(xl)+
+1
+N(xl)r.
+(9)
+After updating the leaf state node, we update the nodes in the
+path collected in selection stage in reversed order. Suppose we
+have a path
+(x0,(x0,a0),...,xi,(xi,ai),xi+1,...,xl)
+and the node values of xi+1,...,xl have been updated, the
+preceding nodes xi and (xi,ai) are updated through
+ˆQN(x,a)(xi,ai) = R(xi,a)+ ˆV ∗(xi+1),
+(10)
+¯Q(xi,ai) ←N(xi,ai)−1
+N(xi,ai)
+¯Q(xi,ai)+
+1
+N(xi,ai)QN(x,a)(xi,ai),
+(11)
+¯V(xi) ←N(xi)−1
+N(xi)
+¯V ∗(xi)+
+1
+N(xi)
+¯Q(xi,ai),
+(12)
+ˆV(xi) ←(1−αN(xi)) ¯V(xi)+αN(xi) max
+a∈Axi
+¯Q(xi,a),
+(13)
+where ¯V(·) is an intermediate variable that records the average
+value of the node through the root-to-leaf path, and αN(xi) ∈
+[0,1] is a smoothing parameter. The updates are performed
+backwards to the root node.
+Details of the OCBA tree policy are shown in Algorithm 1
+to 6.
+Algorithm 1: MCTS
+Input: Simulation budget (roll-out number) N, root state
+node x0
+Output: ˆa∗
+x0, ˆV ∗(x0)
+Set simulation counter n ←0
+while n < N do
+path ←selection(x0)
+leaf ←path[end]
+r ←simulate(leaf)
+backpropagate(path,r)
+n ←n+1
+end
+return action ˆa∗
+x0 = argmaxa∈A ¯Q(x0,a)
+There are a few points worth emphasizing in Algorithm
+3. First, ˜N(x,ai) is the total number of samples for each
+action i after the allocation. Given present information,
+i.e., all samples state node x, OCBA-MCTS assumes now
+a total number of ∑a∈A N(x,a) + 1 samples available. By
+solving Equations (5) to (7), the new budget allocation
+( ˜N(x,a1), ˜N(x,a2),..., ˜N(x,a|A|)) that maximizes APCS is cal-
+culated. Afterwards, one action based on Equation (8) is
+selected to sample and move to the next stage. This “most-
+starving” implementation of the OCBA policy as given in
+Algorithm 3 is fully sequential, as each iteration allocates
+only one sample to an action before the allocation decision is
+recomputed. It is also possible to allocate the sampling budget
+in a batch of size ∆> 1. We use the “most-starving” scheme,
+because it has been shown to be more efﬁcient than the batch
+sampling scheme [26]. However, the beneﬁt of sampling in
+batches for MCTS is that in one iteration, multiple root-to-
+leaf paths can be examined, enabling parallelization of the
+algorithm. We will consider this in future research.
+Second, updating ˆV(xi) involves two stages: updating the
+value estimate along the path (Equation (12)) and taking the
+maximum over the values of the child state-action nodes
+(canonical way to update). Then the two values are mixed
+through αN(xi) to update ˆV(xi), as prior research (e.g., [27],
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+6
+Algorithm 2: selection(x0)
+Input: root state node x0
+Sample a root-to-leaf path.
+path ←( )
+x ←x0
+while True do
+Append state node x to path
+N(x) ←N(x)+1
+if x is a terminal node then
+return path
+end
+if x is expandable then
+ˆa ←expand(x)
+y ←expand((x, ˆa))
+Append state-action node (x, ˆa) and leaf state
+node y to path
+N(x,a) ←N(x,a)+1
+N(x) ←N(x)+1
+return path
+else
+ˆa ←OCBAselection(x)
+Append state-action node (x, ˆa) to path
+N(x, ˆa) ←N(x,a)+1
+x ←expand((x, ˆa))
+end
+end
+Algorithm 3: OCBASelection(x)
+Input: state node x
+Identify ˆa∗
+x = argmaxa ¯Q(x,a)
+δx( ˆa∗
+x,a) ←¯Q(x, ˆa∗
+x)−¯Q(x,a)
+Compute new sampling allocation
+( ˜N(x,a1), ˜N(x,a2),..., ˜N(x,a|A|))
+by solving Equations (5) to (7)
+ˆa ←argmaxa∈A( ˜N(x,a)−N(x,a))
+return ˆa
+Algorithm 4: expand(x or (x,a))
+Input: a state node x or a state-action node (x,a)
+Output: child node to be added to the tree
+if the input node is a state node x then
+S ←{feasible actions of state x that has been
+sampled less than n0 times}
+ˆa ←random choice of S
+Add (x, ˆa) to the tree if it is unvisited
+return ˆa
+else
+Sample node (x,a) at state node x and obtain the
+child state node y ∼P(x,a)(·)
+Add y to the tree if it is unvisited
+return y.
+end
+Algorithm 5: simulate(x)
+Input: state node x
+r ←0
+while True do
+if x is not terminal then
+ﬁnd a random child state-action node (x,a) of x
+r ←r +R(x,a)
+sample a and obtain the child state node
+y ∼P(x,a)(·)
+x ←y
+else
+return r
+end
+end
+Algorithm 6: backpropagate(path,reward)
+Input: path to a leaf node path, simulated reward reward
+for node in reversed(path) do
+Update node values through Equations (9) to (13).
+end
+[6]) suggests mixing with αN(xi) →1 (i.e., asymptotically
+achieves Bellman update) ensures more stable updates.
+Finally, although we present our algorithm in the context
+of solving an MDP, it can be applied to other tree structures
+such as MIN-MAX game trees or more general game trees,
+by setting the reward function and the max and min operators
+accordingly.
+IV. ANALYSIS OF OCBA-MCTS
+In this section, we ﬁrst analyze how the OCBA tree pol-
+icy in OCBA-MCTS balances exploration and exploitation
+mathematically. Then, we present several theoretical results
+regarding OCBA-MCTS. The proofs are given in the appendix.
+A. Exploration-exploitation balance
+Equations (5) to (7) determine the new sampling budget
+allocation. First, Eq. (5) shows that the sub-optimal state-
+action nodes should be sampled proportional to their variances
+and inversely proportional to the squared differences between
+their sample means and that of the optimal state-action node.
+This represents a different type of trade off between explo-
+ration (sampling actions with high variances) and exploitation
+(sampling actions with higher sample means) compared to
+bandit-based algorithms.
+B. Convergence analysis
+In this part, we present three theorems regarding OCBA-
+MCTS. The ﬁrst theorem ensures the estimate of the value-to-
+go function converges to the true value. The second theorem
+proves that OCBA-MCTS will select the correct action, i.e.,
+the PCS converges to 1. The last theorem guarantees that the
+APCS, which is a lower bound of PCS, is maximized by
+solving Equations (5) and (6) in each step. It is shown that
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+7
+at each point of the tree policy when a decision needs to be
+made, the action that maximizes the APCS will be selected
+and sampled. Therefore, the OCBA tree policy gradually
+maximizes the overall APCS at the root, which is a lower
+bound for PCS.
+Theorem 1 (Asymptotic consistency). Assume the expected
+cumulative reward at state-action node (x,a) is a normal
+random variable with mean µ(x,a) and variance σ2(x,a) < ∞,
+i.e.,
+ˆQ(x,a) ∼N(µ(x,a),σ2(x,a)) for 0 ≤i < H. Further
+assume µ(x,a) is also normally distributed with unknown
+mean and known variance. Suppose the proposed OCBA-
+MCTS algorithm is run with a sampling budget N at root
+state node x0. Then at any subsequent nodes x,
+lim
+N→∞
+¯Q(x,a) = E[ ˆQ(x,a)] = Q(x,a),
+lim
+N→∞
+ˆV(x) = V ∗(x), ∀x ∈X, (x,a) ∈X×Ax.
+Theorem 2 (Asymptotic correctness). Under the same as-
+sumptions of Theorem 1, the PCS converges to 1 for any state
+node x ∈X, i.e.,
+P
+
+\
+a∈Ax,a̸= ˆa∗x
+( lim
+N→∞
+˜Q(x, ˆa∗
+x)−lim
+N→∞
+˜Q(x,a)) ≥0
+
+= 1,
+∀x ∈X,
+where ˆa∗
+x = argmaxa∈Ax ¯Q(x,a).
+Theorem
+3.
+Under
+the
+same
+assumptions
+of
+Theo-
+rem
+1,
+the
+APCS
+deﬁned
+in
+Equation
+(4)
+is
+max-
+imized
+asymptotically
+with
+simulation
+budget
+allocation
+( ˜N(x,a1), ˜N(x,a2),..., ˜N(x,a|A|)) by solving Equations (5)
+and (6) with total budget N, i.e., ∑a∈Ax ˜N(x,a) = N.
+Theorem 3, which follows from the result originally derived
+in [15], shows that at each point of the algorithm when a
+decision needs to be made, the action that maximizes the
+APCS will be selected and sampled. Therefore, the OCBA
+tree policy gradually maximizes the overall APCS at the root,
+which is a lower bound for PCS.
+C. Performance lower bound
+We take advantage of the normal distribution assumptions
+on the Q functions and provide a lower bound on PCS.
+Theorem 4 (Lower bound on the probability of correct
+selection). Under the same assumptions of Theorem 1, the
+PCS at each stage and state is lower bounded by
+PCS ≥1−
+∑
+a∈Ax,a̸= ˆa∗x
+Φ
+
+−
+δx( ˆa∗x,a)
+p
+N(x, ˆa∗x)
+q
+σ2(x, ˆa∗x)+σ(x, ˆa∗x)σ2(x,a)∑˜a∈Ax, ˜a̸= ˆa∗x
+r( ˜a,a)
+σ(x, ˜a)
+
+,
+where Φ(·) is the cdf of standard normal distribution and
+rx( ˜a,a) = σ(x, ˜a)δx( ˆa∗x,a)2
+σ(x,a)δx( ˆa∗x, ˜a) .
+V. NUMERICAL EXAMPLES
+In this section, we evaluate our proposed OCBA-MCTS on
+two tree search problems against the well-known UCT [5].
+The effectiveness is measured by PCS, which is estimated by
+the fraction of times the algorithm chooses the true optimal
+action. We ﬁrst evaluate our algorithm on an inventory control
+problem with random non-normal reward. Then we apply our
+algorithm to the game of tic-tac-toe.
+For convenience, we restate the UCT tree policy here. At a
+state node x, the UCT policy will select the child state-action
+node with the highest upper conﬁdence bound, i.e.,
+ˆa =argmax
+a∈Ax
+ ¯Q(x,a)+we
+s
+2log∑a′∈Ax N(x,a′)
+N(x,a)
+	
+,
+(14)
+where we is the “exploration weight”. The original UCT
+algorithm assumes the value function in each stage is bounded
+in [0,1] because it sets we = 1, whereas the support is unknown
+in many practical problems. Therefore, in general, we needs
+to be tuned to encourage exploration.
+For all experiments, we set the smoothing parameter in
+Equation (13) in the backpropagation phase to αN(x) = 1 −
+1
+5N(x). Since initial estimates of sample variance can be less
+accurate with small n0, we add an initial variance σ2
+0 > 0,
+which decays as the number of visits grows, to the sample
+variance to encourage exploration. Speciﬁcally, we set
+ˆσ2(x,a) =
+1
+N(x,a)
+N(x,a)
+∑
+t=1
+  ˆQt(x,a)−¯Q(x,a)
+2 +σ2
+0 /N(x,a),
+where the ﬁrst term is the sample variance, and second term
+vanishes as N(x,a) grows.
+A. Inventory control problem
+We now evaluate the performance of OCBA-MCTS using
+the inventory control problem in [3]. The objective is to ﬁnd
+the initial order quantity that minimizes the total cost over
+a ﬁnite horizon. At decision period i, we denote by Di the
+random demand in period i, xi = (xi,i) the state node, where
+xi is the inventory level at the end of period i (which is also
+the inventory at the beginning of period i + 1), (xi,ai) the
+corresponding child state-action node with ai being the order
+amount in period i, p the per period per unit demand lost
+penalty cost, h the per period per unit inventory holding cost,
+K the ﬁxed (set-up) cost per order, M the maximum inventory
+level (storage capacity) and H the number of simulation
+stages. We set M = 20, initial state x0 = 5, h = 1, H = 3,
+Di ∼DU(0,9) (discrete uniform, inclusive), and consider two
+different settings for p and K:
+1) Experiment 1: p = 10 and K = 0;
+2) Experiment 2: p = 1 and K = 5.
+The reward function, which in this case is the negative of the
+inventory cost in stage i, is deﬁned by
+R(xi,ai) =−(hmax{0,xi +ai −Di}+
+pmax{0,Di −xi −ai}+K1{ai>0}),
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+8
+where 1 is the indicator function, and the state transition
+follows
+xi+1 = max(0,xi +ai −Di),
+where
+ai ∈Axi = {a|xi +a ≤M}.
+For UCT, to accommodate the reward support not being [0,1],
+we adjust the exploration weight when updating a state-action
+node, i.e., set we initially to 1, then in the backpropagation
+step, update we by
+we = max(we,| ˆQN(x,a)(x,a)|),
+where ˆQN(x,a)(x,a) is obtained in Equation (10). The initial
+variance σ2
+0 is set to 100. For both OCBA-MCTS and UCT,
+we set the number of expansions (n0) to 4 for depth 1 state-
+action nodes (i.e., the child nodes of the root) and to 2 for
+all other state action nodes in Experiment 1, and set n0 to 2
+for all nodes in Experiment 2. The different values of n0 are
+due to the variance decreasing with the depth of a node, and
+Experiment 2 is a relatively easier problem.
+For both experiment settings, each algorithm is repeated
+1,000 times at each simulation budget level N to estimate PCS.
+Since Experiment 1 is a much harder problem compared to
+Experiment 2, more rollouts (budget) are required. Therefore,
+N ranges from 10,000 to 20,000 and from 50 to 170 for
+Experiments 1 and 2, respectively.
+The estimated PCS curves for both experiments are
+illustrated
+in
+Figure
+1,
+where
+the
+standard
+error
+(=
+p
+PCS(1−PCS)/N) is small and thus omitted for clarity.
+OCBA-MCTS achieves better PCS for both experiment setups.
+For Experiment 1 (optimal action a∗
+0 = 4), as shown in Fig-
+ure 1a, OCBA-MCTS achieves a 10% higher PCS (absolute)
+compared to UCT. For Experiment 2 (optimal action a∗
+0 = 0),
+we see a 20% performance gap between UCT and OCBA-
+MCTS when the number of samples is less than 100, after
+which UCT gradually closes the gap as expected.
+It is also beneﬁcial to compare the distribution of budget
+allocation of OCBA-MCTS and UCT to show the exploration-
+exploitation balance of OCBA-MCTS. For convenience, we
+label the child actions of the root node from 0 to 15, where
+action i denotes ordering i units. Figures 2 and 3 illustrate the
+average number of visits, average estimated value function,
+and average estimated standard deviation of all child state-
+action nodes of the root node over 1,000 repeated runs with
+20,000 and 170 rollouts for Experiment 1 and Experiment
+2, respectively. Note that although the estimated standard
+deviation does not play a role in determining the allocation
+for UCT, we still plot it for reference. Both ﬁgures show that
+the number of visits to children nodes is, to some extent,
+proportional to the estimated value of the node for UCT.
+On the other hand, OCBA-MCTS puts more effort on the
+estimated optimal and second optimal actions (actions 4 and
+3 for Experiment 1 and actions 0 and 1 for Experiment 2,
+respectively), as illustrated in Figures 2b and 3b.
+In Experiment 1 where there are two competing actions
+with similar estimated values (actions 3 and 4, with action
+10000
+12000
+14000
+16000
+18000
+20000
+N
+0.60
+0.65
+0.70
+0.75
+0.80
+0.85
+0.90
+0.95
+1.00
+PCS
+UCT
+OCBA
+(a) Experiment 1: p = 10, K = 0
+60
+80
+100
+120
+140
+160
+N
+0.60
+0.65
+0.70
+0.75
+0.80
+0.85
+0.90
+0.95
+1.00
+PCS
+UCT
+OCBA
+(b) Experiment 2: p = 1, K = 5
+Fig. 1: The estimated PCS as a function of sampling budget
+achieved by UCT-MCTS and OCBA-MCTS for inventory
+control problem, averaged over 1,000 runs.
+4 being the optimal), OCBA-MCTS will spend most of its
+sampling budget on those two potential actions and put much
+lesser effort on clearly inferior actions, such as actions 6
+to 14, compared to UCT. This strategy makes more sense
+when the objective is to identify the best action, and thus
+is more suitable for MCTS problems, as the ultimate goal is
+to make a decision. It is also interesting to note that OCBA-
+MCTS actually allocates slightly more visits to the competing
+suboptimal action than the optimal one (mean 8486 and 8468
+for actions 3 and 4, respectively), which will not happen in
+bandit-based policies, as their goal is to minimize regret, and
+thus will put more effort on exploiting the estimated optimal
+action. In Experiment 2 where the optimum is slightly easier
+to ﬁnd, although OCBA-MCTS allocates a larger fraction of
+samples to suboptimal actions compared to that in Experiment
+1, most of the samples are still allocated to the top 2 actions
+as shown in Figure 3b, whereas UCT performs similar to that
+in Experiment 1.
+B. Tic-tac-toe
+In this section, we apply OCBA-MCTS and UCT to the
+game of tic-tac-toe to identify the optimal move. Tic-tac-toe
+is a game for two players who take turns marking ‘X’ (Player
+1) and ‘O’ (Player 2) on a 3 × 3 board. The objective for
+Player 1 (Player 2) is to mark 3 consecutive ‘X’ (‘O’) in a
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+9
+0
+2
+4
+6
+8
+10
+12
+14
+Actions
+−35
+−30
+−25
+−20
+−15
+−10
+Estimated value function Q
+0
+2
+4
+6
+8
+10
+12
+14
+Estimated standard deviation
+0
+500
+1000
+1500
+2000
+2500
+3000
+Average number of visits
+Q
+std
+# visits
+(a) UCT
+0
+2
+4
+6
+8
+10
+12
+14
+Actions
+−40
+−35
+−30
+−25
+−20
+−15
+−10
+Estimated value function Q
+0
+2
+4
+6
+8
+10
+12
+14
+Estimated standard deviation
+0
+2000
+4000
+6000
+8000
+Average number of visits
+Q
+std
+# visits
+(b) OCBA
+Fig. 2: Sampling distribution for Experiment 1 with N =
+20,000, averaged over 1,000 runs.
+row, column or diagonal. If both players act optimally, the
+game will always end in a draw.
+For ease of presentation, we number the spaces sequentially
+as shown in Figure 4a. We use OCBA-MCTS and UCT to
+represent Player 2, with Player 1 marked ‘X’ on space 0
+as shown in Figure 4b. In this situation, the optimal move
+for Player 2 will be marking space 4 (shown in Figure 4c),
+as taking any other space will end up in losing the game
+if Player 1 plays optimally. In this game, Player 2 (MCTS
+algorithm) makes decisions at even stages (0,2,4,...) and
+Player 1 makes decisions at odd stages (1,3,...). The state
+transitioning is deterministic and Player 1’s move is modeled
+using a randomized policy. We consider two different policies
+for Player 1:
+1) Experiment 3: Player 1 plays randomly, i.e., with equal
+probability to mark any feasible space;
+2) Experiment 4: Player 1 plays UCT.
+We compare the performance of OCBA-MCTS and UCT on
+Player 2 in both experiments. At state node x, the reward
+function for taking action a is deﬁned according to the
+following rules: immediately after taking the action, if Player 2
+wins the game, R(x,a) = 1, if it leads to a draw, R(x,a) = 0.5;
+otherwise (Player 2 loses or in any non-terminating state),
+R(x,a) = 0. n0 is set to 2 across all nodes for both UCT and
+0
+2
+4
+6
+8
+10
+12
+14
+Actions
+−55
+−50
+−45
+−40
+−35
+−30
+−25
+−20
+Estimated value function Q
+0
+1
+2
+3
+4
+5
+6
+7
+8
+Estimated standard deviation
+0.0
+2.5
+5.0
+7.5
+10.0
+12.5
+15.0
+17.5
+Average number of visits
+Q
+std
+# visits
+(a) UCT
+0
+2
+4
+6
+8
+10
+12
+14
+Actions
+−55
+−50
+−45
+−40
+−35
+−30
+−25
+−20
+Estimated value function Q
+0
+2
+4
+6
+8
+Estimated standard deviation
+0
+5
+10
+15
+20
+25
+30
+Average number of visits
+Q
+std
+# visits
+(b) OCBA
+Fig. 3: Sampling distribution for Experiment 2 with N = 170,
+averaged over 1,000 runs.
+(a) Action layout
+(b) Root node
+(c) Optimal
+Fig. 4: Tic-tac-toe board setup.
+OCBA-MCTS. Since the value function for all state-action
+nodes is now bounded in [0,1], we set we = 1 throughout the
+entire experiment for UCT policies. The initial variance σ2
+0 is
+set to 10. For Experiment 4 where Player 1 plays UCT, its
+goal is to minimize the reward, therefore, Player 1 will select
+the action that minimizes the lower conﬁdence bound, i.e.,
+ˆa =argmin
+a∈Ax
+ ¯Q(x,a)−we
+s
+2log∑a′∈Ax N(x,a′)
+N(x,a)
+	
+.
+Similar to the previous section, we plot the PCS of the
+two algorithms as a function of the number of rollouts, which
+ranges from 300 to 700 for both experiments and the PCS is
+estimated over 2000 independent experiments at each rollout
+level. The results are shown in Figure 5, which indicates that
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+10
+the proposed OCBA-MCTS produces a more accurate estimate
+of the optimal action compared to UCT. Both experiments
+300
+350
+400
+450
+500
+550
+600
+650
+700
+N
+0.70
+0.75
+0.80
+0.85
+0.90
+0.95
+1.00
+PCS
+UCT
+OCBA
+(a) Experiment 3: Player 1 plays randomly.
+300
+350
+400
+450
+500
+550
+600
+650
+700
+N
+0.70
+0.75
+0.80
+0.85
+0.90
+0.95
+1.00
+PCS
+UCT
+OCBA
+(b) Experiment 4: Player 1 plays UCT.
+Fig. 5: The estimated PCS as a function of sampling budget
+achieved by UCT-MCTS and OCBA-MCTS for tic-tac-toe,
+averaged over 2000 runs.
+show that OCBA-MCTS is better at ﬁnding the optimal move
+when the sampling budget is relatively low. The performance
+of UCT and OCBA-MCTS become comparable when more
+samples become available. We also note that there is a
+greater performance gap between UCT and OCBA-MCTS in
+Experiment 3 than in Experiment 4: in Experiment 3, OCBA-
+MCTS achieves 10% better PCS, whereas in Experiment 4,
+the difference is around 5% when N < 500 and soon catches
+up as N increases. This is expected, as it becomes easier to
+determine the optimal action when the opponent applies an AI
+algorithm (i.e., Player 1 has a better chance to take its optimal
+action). In this case, space 4 becomes a clear optimum and
+therefore Player 2’s UCT algorithm tends to exploit it more,
+which leads to better performance.
+The sampling distributions for OCBA-MCTS and UCT with
+N = 700 for both experiments are shown in Figures 6 and 7.
+In this game, since a relatively clear optimum is available,
+OCBA-MCTS and UCT behaved differently compared to that
+in the inventory control problem. As shown in Figures 6a and
+7a, UCT spends most of the sampling budget exploiting this
+action, whereas OCBA will still try to explore other subopti-
+mal actions due to its tendency to better balance exploration
+and exploitation.
+1
+2
+3
+4
+5
+6
+7
+8
+Actions
+0.25
+0.30
+0.35
+0.40
+0.45
+0.50
+0.55
+0.60
+Estimated value function Q
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+Estimated standard deviation
+0
+25
+50
+75
+100
+125
+150
+175
+200
+Average number of visits
+Q
+std
+# visits
+(a) UCT
+1
+2
+3
+4
+5
+6
+7
+8
+Actions
+0.25
+0.30
+0.35
+0.40
+0.45
+0.50
+0.55
+0.60
+Estimated value function Q
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+Estimated standard deviation
+0
+50
+100
+150
+200
+Average number of visits
+Q
+std
+# visits
+(b) OCBA
+Fig. 6: Sampling distributions for Experiment 3, averaged over
+2000 runs.
+In summary, the proposed OCBA-MCTS outperforms UCT
+in both experiments in ﬁnding the optimal action at the root.
+Since the objective of the proposed OCBA tree policy is to
+maximize PCS, it leads to different budget allocation and
+better PCS.
+VI. CONCLUSION AND FUTURE RESEARCH
+In this paper, we present a new OCBA tree policy for
+MCTS. Unlike bandit-based tree policies (e.g., UCT), the new
+policy maximizes PCS at the root node, and in doing so,
+balances the exploration and exploitation trade-off differently.
+Furthermore, the new OCBA tree policy relaxes the assump-
+tion of known bounded support on the reward distribution, and
+thus makes MCTS more generally applicable.
+For future research, we intend to explore the use of a batch
+sampling scheme in Algorithm 2, which allocates a batch
+of ∆> 1 samples at each node. With batch sampling and
+updating, we may exploit the power of parallel computing
+to more quickly identify the optimal action. Furthermore, the
+proposed OCBA-MCTS algorithm aims at selecting only the
+optimal action at the root. It may be of interest to show that
+our algorithm is ε −δ-correct and establish an upper bound
+on the sample complexity.
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+11
+1
+2
+3
+4
+5
+6
+7
+8
+Actions
+0.25
+0.30
+0.35
+0.40
+0.45
+0.50
+0.55
+Estimated value function Q
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+Estimated standard deviation
+0
+25
+50
+75
+100
+125
+150
+175
+200
+Average number of visits
+Q
+std
+# visits
+(a) UCT
+1
+2
+3
+4
+5
+6
+7
+8
+Actions
+0.25
+0.30
+0.35
+0.40
+0.45
+0.50
+0.55
+0.60
+Estimated value function Q
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+Estimated standard deviation
+0
+25
+50
+75
+100
+125
+150
+175
+200
+Average number of visits
+Q
+std
+# visits
+(b) OCBA
+Fig. 7: Sampling distributions for Experiment 4, averaged over
+2000 runs.
+APPENDIX A
+CONVERGENCE ANALYSIS
+To prove that our algorithm correctly selects the optimal
+action as the sampling budget goes to inﬁnity, we ﬁrst prove
+that at each stage, the PCS converges to 1. The process of our
+algorithm at each single stage is OCBA adapted from [15].
+OCBA tries to identify the alternative with highest mean from
+a set of normal random variables (alternatives) with means Ji
+and known variances σ2
+i , i = 1,2,...,k by efﬁciently allocating
+samples that maximizes APCS. OCBA assumes that Ji is
+also normally distributed. Here we present OCBA again in
+Algorithm 7 for convenience. The budget allocation process
+is similar to Equations (5) to (7). First deﬁne
+¯Ji :=1
+li
+li
+∑
+m=1
+ˆJm
+i ,
+b :=argmax
+i
+¯Ji,
+δ(b,i) := ¯Jb −¯Ji, ∀i̸ = b,
+where li is the number of samples for alternative i, ˆJm
+i
+is the
+m-th sample of Ji for 1 ≤i ≤k, 1 ≤m ≤li. The new allocations
+(˜l1, ˜l2,..., ˜lk) with budget T > ∑i li can be obtained by solving
+the set of equations:
+˜li
+˜l j
+=
+  σi/δ(b,i)
+σj/δ(b, j)
+2, ∀i̸ = j̸ = b,
+(15)
+˜lb = σb
+v
+u
+u
+t
+k
+∑
+i=1,i̸=b
+˜l2
+i
+(σi)2 ,
+(16)
+∑
+i=1
+˜li = T,
+(17)
+where σi is the standard deviation of the i−th reward distri-
+bution. As in Remark 2, σi is assumed to be known, but in
+practice can be unknown and approximated by sample standard
+deviation ˆσi =
+q
+1
+li ∑li
+m=1( ˆJm
+i −¯Ji)2.
+Algorithm 7: One-stage OCBA
+Input: Total sampling budget T, initial sample size n0
+Output: Index of optimal action ˆb
+Sample each of the k alternatives n0 times;
+Set counter li ←n0 ∀i = 1,2,...,k;
+l ←kn0;
+Calculate ¯Ji and ˆσ2
+i , ∀i = 1,2,...,k;
+while l <= T do
+Compute new budget allocation (˜l1, ˜l2,..., ˜lk) by
+solving eq. (15)-(17) with budget l +1;
+Sample ˆi = argmax1≤i≤k(˜li −li);
+Update ¯Jˆi (and ˆσ2
+ˆi if sample variance is used);
+lˆi ←lˆi +1;
+l ←l +1;
+end
+return ˆb = argmax1≤i≤k ¯Ji ;
+Lemma 1. Given a set of k normal random variables (actions)
+with mean Ji and variance σ2
+i , i = 1,2,...,k, where Ji. are
+also normally distributed. Suppose OCBA is run with sampling
+budget T. Deﬁne the PCS
+PCS = P
+
+k\
+i=1,i̸=b
+( ˜Jb −˜Ji) ≥0
+
+,
+where ˜Ji is the posterior distribution of Ji given li samples
+∀i = 1,2,...,k. Then, PCS →1 as T →∞.
+Proof. The PCS can be lower bounded by APCS, i.e., by the
+Bonferroni inequality
+PCS =P
+
+k\
+i=1,i̸=b
+( ˜Jb −˜Ji) ≥0
+
+≥1−
+k
+∑
+i=1,i̸=b
+P
+
+˜Jb −˜Ji ≤0
+
+=APCS.
+Thus, to prove that PCS →1, it sufﬁces to prove APCS →1,
+i.e.,
+k
+∑
+i=1,i̸=b
+P
+
+( ˜Jb −˜Ji) ≤0
+
+→0 as T →∞.
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+12
+Based on the normality assumption, the posterior distribution
+is also normal, i.e., ˜Ji ∼N( ¯Ji,σ2
+i /li). Thus, ˜Jb −˜Ji ∼N( ¯Jb −
+¯Ji,σ2
+b /lb +σ2
+i /li). Therefore,
+k
+∑
+i=1,i̸=b
+P
+
+( ˜Jb −˜Ji) ≤0
+
+=
+k
+∑
+i=1,i̸=b
+Φ(−
+¯Jb −¯Ji
+q
+σ2
+b /lb +σ2
+i /li
+), (18)
+where Φ is the cdf of the standard normal distribution. Since
+k
+∑
+i=1
+li =T,
+then when T →∞, at least one of the actions will be sampled
+inﬁnitely many times, i.e., there exists an index i such that
+li →∞. Then there are two possible cases: i̸ = b and i = b.
+Case 1: i̸ = b
+According to eq. (15),
+l j =
+ 
+σj/δ(b, j)
+σi/δ(b,i) li
+!2
+, ∀j̸ = i, j̸ = b.
+Since σi and δ(b,i) are bounded for all i, lj →∞, ∀j̸ = b.
+Therefore, by eq. (16), lb →∞. Thus, li →∞for all i =
+1,2,...,k.
+Case 2: i = b According to (16),
+lb = σb
+v
+u
+u
+t
+k
+∑
+i=1,i̸=b
+l2
+i
+(σi)2 →∞.
+Thus there exists an index i̸ = b such that li →∞. By a similar
+argument in Case 1, we can conclude that li →∞for all
+i = 1,2,...,k.
+In either case, we have li →∞for all i = 1,2,...,k. Addi-
+tionally, since ¯Jb is deﬁned to be the maximum of all ¯Ji, i.e.,
+¯Jb −¯Ji ≥0 for all i̸ = b, eq. (18) becomes
+k
+∑
+i=1,i̸=b
+P
+
+( ˜Jb −˜Ji) ≤0
+
+=
+k
+∑
+i=1,i̸=b
+Φ(−
+¯Jb −¯Ji
+q
+σ2
+b /lb +σ2
+i /li
+)
+→0
+as desired.
+A corollary follows directly from the lemma.
+Corollary 5. Suppose one-stage OCBA is run with budget T.
+Then
+¯Ji →E[Ji] w.p. 1 as T →∞, ∀i = 1,2,...,k.
+The proof is a simple application of the strong law of large
+numbers, since lb →∞. With this key lemma, we are ready
+to prove the ﬁrst two theorems proposed in Section IV. We
+start with Theorem 1.
+Proof of Theorem 1. The result can be proved by induction.
+First observe that since N →∞, each path is explored
+inﬁnitely many times. Thus the number of samples in each
+stage also goes to inﬁnity as N →∞.
+Suppose at some point of the algorithm, all nodes are
+expanded. If the current state node x is at stage H −1 (i.e., it
+will transit into a terminal node in the next transition), running
+Algorithm 3 reduces to a single-stage problem, which is the
+same as OCBA in Algorithm 7. ˆQ(x,a) can be viewed as a set
+of alternatives for a ∈A. From Corollary 5, it is straightforward
+that
+lim
+N→∞
+¯Q(x,a) = Q(x,a).
+Therefore, since the reward function is bounded
+lim
+N→∞
+ˆV(x) = lim
+N→∞max
+a∈Ax
+¯Q(x,a)
+= max
+a∈Ax lim
+N→∞
+¯Q(x,a)
+= V ∗(x).
+Now suppose that the statement is true for all child state nodes
+y of a state x, i.e., ˆV(y) →V ∗(y) and y could be achieved from
+x. Then for x, the algorithm also reduces to OCBA. Thus from
+Corollary 5 again
+lim
+N→∞
+¯Q(x,a) =
+lim
+N(x,a)→∞
+¯Q(x,a)
+= E[R(x,a)]+EP(x,a)[V ∗(y)]
+= Q(x,a)
+for all child state-action pair (x,a). It follows that
+lim
+N→∞
+ˆV(x) →V ∗(x).
+Theorem 2 is a direct result of Lemma 1.
+Proof of Theorem 2. Since we assume
+ˆQ(x,a) is normally
+distributed with known variance, the posterior distribution of
+ˆQ(x,a), i.e., ˜Q(x,a), is also a normal random variable. Then,
+it follows directly from Lemma 1 that
+P
+
+k\
+a∈Ax,a̸= ˆa∗x
+( lim
+N→∞
+˜Q(x, ˆa∗
+x)−lim
+N→∞
+˜Q(x,a)) ≥0
+
+= 1,
+∀i = 1,...,H, x ∈X, a ∈A.
+APPENDIX B
+ALLOCATION STRATEGY
+Proof of Theorem 3. The problem of maximizing APCS with
+budget constraint can be formulated as
+max
+˜N(x,a),a∈Ax
+1−
+∑
+a∈A,a̸= ˆa∗x
+P
+
+˜Q(x, ˆa∗
+x) ≤˜Q(x,a)
+
+s.t. ∑
+a∈Ax
+˜N(x,a) = N.
+With Lagrange multiplier λ, the Lagrangian can be written as
+L = 1−
+∑
+a∈Ax,a̸= ˆa∗x
+P
+
+˜Q(x, ˆa∗
+x) ≤˜Q(x,a)
+
++λ( ∑
+a∈Ax
+˜N(x,a)−N)
+= 1−
+∑
+a∈Ax,a̸= ˆa∗x
+Φ(
+¯Q(x,a)−¯Q(x, ˆa∗
+x)
+σx(a, ˆa∗x)
+)+λ( ∑
+a∈Ax
+˜N(x,a)−N)
+= 1−
+∑
+a∈Ax,a̸= ˆa∗x
+Φ(−δx( ˆa∗
+x,a)
+σx(a, ˆa∗x))+λ( ∑
+a∈Ax
+˜N(x,a)−N),
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+13
+where
+σ2
+x (a, ˆa∗
+x) = σ2(x, ˆa∗
+x)
+N(x, ˆa∗x) + σ2(x,a)
+N(x,a)
+Apply Karush-Kuhn-Tucker (KKT) conditions [28]:
+• primal feasible
+N(x,a) ≥0,∀a ∈A
+(19)
+∑
+a∈Ax
+˜N(x,a)−N = 0,
+(20)
+• stationarity
+∂L
+∂N(x,a) =
+∂L
+∂(−δx( ˆa∗x,a)
+σx(a, ˆa∗x))
+∂(−δx( ˆa∗x,a)
+σx(a, ˆa∗x))
+∂σx(a, ˆa∗x)
+∂σx(a, ˆa∗
+x)
+∂N(x,a)
+= 0
+(21)
+Case 1: a̸ = ˆa∗
+x
+∂L
+∂N(x,a)
+=
+σ2(x,a)δx( ˆa∗
+x,a)
+N2(x,a)σ3x (a, ˆa∗x)
+√
+2π exp
+
+−δx( ˆa∗
+x,a)2
+σ2x (a, ˆa∗x)
+
++λ
+= 0
+(22)
+.
+Case 2: a = ˆa∗
+x
+∂L
+∂N(x, ˆa∗x)
+=
+∑
+a∈Ax,a̸= ˆa∗x
+σ2(x, ˆa∗
+x)δx( ˆa∗
+x,a)
+N2(x, ˆa∗x)σ3x (a, ˆa∗x)
+√
+2π exp
+
+−δx( ˆa∗
+x,a)2
+σ2x (a, ˆa∗x)
+
++λ
+= 0
+(23)
+.
+From Equation (22),
+δx( ˆa∗
+x,a)
+σ3x (a, ˆa∗x)
+√
+2π exp
+
+−δx( ˆa∗
+x,a)2
+σ2x (a, ˆa∗x)
+
+= −λ N2(x,a)
+σ2(x,a).
+(24)
+Plug Equation (24) into Equation (23) yields
+σ2(x, ˆa∗
+x)
+N2(x, ˆa∗x)
+∑
+a∈Ax,a̸= ˆa∗x
+λ N2(x,a)
+σ2(x,a) = λ,
+i.e.,
+N(x, ˆa∗
+x) =
+s
+σ2(x, ˆa∗x)
+∑
+a∈Ax,a̸= ˆa∗x
+N2(x,a)
+σ2(x,a).
+(25)
+After sufﬁciently large number of samples, we may conclude
+from Equation (25) that our algorithm would focus more
+on sampling the sample optimal. Thus, we may assume that
+N(x, ˆa∗
+x) ≫N(x,a) for all suboptimal actions a ∈Ax.
+Now, for two suboptimal actions a̸ = ˜a̸ = ˆa∗
+x, we have
+σ2(x,a)δx( ˆa∗
+x,a)
+N2(x,a)( σ2(x, ˆa∗x)
+N(x, ˆa∗x) + σ2(x,a)
+N(x,a) )3/2 exp
+
+
+−
+δx( ˆa∗
+x,a)2
+2( σ2(x, ˆa∗x)
+N(x, ˆa∗x) + σ2(x,a)
+N(x,a) )
+
+
+
+=
+σ2(x, ˜a)δx( ˆa∗
+x, ˜a)
+Nx2(x, ˜a)( σ2(x, ˆa∗x)
+Nx(x, ˆa∗x) + σ2(x, ˜a)
+N(x, ˜a) )3/2 exp
+
+
+−
+δx( ˆa∗
+x, ˜a)2
+2( σ2(x, ˆa∗x)
+N(x, ˆa∗x) + σ2(x, ˜a)
+N(x, ˜a) )
+
+
+.
+Apply the N(x, ˆa∗
+x) ≫N(x,a) assumption:
+σ2(x,a)δx( ˆa∗
+x,a)
+N2(x,a)( σ2(x,a)
+N(x,a) )3/2 exp
+
+
+−δx( ˆa∗
+x,a)2
+2( σ2(x,a)
+N(x,a) )
+
+
+
+=
+σ2(x, ˜a)δx( ˆa∗
+x, ˜a)
+N2(x, ˜a)( σ2(x, ˜a)
+N(x, ˜a) )3/2 exp
+
+
+−δx( ˆa∗
+x, ˜a)2
+2( σ2(x, ˜a)
+N(x, ˜a) )
+
+
+.
+i.e.,
+N(x, ˜a)
+N(x,a)
+1/2
+= σ2(x,a)
+σ2(x, ˜a)
+δx( ˆa∗
+x, ˜a)
+δx( ˆa∗x,a)
+exp
+
+δx( ˆa∗
+x,a)2
+2( σ2(x,a)
+N(x,a) )
+−δx( ˆa∗
+x, ˜a)2
+2( σ2(x, ˜a)
+N(x, ˜a) )
+
+.
+Taking log on both sides yields
+logN(x, ˜a)−log(N(x,a)) = 2log σ2(x,a)
+σ2(x, ˜a)
+δx( ˆa∗
+x, ˜a)
+δx( ˆa∗x,a)
++ δx( ˆa∗
+x,a)2
+σ2(x,a)
+N(x,a)
+−δx( ˆa∗
+x,a)2
+σ2(x, ˜a)
+N(x, ˜a)
+.
+When the number of samples is sufﬁciently large (N →∞),
+the log terms can be neglected compared to the terms linear
+in N(x,a) or N(x, ˜a). Therefore, removing the log terms yields,
+δx( ˆa∗
+x,a)2
+σ2(x,a)
+N(x,a)
+= δx( ˆa∗
+x,a)2
+σ2(x, ˜a)
+N(x, ˜a)
+,
+namely,
+˜N(x,a)
+˜N(x, ˜a) =
+ 
+σ(x,a)/δx( ˆa∗
+x,a)
+σ(x, ˜a)/δx( ˆa∗x, ˜a)
+!2
+,
+∀a, ˜a̸ = ˆa∗
+x.
+APPENDIX C
+PERFORMANCE BOUND ANALYSIS
+Proof of Theorem 4. When the number of samples at node x
+is large, we assume that N(x,a) satisﬁes Equations (5) to (6).
+From Equation (5), we have
+N(x, ˜a) =
+σ(x, ˜a)δx( ˆa∗
+x,a)
+σ(x,a)δx( ˆa∗x, ˜a)
+2
+N(x,a),
+(26)
+∀˜a,a̸ = ˆa∗
+x.
+In this way, we can express the budget allocation to any
+suboptimal action ˜a as the product of the budget allocation
+to a particular suboptimal action a and the factor
+rx( ˜a,a) =
+σ(x, ˜a)δx( ˆa∗
+x,a)
+σ(x,a)δx( ˆa∗x, ˜a)
+2
+.
+From Equation (6):
+N(x, ˆa∗
+x) = σ(x, ˆa∗
+x)
+s
+∑
+˜a∈Ax, ˜a̸= ˆa∗x
+(N(x, ˜a)2)
+σ2(x, ˜a) .
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+14
+Substitute N(x, ˜a) from Equation (26) yields
+N(x, ˆa∗
+x) = N(x,a)σ(x, ˆa∗
+x)
+s
+∑
+˜a∈Ax, ˜a̸= ˆa∗x
+(rx( ˜a,a))2
+σ2(x, ˜a) ,
+i.e.,
+N(x,a) =
+N(x, ˆa∗
+x)
+σ(x, ˆa∗x)
+r
+∑˜a∈Ax, ˜a̸= ˆa∗x
+(rx( ˜a,a))2
+σ2(x, ˜a)
+.
+Since PCS is lower bounded by APCS, and the posterior
+˜Q(x,a) is normally distributed with
+˜Q(x,a) ∼N( ¯Q(x,a), σ2(x,a)
+N(x,a) ),
+then
+PCS ≥APCS
+= 1−
+∑
+a∈Ax,a̸= ˆa∗x
+P
+
+˜Q(x, ˆa∗
+x) ≤˜Q(x,a)
+
+= 1−
+∑
+a∈Ax,a̸= ˆa∗x
+Φ(
+¯Q(x,a)−¯Q(x, ˆa∗
+x)
+σx(a, ˆa∗x)
+)
+= 1−
+∑
+a∈Ax,a̸= ˆa∗x
+Φ(−δx( ˆa∗
+x,a)
+σx(a, ˆa∗x)),
+where the second equality is because
+˜Q(x, ˆa∗
+x) −˜Q(x,a) is
+normally distributed with mean ¯Q(x,a)−¯Q(x, ˆa∗
+x) and variance
+σ2
+x (a, ˆa∗
+x) = σ2(x, ˆa∗
+x)
+N(x, ˆa∗x) + σ2(x,a)
+N(x,a)
+=
+1
+N(x, ˆa∗x)
+ 
+σ2(x, ˆa∗
+x)+
+σ(x, ˆa∗
+x)σ2(x,a)
+s
+∑
+˜a∈Ax, ˜a̸= ˆa∗x
+(rx( ˜a,a))2
+σ2(x, ˜a)
+!
+.
+Apply inequality
+q
+∑n
+i=1 c2
+i ≤∑n
+i=1
+q
+c2
+i = ∑n
+i=1 ci for positive
+numbers ci’s yields
+σ2
+x (a, ˆa∗
+x) ≤
+1
+N(x, ˆa∗x)
+ 
+σ2(x, ˆa∗
+x)+
+σ(x, ˆa∗
+x)σ2(x,a)
+∑
+˜a∈Ax, ˜a̸= ˆa∗x
+rx( ˜a,a)
+σ(x, ˜a)
+!
+.
+Since APCS is decreasing in σ2
+x (a, ˆa∗
+x), we have
+PCS ≥1−
+∑
+a∈Ax,a̸= ˆa∗x
+Φ
+
+−
+δx( ˆa∗
+x,a)
+p
+N(x, ˆa∗x)
+q
+σ2(x, ˆa∗x)+σ(x, ˆa∗x)σ2(x,a)∑˜a∈Ax, ˜a̸= ˆa∗x
+rx( ˜a,a)
+σ(x, ˜a)
+
+as desired
+Yunchuan Li received a bachelor’s degree in Automation from University of
+Electronic Science and Technology of China (UESTC). He is currently a Ph.D.
+candidate in the Department of Electrical and Computer Engineering at the
+University of Maryland, College Park. His research focuses on optimization
+and control with applications to operations research problems.
+Michael C. Fu (S89M89SM06F08) received degrees in mathematics and
+EECS from MIT in 1985 and a Ph.D. in applied math from Harvard in
+1989. Since 1989, he has been at the University of Maryland, College Park,
+currently holding the Smith Chair of Management Science. He also served as
+the Operations Research Program Director at the National Science Foundation.
+His research interests include simulation optimization and stochastic gradient
+estimation. He is a Fellow of the Institute for Operations Research and the
+Management Sciences (INFORMS).
+Jie Xu (S01-M09-SM17) received the Ph.D. degree in industrial engineering
+and management sciences from Northwestern University, the M.S. degree
+in computer science from The State University of New York, Buffalo, the
+M.E. degree in electrical engineering from Shanghai Jiaotong University,
+and the B.S. degree in electrical engineering from Nanjing University. He
+is currently an Associate Professor of Systems Engineering and Operations
+Research at George Mason University. His research interests are data analytics,
+stochastic simulation and optimization, with applications in cloud computing,
+manufacturing, and power systems.
+
+IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. XX, NO. Y, MONTH YEAR
+15
+REFERENCES
+[1] Y. Li, M. C. Fu, and J. Xu, “Monte Carlo tree search with optimal
+computing budget allocation,” in Proceedings of 58th IEEE Conference
+on Decision and Control, pp. 6332–6337 vol.3, Dec 2019.
+[2] D. P. Bertsekas, Dynamic Programming and Optimal Control. Athena
+Scientiﬁc, 1995.
+[3] H. S. Chang, M. C. Fu, J. Hu, and S. I. Marcus, “An adaptive sampling
+algorithm for solving Markov decision processes,” Operations Research,
+vol. 53, no. 1, pp. 126–139, 2005.
+[4] P. Auer, N. Cesa-Bianchi, and P. Fischer, “Finite-time analysis of
+the multiarmed bandit problem,” Machine Learning, vol. 47, no. 2-3,
+pp. 235–256, 2002.
+[5] L. Kocsis and C. Szepesv´ari, “Bandit based Monte-Carlo planning,” in
+Proceedings of the 17th European Conference on Machine Learning,
+ECML’06, (Berlin, Heidelberg), pp. 282–293, Springer-Verlag, 2006.
+[6] R. Coulom, “Efﬁcient selectivity and backup operators in Monte-
+Carlo tree search,” in Computers and Games (H. J. van den Herik,
+P. Ciancarini, and H. H. L. M. J. Donkers, eds.), (Berlin, Heidelberg),
+pp. 72–83, Springer Berlin Heidelberg, 2007.
+[7] P. Hingston and M. Masek, “Experiments with Monte Carlo Othello,”
+in 2007 IEEE Congress on Evolutionary Computation, pp. 4059–4064,
+Sept 2007.
+[8] D. Silver, A. Huang, C. J. Maddison, A. Guez, L. Sifre, G. Van
+Den Driessche, J. Schrittwieser, I. Antonoglou, V. Panneershelvam,
+M. Lanctot, et al., “Mastering the game of Go with deep neural networks
+and tree search,” Nature, vol. 529, no. 7587, pp. 484–489, 2016.
+[9] P.-A. Coquelin and R. Munos, “Bandit algorithms for tree search,” arXiv
+preprint cs/0703062, 2007.
+[10] M. P. D. Schadd, “Selective search in games of different complexity,”
+2011.
+[11] K. Teraoka, K. Hatano, and E. Takimoto, “Efﬁcient sampling method
+for Monte Carlo tree search problem,” IEICE TRANSACTIONS on
+Information and Systems, vol. 97, no. 3, pp. 392–398, 2014.
+[12] E. Kaufmann and W. M. Koolen, “Monte-Carlo tree search by best arm
+identiﬁcation,” in Advances in Neural Information Processing Systems
+30 (I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vish-
+wanathan, and R. Garnett, eds.), pp. 4897–4906, Curran Associates, Inc.,
+2017.
+[13] J.-B. Grill, M. Valko, and R. Munos, “Blazing the trails before beating
+the path: Sample-efﬁcient Monte-Carlo planning,” in Advances in Neural
+Information Processing Systems 29 (D. D. Lee, M. Sugiyama, U. V.
+Luxburg, I. Guyon, and R. Garnett, eds.), pp. 4680–4688, Curran
+Associates, Inc., 2016.
+[14] T. L. Lai and H. Robbins, “Asymptotically efﬁcient adaptive allocation
+rules,” Advances in Applied Mathematics, vol. 6, pp. 4–22, Mar. 1985.
+[15] C.-H. Chen, J. Lin, E. Y¨ucesan, and S. E. Chick, “Simulation budget
+allocation for further enhancing the efﬁciency of ordinal optimization,”
+Discrete Event Dynamic Systems, vol. 10, no. 3, pp. 251–270, 2000.
+[16] C.-H. Chen, “An effective approach to smartly allocate computing budget
+for discrete event simulation,” in Proceedings of 34th IEEE Conference
+on Decision and Control, vol. 3, pp. 2598–2603 vol.3, Dec 1995.
+[17] L. H. Lee, E. P. Chew, S. Teng, and D. Goldsman, “Optimal computing
+budget allocation for multi-objective simulation models,” in Proceedings
+of the 2004 Winter Simulation Conference, 2004., vol. 1, p. 594, Dec
+2004.
+[18] C.-H. Chen, D. He, M. Fu, and L. H. Lee, “Efﬁcient simulation
+budget allocation for selecting an optimal subset,” INFORMS Journal
+on Computing, vol. 20, no. 4, pp. 579–595, 2008.
+[19] S. Zhang, L. H. Lee, E. P. Chew, J. Xu, and C.-H. Chen, “A simulation
+budget allocation procedure for enhancing the efﬁciency of optimal
+subset selection,” IEEE Transactions on Automatic Control, vol. 61,
+pp. 62–75, Jan 2016.
+[20] A. Shleyfman, A. Komenda, and C. Domshlak, “On interruptible pure
+exploration in multi-armed bandits,” 2015.
+[21] S. Chen, T. Lin, I. King, M. R. Lyu, and W. Chen, “Combinatorial pure
+exploration of multi-armed bandits,” in Advances in Neural Information
+Processing Systems 27 (Z. Ghahramani, M. Welling, C. Cortes, N. D.
+Lawrence, and K. Q. Weinberger, eds.), pp. 379–387, Curran Associates,
+Inc., 2014.
+[22] S. Bubeck, R. Munos, and G. Stoltz, “Pure exploration in multi-
+armed bandits problems,” in Algorithmic Learning Theory (R. Gavald`a,
+G. Lugosi, T. Zeugmann, and S. Zilles, eds.), (Berlin, Heidelberg),
+pp. 23–37, Springer, 2009.
+[23] C.-H. Chen and L. H. Lee, Stochastic Simulation Optimization: An
+Optimal Computing Budget Allocation. River Edge, NJ, USA: World
+Scientiﬁc Publishing Co., Inc., 1st ed., 2010.
+[24] M. H. DeGroot, Optimal Statistical Decisions, vol. 82. John Wiley &
+Sons, 2005.
+[25] C. B. Browne, E. Powley, D. Whitehouse, S. M. Lucas, P. I. Cowling,
+P. Rohlfshagen, S. Tavener, D. Perez, S. Samothrakis, and S. Colton,
+“A survey of Monte Carlo tree search methods,” IEEE Transactions on
+Computational Intelligence and AI in Games, vol. 4, pp. 1–43, March
+2012.
+[26] C.-H. Chen, D. He, and M. Fu, “Efﬁcient dynamic simulation allocation
+in ordinal optimization,” IEEE Transactions on Automatic Control,
+vol. 51, no. 12, pp. 2005–2009, 2006.
+[27] D. R. Jiang, L. Al-Kanj, and W. B. Powell, “Monte Carlo tree search
+with sampled information relaxation dual bounds,” 2017.
+[28] S. Boyd and L. Vandenberghe, Convex Optimization. New York, NY,
+USA: Cambridge University Press, 2004.

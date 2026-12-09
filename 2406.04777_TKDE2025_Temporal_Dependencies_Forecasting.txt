@@ -1,0 +1,2083 @@
+
+--- PAGE 1 ---
+arXiv:2406.04777v3 [cs.LG] 19 Sep 2025
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 1
+Modeling Temporal Dependencies within the Target
+for Long-Term Time Series Forecasting
+Qi Xiong, Kai Tang, Minbo Ma, Ji Zhang, Jie Xu, and Tianrui Li∗ Senior Member, IEEE
+Abstract—Long-term time series forecasting (LTSF) is a critical
+task across diverse domains. Despite significant advancements
+in LTSF research, we identify a performance bottleneck in
+existing LTSF methods caused by the inadequate modeling of
+Temporal Dependencies within the Target (TDT). To address
+this issue, we propose a novel and generic temporal modeling
+framework, Temporal Dependency Alignment (TDAlign), that
+equips existing LTSF methods with TDT learning capabilities.
+TDAlign introduces two key innovations: 1) a loss function that
+aligns the change values between adjacent time steps in the
+predictions with those in the target, ensuring consistency with
+variation patterns, and 2) an adaptive loss balancing strategy
+that seamlessly integrates the new loss function with existing
+LTSF methods without introducing additional learnable param-
+eters. As a plug-and-play framework, TDAlign enhances existing
+methods with minimal computational overhead, featuring only
+linear time complexity and constant space complexity relative
+to the prediction length. Extensive experiments on six strong
+LTSF baselines across seven real-world datasets demonstrate the
+effectiveness and flexibility of TDAlign. On average, TDAlign
+reduces baseline prediction errors by 1.47% to 9.19% and change
+value errors by 4.57% to 15.78%, highlighting its substantial per-
+formance improvements. We make our codes publicly available
+at https://github.com/XQ-edu/TDAlign.
+Index Terms—Time series analysis, long-term forecasting, tem-
+poral dependency.
+0.12
+Baseline
++TDAlign(ours)
+TimesNet (0.629, 0.116)
+MSE of change values
+0.11
+0.10
+0.09
+MICN
+(0.720, 0.096)
+(0.492, 0.089)
+SegRNN
+0.08
+(0.484, 0.084)
+(0.591, 0.098)
+(0.518, 0.092)
+PatchTST (0.570, 0.088)
+(0.505, 0.083)
+(0.564, 0.081)
+iTransformer
+(0.609, 0.100)
+(0.654, 0.087)
+DLinear (0.610, 0.085)
+0.50 0.55 0.60 0.65 0.70
+MSE of prediction
+Fig. 1: Performance comparisons between methods with and
+without our proposed TDAlign across six baseline methods.
+The x-axis presents the Mean Squared Error (MSE) scores,
+while the y-axis displays the MSE of change values between
+adjacent time steps within the prediction. The results are
+averaged over seven datasets. For MSE, a smaller value
+indicates better performance.
+I. INTRODUCTION
+Time series forecasting refers to predicting the target future
+time series based on the input historical time series. It has
+garnered significant attention due to its crucial applications in
+various real-world domains, such as stock price prediction [1],
+[2], traffic planning [3], [4], energy demand analysis [5], [6],
+and extreme weather warning [7], [8]. In the early stage,
+numerous studies [9] focused on short-term time series fore-
+casting, typically predicting 48 time steps or fewer (e.g., hours
+or days) [10], [11], [12]. However, these methods often fail
+to meet the predictive capacity required for long-term time
+series forecasting (LTSF) in many practical scenarios, where
+anticipating future trends over extended periods, such as 720
+time steps, is essential for significantly ahead in resource al-
+location, risk management, and decision-making. In response,
+Qi Xiong, Kai Tang, Minbo Ma, Ji Zhang, and Tianrui Li (the cor-
+responding author) are with the School of Computing and Artificial In-
+telligence, Engineering Research Center of Sustainable Urban Intelligent
+Transportation, Ministry of Education, National Engineering Laboratory of
+Integrated Transportation Big Data Application Technology, Manufacturing
+Industry Chains Collaboration and Information Support Technology Key
+Laboratory of Sichuan Province, Southwest Jiaotong University, Chengdu
+611756, China (e-mails: xiongqi@my.swjtu.edu.cn; tangkailh@outlook.com;
+minboma@my.swjtu.edu.cn; jizhang.jim@gmail.com; trli@swjtu.edu.cn).
+Jie Xu is with the School of Computing, The University of Leeds, LS2 9JT
+Leeds, U.K. (e-mail: j.xu@leeds.ac.uk).
+recent studies present various neural networks to capture long-
+range temporal dependencies from input historical time series,
+including Multi-Layer Perceptrons (MLPs) [13], [14], [15],
+Convolutional Neural Networks (CNNs) [16], [17], [18],
+Transformer [19], [20], [21], and Recurrent Neural Networks
+(RNNs) [22].
+Despite substantial progress, our in-depth analysis of tem-
+poral relations between adjacent time steps reveals that ex-
+isting LTSF methods lack adequate modeling of temporal
+dependencies within the target (TDT), which significantly
+limits the method’s capacity to generate accurate and realistic
+predictions (see the analysis in Section III-B for details). Prior
+efforts such as [15], [23], [22] introduce position/timestamp
+embeddings (e.g., minute, hour, week, month, and year) to
+preserve the temporal ordering information within the target.
+While modeling temporal feature discrepancy, such implicit
+learning cannot capture dynamic temporal patterns that evolve
+over time [14], [24]. The autoregressive decoding strategy
+is another relevant solution that feeds the former prediction
+into the next step operation, naturally learning sequential
+relationships during the step-by-step inference process [25],
+[26]. However, it suffers two major drawbacks: error accumu-
+lation and computational overhead, where both forecast bias
+and inference time rapidly increase as the forecast horizon
+expands [27], [28].
+
+--- PAGE 2 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 2
+In this work, we propose Temporal Dependency Alignment
+(TDAlign), a generic framework that enables existing methods
+to capture temporal dependencies within the target time series
+via an additional learning objective. In Section III-C, we first
+formulate the TDT with the change values between adjacent
+time steps to facilitate capturing intrinsic temporal patterns
+of the target. Building upon this, we introduce a novel loss
+function to align the change values within the prediction
+with those within the target time series, thereby guiding
+the model to effectively learn intricate temporal relations.
+Finally, we design an adaptive loss balancing strategy that
+dynamically adjusts the relative importance between the con-
+ventional forecasting objective and the TDT learning objective,
+enabling TDAlign to flexibly integrate with existing LTSF
+methods without introducing additional learnable parameters
+(Section III-C3). We provide further theoretical analysis of
+TDAlign in Section IV. Computational complexity analysis
+in Section III-D demonstrates that TDAlign incurs negligible
+computational overhead, with time complexity of O(H) and
+space complexity of O(1), where H represents the length of
+the prediction.
+Flexibility and Effectiveness. Remarkably, our proposed
+TDAlign is orthogonal to existing LTSF methods with-
+out introducing additional learnable parameters. We evaluate
+TDAlign using a broad spectrum of strong baseline meth-
+ods, including the MLP-based method DLinear [14], CNN-
+based methods MICN [17] and TimesNet [18], Transformer-
+based methods PatchTST [20] and iTransformer [29], and the
+RNN-based method SegRNN [22]. Experimental results on
+seven widely used LTSF benchmark datasets demonstrate that
+TDAlign consistently improves the forecasting performance
+of these six baseline methods, showcasing its strong flexibil-
+ity and effectiveness (Section V-B). As shown in Figure 1,
+TDAlign achieves significant error reductions across seven
+datasets: (1) For change values between adjacent time steps
+within the prediction, absolute error reductions range from
+4.57% to 15.78%. (2) For the prediction, absolute error
+reductions range from 1.47% to 9.19%.
+In summary, our contributions are as follows:
+• We provide a new perspective from the temporal relations
+between adjacent time steps within the target to analyze
+the performance bottleneck of existing LTSF methods, re-
+vealing their inadequate temporal dependency modeling.
+• We propose TDAlign, a novel and generic framework for
+learning TDT. TDAlign is orthogonal to existing methods
+and introduces no additional learnable parameters, incur-
+ring minimal computational overhead.
+• We conduct extensive experiments on six state-of-the-
+art methods across seven real-world datasets. The results
+demonstrate that TDAlign consistently improves the fore-
+casting performance of these methods by a significant
+margin, showcasing its flexibility and effectiveness.
+II. RELATED WORK
+A. Long-Term Time Series Forecasting
+Long-term time series forecasting (LTSF) has been ex-
+tensively studied in recent years. In contrast to traditional
+short-term forecasting, which typically predicts 48 steps or
+fewer [10], [11], [12], LTSF extends forecast horizons, such
+as 720 steps [27]. The task poses substantial challenges for
+existing neural time series architectures, particularly in captur-
+ing long-term dependencies and managing model complexity.
+Consequently, despite their proficiency in handling sequential
+data [25], [30], the Recurrent Neural Network (RNN) has
+gradually lost prominence in the LTSF domain due to the rapid
+increase in error and inference time as the forecast horizon
+expands [31], [32]. Recently, SegRNN [22] has revitalized the
+RNN architecture in the LTSF field by replacing segment-wise
+iterations instead of traditional point-wise processing, while
+leveraging non-autoregressive strategies to enable efficient
+parallel multi-step forecasting.
+The Transformer architecture [33], benefiting from the
+attention mechanism’s capacity to capture long-term depen-
+dencies in sequential data, has garnered significant attention
+in the LTSF domain [34], [35], [36]. Early efforts to adapt
+the vanilla Transformer for LTSF tasks focused on designing
+novel mechanisms to reduce the computational complexity
+of the original attention mechanism. For example, LogSparse
+[19] proposes convolutional self-attention by employing causal
+convolutions to produce queries and keys in the self-attention
+layer. Informer [27] introduces a ProbSparse self-attention
+with distilling techniques to extract dominant queries effi-
+ciently and a generative-style decoder for parallel multi-step
+forecasting. Pyraformer [23] designs a hierarchical pyramidal
+attention module to capture temporal dependencies of different
+ranges with linear time and memory complexity. These works
+use point-wise representations, which are proven insufficient
+to capture local semantic information in time series. To fur-
+ther enhance efficiency and forecasting performance, recent
+advancements have been devoted to exploring patch-wise and
+series-wise dependencies. For instance, Crossformer [21] and
+PatchTST [20] leverage patch-based techniques, commonly
+employed in Natural Language Processing [37] and Computer
+Vision [38], to divide time series data into subseries-level
+patches, capturing patch-wise dependency. iTransformer [29]
+embeds independent time series as tokens and repurposes the
+Transformer architecture by applying attention mechanisms to
+these variate tokens, capturing series-wise dependency.
+Besides the Transformer architecture, the Convolutional
+Neural Network (CNN) and the Multi-layer Perceptron (MLP)
+have also emerged as prominent architectures, demonstrating
+impressive results in the LTSF field. CNN-based methods,
+such as SCINet [16], MICN [17], and TimesNet [18], excel at
+capturing local and multi-scale temporal features. Following
+the success of DLinear [14], which highlighted the efficacy
+of parsimonious models in addressing complex time series
+data, MLP-based methods have gained increasing attention,
+as exemplified by RLinear [13], TiDE [15] and TSMixer [39].
+B. Modeling TDT in Time Series Forecasting
+Modeling the temporal dependencies within the target refers
+to the method’s ability to effectively capture the internal cor-
+relations across multiple steps in the target time series, which
+fundamentally influence and reflect the overall forecasting
+
+--- PAGE 3 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 3
+performance. Existing research predominantly explores these
+complex temporal relations through two primary approaches.
+Early studies adopted the autoregressive decoding strategy
+to forecast multiple steps, such as LSTM [25], GRU [26],
+and DeepAR [30]. These methods utilize the most recently
+forecasted value as part of the input for predicting the next
+step. During the recursive process, models naturally learn
+the dependencies between consecutive steps. However, despite
+their impressive success in short-term time series forecasting
+[40], autoregressive methods are unsuitable for long-term time
+series forecasting tasks due to error accumulation and slow
+inference speeds inherent in step-by-step prediction [27], [28].
+On the other hand, numerous methods attempt to preserve
+the temporal order information within the target time series by
+incorporating auxiliary features such as position or timestamp
+embeddings. For instance, Pyraformer [23] combines zero
+placeholders, positional embeddings, and timestamp embed-
+dings to represent prediction tokens. SegRNN [22] leverages
+relative positional embeddings to indicate the sequential order
+of multiple segments. Methods can implicitly learn some
+internal correlations with temporal order information, where
+the model assigns distinct weights to different positions or
+timestamps [41], [42]. However, such implicit learning is
+insufficient for effectively capturing intricate and dynamic
+temporal patterns [14], [24].
+The modeling of TDT remains inadequate in existing long-
+term time series forecasting methods. In this work, we aim to
+address this limitation and substantially enhance the forecast-
+ing performance. We highlight that our proposed framework is
+orthogonal to existing methods, enabling end-to-end training
+for non-autoregressive forecasting.
+III. METHOD
+In this section, we start with the definition of the LTSF tasks
+and the introduction of frequently used notions. Subsequently,
+we provide an in-depth analysis of existing LTSF methods
+and reveal their inadequate modeling of TDT. Following this,
+we present a detailed exposition of our proposed Temporal
+Dependency Alignment (TDAlign) framework, designed to
+address this limitation. Finally, we conduct a complexity
+analysis of TDAlign to demonstrate its efficiency.
+A. Preliminaries
+In the following, input refers to the historical time se-
+ries, while target and prediction represent the ground truth
+and predicted values of the future time series, respec-
+tively. Let xt ∈ RN denote the observation at time step
+t of N variables. In LTSF tasks, given the input X=
+{xt−L+1,xt−L+2,···,xt} ∈ RL×N, the model F with
+learnable parameters θ aims to predict the target Y=
+{xt+1,xt+2,...,xt+H}, where the corresponding prediction
+is Y= {ˆ
+ˆ
+ˆ
+xt+1,
+xt+2,···
+,
+xt+H} ∈ RH×N. Here, L is the
+length of the input, while H is the length of the target and the
+prediction. Typically, H is much larger in LTSF tasks than in
+traditional short-term time series forecasting tasks, such as 720
+time steps. This forecast behavior can be formally summarized
+as Fθ : X →Y.
+TABLE I: Mathematical Notation.
+Notions Descriptions
+N The number of variables.
+xt ∈RN The observation at the t-th time step of N variables.
+L The length of the historical input.
+H The length of the future target and prediction.
+X ∈RL×N The input of N variables over L time steps.
+Y,Y ∈RH×N The target and prediction of N variables over Htime
+steps.
+dt,dt ∈RN The temporal dependency at the t-th time step within
+the target and prediction of N variables.
+D,D∈RH×N The temporal dependencies within the target and
+prediction of N variables over H time steps.
+sgn(·) The sign function.
+(·) The indicator function.
+LY The loss between Y and Y.
+LD The loss between D and D.
+ρ The sign inconsistency ratio between D and D.
+Our ultimate goal is to train a model that minimizes the
+discrepancy between the prediction Y and the target Y.
+Frequently used notations are listed in Table I.
+B. Motivation
+Minimizing the discrepancy between the prediction and the
+target requires not only achieving point-wise accuracy but also
+capturing the temporal dynamics inherent in the target [43].
+0.8
+Ground truth
+iTransformer
+1.0
+Value
+1.2
+1.4
+1.6
+0 20 40 60 80 100
+Time step
+(a) Comparison of the target and prediction.
+Change value
+0.06
+0.04
+0.02
+0.00
+0.02
+0.04
+0.06
+Ground truth
+iTransformer
+0 20 40 60 80 100
+Time step
+(b) Comparison of change values between adjacent time
+steps within the target and prediction.
+Fig. 2: An illustration of a forecasting instance produced by the
+iTransformer [29] on the Weather dataset. L= 96, H = 96.
+However, through an investigation of existing LTSF meth-
+ods, we find that they predominantly focus on extracting
+temporal patterns within the input but fail to adequately model
+
+--- PAGE 4 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 4
+Temporal Dependencies within the Target (TDT), ultimately
+leading to suboptimal forecasting performance. We present a
+forecasting instance from the state-of-the-art method iTrans-
+former [29] on the Weather dataset in Figure 2. As shown
+in Figure 2(a), there are significant discrepancies between
+predicted and ground truth values at most time steps. Delving
+deeper into the underlying causes of these discrepancies, we
+analyze the relations between consecutive time steps. Figure
+2(b) illustrates that the method not only exhibits substantial
+deviations in change values between adjacent time steps but
+even fails to accurately predict change directions, particularly
+in the regions marked by red dashed boxes. These observations
+demonstrate that the method lacks adequate modeling of
+temporal relations across multiple steps in the target, resulting
+in unrealistic and inaccurate predictions.
+The inadequate modeling of TDT arises from the reliance
+on the non-autoregressive decoding strategy and a single loss
+function. Specifically, the autoregressive decoding strategy is
+unsuitable for LTSF tasks due to error accumulation and
+slow inference speeds inherent in step-by-step forecasting
+[28]. To avoid these issues, methods that adopt the non-
+autoregressive decoding strategy have become dominant in
+LTSF tasks [14], simultaneously generating all prediction steps
+[20], [22]. However, these methods drop the dependency
+information in the target [44], [45]. Besides, regardless of
+the architectures and parameterizations, the vast majority of
+methods [18], [29] optimize a single conventional forecasting
+objective LY, whose general formulation can be expressed as:
+LY =
+1
+H
+H
+ℓ(xt+i,
+ˆ
+xt+i), (1)
+i=1
+where ℓ(·
+,·) denotes the error evaluated at a single time
+step. Popular choices for LY include MSE, MAE and other
+variants [46]. However, methods merely optimize the model
+towards the minimum of the average of point-wise prediction
+error with LY, overlooking the temporal relations when gen-
+erating prediction steps [47], [48].
+C. Temporal Dependency Alignment
+Motivated by the analysis of existing LTSF methods’ in-
+adequate capture of change patterns in Section III-B, we
+propose a generic and novel Temporal Dependency Alignment
+(TDAlign) framework that can plug into existing methods to
+model TDT. An overview of the proposed TDAlign framework
+is shown in Figure 3.
+1) Temporal Dependencies within the Target: A fair formu-
+lation of temporal dependencies should benefit both learnabil-
+ity and generalizability in capturing these dependencies. To
+achieve this, we consider two key factors. First, in time series,
+temporally proximate time steps typically exhibit stronger
+correlations compared to those with far temporal distance [49],
+[50], [43]. Consequently, change patterns between adjacent
+time steps contain more direct and reliable information than
+those across longer intervals. Second, while some formulations
+could capture specific dependencies, such as using higher-
+order differences for complex relations, long-range intervals
+for periodic patterns [18], or frequency-domain features for
+global structures [51], they face inherent limitations. Specif-
+ically, they often incorporate strong assumptions tailored to
+specific data characteristics, limiting their transferability across
+different domains. Moreover, their increased complexity makes
+them more susceptible to overfitting spurious patterns or
+amplifying noise, which can be detrimental to the baseline
+model’s performance.
+Building upon these considerations, we formulate Tempo-
+ral Dependencies within the Target (TDT) using first-order
+differencing values [52] of the target. This formulation cap-
+tures essential local temporal dynamics while maintaining
+simplicity and broad applicability without imposing restrictive
+data-specific assumptions. Specifically, we formulate TDT as
+D= {dt+1,dt+2,···,dt+H} ∈ RH×N, where each term
+dt+i ∈RN equals to the change value between adjacent time
+steps, calculated as:
+dt+i = xt+i−xt+i−1,1 ≤i≤H. (2)
+We formulate Temporal Dependencies within the Prediction
+(TDP) as D=
+ˆ
+ˆ
+ˆ
+dt+1,
+dt+2,···
+,
+dt+H ∈RH×N, whereˆ
+dt+i
+is computed as:
+ˆ
+dt+i =
+ˆ
+xt+i−xt if i= 1,
+ˆ
+ˆ
+xt+i−
+xt+i−1 if 2 ≤i≤H. (3)
+Despite its simplicity, this formulation using first-order
+differencing values (i.e., change values between adjacent time
+steps) demonstrates greater generality and effectiveness com-
+pared to alternative formulations of temporal dependencies,
+such as higher-order differencing values, change values be-
+tween non-adjacent time steps, or frequency domain features
+(see the experiments in Section V-C for details).
+2) A Novel Loss Function for TDAlign: In order to effec-
+tively capture intricate temporal patterns of the target, a direct
+approach is to guide the model to align TDP with TDT. To
+achieve this, we propose a novel loss function, LD, which
+measures the average error between TDP and TDT. Consistent
+with the conventional forecasting objective LY (Equation 1),
+the TDT learning objective LD is computed using either MSE
+or MAE and its general formulation is expressed as:
+LD =
+1
+H
+H
+ℓ(dt+i,
+ˆ
+dt+i), (4)
+i=1
+where ℓ(·
+,·) denotes the error evaluated at a single time step.
+Notably, a key distinction is that each term in LY involves
+individual time steps, whereas each term in LD involves two
+consecutive time steps.
+3) Adaptive Loss Balancing: To integrate TDAlign with
+forecasting models, a prevalent strategy is to introduce a
+weight ρ to balance the relative importance between the
+conventional forecasting objective LY and the TDT learning
+objective LD. Thus, the overall loss function of TDAlign can
+be expressed as:
+L= ρLY + (1−ρ)LD. (5)
+While manually tuning ρ is a straightforward option, this
+process lacks flexibility and is labor-intensive. Alternatively,
+treating ρ as a trainable parameter offers a more automated
+
+--- PAGE 5 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 5
+Prediction
+First-order
+differencing
+TDP
+LTSF
+method
+Input TDT
+Target
+First-order
+differencing to get
+2
+5 4 7 9
++3 -1 +3 +2
+Sign inconsistency ratio
++ - + +
+0 0 0 1
++ - + -
+First-order differencing to get
++2 -3 +1 -2
+2
+4 1 2 0
+Fig. 3: Overview of our proposed Temporal Dependency Alignment (TDAlign) framework. First, TDAlign formulates temporal
+dependencies within the target (TDT)—denoted as D, and temporal dependencies within the prediction (TDP)—denoted as D,
+using the first-order differencing values of the target Y and the prediction Y, respectively (in green boxes). Then, TDAlign
+devises a loss LD that guides the model to align D with D for capturing temporal patterns. Finally, TDAlign calculates a
+balance weight ρ (in the orange box) to adaptively control the relative contributions of the conventional forecasting loss LY
+and the devised LD, thereby improving existing methods without introducing additional learnable parameters.
+solution. However, it cannot adaptively modulate the rela-
+tive contributions in response to evolving temporal dynamics
+within the data or the model’s varying performance across
+different training phases. To address these limitations, we
+propose an adaptive loss balancing strategy using a dynamic
+weight ρ, which is updated based on the model’s instantaneous
+performance on the TDT learning task and calculated as
+follows:
+1
+ρ=
+H
+H
+i=1
+ˆ
+(sgn(dt+i) ̸= sgn(
+dt+i)), (6)
+where (·) is the indicator function that returns 1 if the
+ˆ
+condition sgn(dt+i) ̸= sgn(
+dt+i) is true and 0 otherwise, and
+sgn(·) denotes the sign function. Consequently, ρ represents
+the sign inconsistency ratio between TDP and TDT, with
+values ranging from 0 to 1.
+The dynamic weight ρ offers several advantages: (1) Sim-
+plicity and informativeness. ρis directly computed from TDP
+and TDT without requiring additional data or complex pre-
+processing. Moreover, the sign indicates the change direction
+between adjacent time steps. Therefore, ρ can also serve as a
+metric to quantify the method’s ability to capture TDT, as
+detailed in Section V-A3. (2) Effectiveness. ρ dynamically
+adjusts the relative importance between the conventional fore-
+casting objective LY and the TDT learning objective LD based
+on the model’s current learning state. The effectiveness of ρ
+is further theoretically analyzed in Section IV and validated
+by experiments detailed in Section V-C. (3) Flexibility. The
+formulation of ρintroduces no additional learnable parameters,
+enabling TDAlign to serve as a model-agnostic framework that
+seamlessly integrates with various LTSF methods.
+The complete training procedure of TDAlign is described
+in Algorithm 1.
+Algorithm 1: Temporal Dependency Alignment
+Input: The input X ∈RL×N, the target Y ∈RH×N
+,
+the forecasting model Fwith parameters θ.
+Output: Updated model parameters θ∗
+while not converged do
+Predict Y ←Fθ(X);
+Construct D from Y using Equation 2 and
+compute D from Y using Equation 3;
+Compute LY and LD according to Equation 1 and
+Equation 4 respectively;
+Compute the weight ρ using Equation 6;
+Compute the overall loss L←ρLY + (1−ρ)LD;
+Update parameters θ←θ−η∇θL;
+end
+D. Computational Complexity Analysis
+We analyze the additional computational complexity intro-
+duced by TDAlign in terms of both time and space.
+For time complexity, TDAlign requires several additional
+computations. The calculation of D (Equation 2) and D
+(Equation 3) each incurs a time complexity of O(H). The
+computation of LD (Equation 4) and ρ (Equation 6) each
+contributes O(H) to the time complexity. The final weighted
+sum of LY and LD (Equation 5) adds a constant time O(1). In
+total, the additional time complexity of TDAlign is O(4H+1),
+simplifying to O(H) in asymptotic terms, where H denotes
+the length of the prediction.
+Regarding space complexity, TDAlign introduces only a
+constant overhead. It requires storing a few scalar values
+such as LD, ρ, and some intermediate results. Importantly,
+D and D are computed on-the-fly and discarded after their
+use in calculating LD and ρ, ensuring no contribution to the
+
+--- PAGE 6 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 6
+persistent space complexity. As a result, the additional space
+complexity of TDAlign is O(1).
+In conclusion, TDAlign is an efficient plug-and-play frame-
+work, introducing minimal computational overhead that scales
+linearly with prediction length in time complexity, while main-
+taining constant space complexity. We empirically validate
+these efficiency claims in Section V-C3.
+IV. THEORETICAL ANALYSIS
+For computational efficiency, conventional LTSF methods
+adopt non-autoregressive decoding, generating all prediction
+steps in a single forward pass. They assume temporal in-
+dependence across prediction steps and optimize solely with
+a point-wise loss function LY. However, such independence
+assumptions fundamentally neglect the temporal correlations
+inherent in time series, leading to a critical paradox: while
+these methods may achieve low numerical errors like MSE,
+they often generate predictions with unrealistic high-frequency
+fluctuations. This behavior contradicts the temporal coherence
+of real-world time series, which typically evolve through
+smooth, locally consistent transitions rather than abrupt, erratic
+variations.
+To formalize this limitation, we quantify temporal depen-
+dencies that LY fails to capture. Following the maximum
+likelihood principle, we analyze the discrepancy Ψ between
+LY and the Negative Log-Likelihood (NLL) objective under
+a first-order Markov assumption. This assumption is well-
+justified as it directly models the underlying generative process
+of many time series, where the current state predominantly
+determines the next [49]. This fundamental principle not
+only manifests as strong dependencies between adjacent time
+steps but also forms the foundational basis of autoregressive
+modeling.
+Theorem 1. Under a first-order Markov assumption,
+where p(xt+i|x<t+i,X) ≈p(xt+i|xt+i−1,X), the dis-
+crepancy Ψ between the point-wise MSE loss, i.e., LY,
+and the NLL objective is given by:
+Ψ =
+H
+i=2
+1
+1−ϕ2
+i
+ϕ2
+i(ϵ2
+i + ϵ2
+i−1)−2ϕiϵiϵi−1 , (7)
+where ϵi = xt+i−
+ˆ
+xt+i is the prediction error at step i,
+and ϕi is the partial autocorrelation coefficient between
+xt+i and xt+i−1.
+A detailed proof is provided in Appendix. Theorem 1
+reveals a key limitation of the conventional objective LY:
+failing to account for the temporal dependencies among time
+steps, mathematically quantified by the discrepancy term Ψ.
+This omission explains why models trained solely on LY tend
+to produce predictions with insufficient temporal coherence.
+However, directly optimizing Ψ is practically infeasible. The
+primary barriers are the prohibitive computational cost and
+numerical instability associated with estimating the partial
+autocorrelation coefficients, ϕi, especially for non-stationary
+time series [49], [50].
+Our proposed loss, LD, is a tractable surrogate objec-
+tive that directly addresses the above limitation. Specifically,
+ˆ
+when implemented using MSE, LD = (dt+i−
+dt+i)2 =
+((xt+i−xt+i−1)−(ˆxt+i−
+ˆ
+xt+i−1))2 = (ϵi−ϵi−1)2
+.
+By penalizing the difference between consecutive errors, LD
+mirrors the core principle of Ψ without its computational
+complexity. Therefore, LD explicitly constrains the model to
+capture step-wise temporal dynamics.
+To effectively integrate LY and LD, we propose an adaptive
+loss balancing strategy using ρ, which modulates the contribu-
+tion of each loss term according to the model’s performance
+on the TDT learning task during training.
+ˆ
+Proposition 1. Let the prediction error ei = dt+i−
+di+1
+as a zero-mean Gaussian variable with variance σ2
+e, the
+expected value of the adaptive weight ρ is given by:
+E[ρ|σ2
+e] = 1
+H
+H
+Φ−
+|dt+i|
+σe
+, (8)
+i=1
+where Φ(·) is the cumulative distribution function of the
+standard normal distribution, |dt+i|is the true change
+magnitude between xt+i and xt+i−1, and σe is the
+standard deviation of the model’s prediction error.
+A detailed proof is provided in Appendix. Proposition 1
+reveals a direct relationship between the expected dynamic
+weight, E[ρ], and the error variance, σ2
+e, which serves as
+a proxy for the model’s performance on the TDT learning
+task. This relationship dictates a dynamic balancing of the
+loss terms throughout training. Initially, when the model’s
+predictions are inaccurate, the large error variance σ2
+e leads to
+a higher E[ρ]. This prioritizes LY, thereby guiding the model
+to capture the global pattern of the target sequence. As training
+progresses, the model’s predictive accuracy improves, causing
+σ2
+e and consequently E[ρ] to decrease. This reduction grad-
+ually shifts the optimization focus towards LD, encouraging
+the refinement of predictions by capturing fine-grained local
+dynamics. In essence, ρ dynamically steers the training focus
+from learning coarse, global patterns toward capturing fine-
+grained, local details. This adaptive loss balancing facilitates
+the model to build richer sequence representations, thereby
+enhancing its generalization capabilities.
+V. EXPERIMENTS
+In this section, we conduct extensive experiments to demon-
+strate the effectiveness and generalizability of our proposed
+TDAlign. We begin with a detailed description of the ex-
+perimental setup. Subsequently, we present the main ex-
+perimental results and statistics of improvements achieved
+by integrating TDAlign into baseline methods. Furthermore,
+we conduct ablation studies to evaluate the effectiveness of
+various components of TDAlign and assess the impact of
+the formulation of temporal dependencies. Additionally, we
+perform additional investigations into the generalizability and
+robustness of TDAlign. Finally, we showcase several long-term
+forecasting instances to demonstrate that TDAlign produces
+more accurate and realistic predictions compared to baseline
+methods.
+
+--- PAGE 7 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 7
+A. Experimental Setup
+1) Datasets: We conduct experiments on seven widely used
+LTSF benchmark datasets. These multivariate datasets cover
+various real-world application scenarios, including:
+• ETT (Electricity Transformer Temperature)1: This dataset
+contains the oil temperature and six power load features
+from electricity transformers from July 2016 to July 2018.
+It can be further divided into four sub-datasets (ETTh1,
+ETTh2, ETTm1, and ETTm2) based on data collection
+granularity and regions.
+• Electricity2: This dataset collects the electricity consump-
+tion of 321 clients from 2012 to 2014.
+• Weather3: This dataset records various climate indicators
+such as temperature, humidity, and wind speed for 2020
+in Germany.
+• ILI (Influenza-Like Illness)4: This dataset describes the
+ratio of influenza-like illness patients versus the total
+patients from the Centers for Disease Control and Pre-
+vention of the United States from 2002 to 2021.
+The statistics of these datasets is summarized in Table II.
+TABLE II: Statistics of benchmark datasets.
+Dataset Variables Timesteps Granularity
+ETTh1 ETTh2 ETTm1 ETTm2 Weather Electricity ILI 7 17420 1 hour
+7 17420 1 hour
+7 69680 15 minutes
+7 69680 15 minutes
+21 52696 10 minutes
+321 26304 1 hour
+7 966 1 week
+2) Baselines: We consider six open-source state-of-the-art
+LTSF methods as baseline methods, comprising a wide variety
+of architectures:
+• DLinear[14]5: An MLP-based method that employs two
+linear layers to extract trend and seasonal features.
+• MICN[17]6: A CNN-based method that adopts down-
+sampled convolution and isometric convolution to capture
+local and global temporal features.
+• TimesNet[18]7: A CNN-based method that converts
+1D time series into 2D tensors and captures temporal
+intraperiod- and interperiod- variations using deep con-
+volutional neural networks.
+• PatchTST[20]8: A Transformer-based method that lever-
+ages the patching structure to capture local semantic in-
+formation, advancing both the performance and efficiency
+of Transformers for LTSF.
+• iTransformer[29]9: A Transformer-based method that em-
+beds time series as variate tokens, captures multivariate
+1https://github.com/zhouhaoyi/ETDataset
+2https://archive.ics.uci.edu/ml/datasets/ElectricityLoadDiagrams20112014
+3https://www.bgc-jena.mpg.de/wetter/
+4https://gis.cdc.gov/grasp/fluview/fluportaldashboard.html
+5https://github.com/cure-lab/LTSF-Linear
+6https://github.com/wanghq21/MICN
+7https://github.com/thuml/TimesNet
+8https://github.com/yuqinie98/PatchTST
+9https://github.com/thuml/iTransformer
+correlations through self-attention and extracts temporal
+dependencies using Transformer’s feed-forward network.
+• SegRNN[22]10: An RNN-based method that reintroduces
+RNN architectures to LTSF through segment-wise it-
+erations and parallel multi-step forecasting. During the
+decoding phase, it incorporates position encodings to
+implicitly learn correlations between segments.
+3) Evaluation Metrics: Following the evaluation metrics
+employed in baseline methods, we assess the forecasting
+error of the prediction using MSE and MAE. Beyond the
+conventional evaluation, we extend our assessment to the
+forecasting error of TDP, also using MSE and MAE but
+denoted as MSED and MAED for distinction. Additionally,
+we also use ρ(Equation 6) to evaluate the forecasting error of
+TDP, as defined in Equation 6. As described in Section III-C3,
+ρ represents the sign inconsistency ratio between TDP and
+TDT, and can also indicate the method’s error rate in predicting
+the change direction between adjacent time steps. Therefore,
+unless otherwise specified, MSE and MAE refer to the errors
+between Y and Y , whereas MSED, MAED, and ρspecifically
+represent the errors between D and D. All these metrics are
+non-negative, with lower values indicating better performance.
+4) Implementation Details: We conduct fair experiments to
+evaluate and demonstrate the effectiveness and flexibility of
+our proposed TDAlign. First, we strictly adhere to the consis-
+tent preprocessing procedures and data loading parameters for
+each baseline method to ensure result comparability. Based on
+the statistics of the training set, we apply z-score normalization
+to standardize the data. For dataset partitioning, we use a 6:2:2
+ratio to split the training, validation, and test sets for the four
+ETT datasets, while the other datasets follow a 7:2:1 splitting
+ratio. Second, we fully adopt the parameter configurations for
+baseline methods as described in their official code reposi-
+tories. Although all baseline methods maintain a consistent
+prediction length for each dataset, their input lengths vary. In
+Table III, we summarize the specific configurations of input
+and prediction lengths of each baseline method on different
+datasets. Third, it is worth emphasizing that we do not employ
+the Drop Last operation during testing for all experiments, as
+suggested by [53]. Finally, all experiments are implemented
+using PyTorch and conducted on the NVIDIA RTX 4090
+GPU with 24GB memory. Each experiment is repeated five
+times with different random seeds, and the mean and standard
+deviation of the results are reported.
+B. Main Results and Analysis
+We conducted extensive experiments encompassing seven
+real-world benchmark datasets, six baseline methods, and four
+different prediction lengths for each dataset, resulting in 168
+experimental configurations.
+Table IV presents a detailed comparison of the forecast-
+ing errors (MSE and MAE) between baseline methods and
+TDAlign. As shown in this table, first, we can clearly observe
+that our proposed TDAlign framework improves baseline
+methods by a significant margin in most cases, showcasing
+10https://github.com/lss-1138/SegRNN
+
+--- PAGE 8 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 8
+TABLE III: Input and prediction lengths (L and H) of various baseline methods on different datasets.
+Method ILI dataset Other datasets
+L→H L→H
+SegRNN DLinear, PatchTST iTransformer, MICN, TimesNet 60 →{24, 36, 48, 60} 104 →{24, 36, 48, 60} 36 →{24, 36, 48, 60} 720 →{96, 192, 336, 720}
+336 →{96, 192, 336, 720}
+96 →{96, 192, 336, 720}
+TABLE IV: Comparison of forecasting errors between baseline methods and TDAlign. Results are averaged over 5 runs, with
+better performance highlighted in bold. “Avg error” represents the average error of each baseline method over 7 datasets.
+Architecture CNN-based MLP-based
+Method Metric MICN +TDAlign TimesNet +TDAlign MSE MAE MSE MAE MSE MAE MSE MAE DLinear +TDAlign
+MSE MAE MSE MAE
+ETTh1
+96 192 336 720 0.417±0.014 0.442±0.011 0.375±0.001 0.398±0.001 0.483±0.010 0.485±0.005 0.416±0.006 0.426±0.002 0.581±0.037 0.559±0.021 0.445±0.003 0.448±0.002 0.689±0.092 0.633±0.049 0.533±0.008 0.524±0.005 0.406±0.011 0.424±0.007 0.384±0.003 0.396±0.001 0.458±0.012 0.453±0.007 0.438±0.012 0.429±0.007 0.508±0.017 0.479±0.010 0.474±0.011 0.449±0.007 0.516±0.010 0.493±0.006 0.499±0.012 0.481±0.009 0.376±0.005 0.399±0.006 0.362±0.000 0.384±0.000
+0.407±0.003 0.416±0.003 0.400±0.000 0.407±0.000
+0.490±0.041 0.485±0.033 0.431±0.000 0.427±0.000
+0.498±0.021 0.508±0.015 0.452±0.000 0.473±0.000
+ETTh2
+96 192 336 720 0.313±0.012 0.369±0.013 0.294±0.002 0.347±0.002 0.422±0.015 0.445±0.011 0.384±0.005 0.406±0.003 0.693±0.090 0.584±0.046 0.446±0.008 0.451±0.003 0.853±0.046 0.667±0.023 0.635±0.025 0.563±0.009 0.321±0.006 0.363±0.003 0.305±0.007 0.348±0.005 0.411±0.011 0.417±0.007 0.390±0.006 0.397±0.004 0.467±0.016 0.460±0.011 0.429±0.012 0.433±0.009 0.466±0.025 0.469±0.015 0.422±0.012 0.437±0.007 0.294±0.006 0.357±0.005 0.278±0.000 0.334±0.000
+0.376±0.005 0.412±0.005 0.354±0.000 0.386±0.000
+0.458±0.010 0.466±0.005 0.411±0.000 0.430±0.000
+0.714±0.019 0.601±0.006 0.582±0.000 0.531±0.000
+ETTm1
+96 192 336 720 0.312±0.003 0.363±0.004 0.301±0.002 0.339±0.001 0.358±0.004 0.393±0.006 0.348±0.003 0.369±0.004 0.401±0.006 0.424±0.007 0.382±0.005 0.396±0.006 0.470±0.013 0.473±0.012 0.451±0.008 0.445±0.009 0.335±0.004 0.375±0.002 0.331±0.004 0.361±0.003 0.395±0.011 0.405±0.007 0.376±0.006 0.385±0.005 0.420±0.009 0.423±0.003 0.402±0.002 0.401±0.002 0.486±0.010 0.457±0.004 0.463±0.002 0.434±0.002 0.301±0.001 0.345±0.002 0.292±0.000 0.333±0.000
+0.336±0.001 0.367±0.001 0.331±0.000 0.356±0.000
+0.371±0.003 0.389±0.004 0.365±0.000 0.376±0.000
+0.426±0.002 0.422±0.003 0.420±0.000 0.411±0.000
+ETTm2
+96 192 336 720 0.176±0.000 0.273±0.001 0.171±0.001 0.259±0.001 0.266±0.011 0.342±0.011 0.233±0.003 0.303±0.003 0.321±0.025 0.377±0.023 0.294±0.006 0.345±0.005 0.466±0.033 0.468±0.021 0.391±0.013 0.408±0.010 0.187±0.002 0.266±0.001 0.181±0.002 0.257±0.001 0.254±0.002 0.309±0.001 0.246±0.002 0.299±0.001 0.316±0.005 0.346±0.003 0.309±0.002 0.338±0.001 0.425±0.005 0.408±0.002 0.417±0.006 0.401±0.003 0.170±0.002 0.264±0.002 0.164±0.000 0.247±0.000
+0.229±0.005 0.306±0.007 0.221±0.000 0.289±0.000
+0.288±0.005 0.349±0.007 0.278±0.000 0.332±0.000
+0.438±0.072 0.442±0.042 0.377±0.000 0.399±0.000
+Electricity
+96 192 336 720 0.161±0.002 0.268±0.002 0.156±0.001 0.258±0.001 0.176±0.002 0.283±0.002 0.173±0.003 0.272±0.002 0.196±0.004 0.306±0.005 0.184±0.004 0.284±0.004 0.216±0.004 0.324±0.005 0.212±0.006 0.308±0.004 0.168±0.003 0.272±0.003 0.171±0.003 0.267±0.003 0.186±0.003 0.287±0.003 0.182±0.003 0.278±0.003 0.200±0.005 0.301±0.005 0.236±0.024 0.313±0.016 0.231±0.008 0.324±0.006 0.292±0.008 0.354±0.007 0.140±0.000 0.237±0.000 0.141±0.000 0.235±0.000
+0.154±0.000 0.250±0.000 0.154±0.000 0.247±0.000
+0.169±0.000 0.268±0.000 0.170±0.000 0.263±0.000
+0.204±0.000 0.301±0.000 0.204±0.000 0.294±0.000
+ILI
+24 36 48 60 2.760±0.025 1.151±0.008 2.546±0.038 1.059±0.010 2.761±0.049 1.140±0.013 2.615±0.046 1.072±0.011 2.778±0.056 1.133±0.015 2.680±0.043 1.078±0.009 2.879±0.047 1.150±0.010 2.708±0.028 1.085±0.006 2.336±0.359 0.939±0.044 2.112±0.192 0.901±0.035 2.493±0.074 0.994±0.017 2.167±0.116 0.905±0.024 2.379±0.069 0.948±0.019 2.168±0.040 0.889±0.009 2.196±0.100 0.962±0.024 2.113±0.087 0.895±0.020 2.265±0.064 1.048±0.027 2.174±0.003 1.001±0.001
+2.251±0.107 1.064±0.049 2.091±0.003 0.995±0.001
+2.302±0.021 1.082±0.007 2.064±0.006 1.000±0.001
+2.435±0.024 1.120±0.009 2.124±0.009 1.029±0.003
+Weather
+96 192 336 720 0.170±0.003 0.235±0.006 0.158±0.001 0.198±0.001 0.222±0.006 0.284±0.007 0.207±0.001 0.247±0.001 0.278±0.014 0.339±0.020 0.252±0.004 0.282±0.003 0.336±0.014 0.376±0.017 0.311±0.002 0.328±0.003 0.172±0.002 0.222±0.001 0.170±0.001 0.214±0.002 0.235±0.004 0.273±0.004 0.225±0.003 0.261±0.002 0.285±0.003 0.306±0.002 0.281±0.003 0.300±0.003 0.360±0.002 0.355±0.001 0.355±0.002 0.349±0.001 0.175±0.001 0.238±0.003 0.173±0.000 0.217±0.000
+0.216±0.001 0.274±0.001 0.213±0.000 0.255±0.000
+0.262±0.002 0.313±0.003 0.258±0.000 0.292±0.000
+0.325±0.001 0.364±0.001 0.320±0.000 0.342±0.000
+Avg error 0.720 0.510 0.654 0.461 0.629 0.455 0.591 0.435 0.610 0.467 0.564 0.439
+Architecture Transformer-based RNN-based
+Method Metric PatchTST +TDAlign iTransformer +TDAlign MSE MAE MSE MAE MSE MAE MSE MAE SegRNN +TDAlign
+MSE MAE MSE MAE
+ETTh1
+96 192 336 720 0.380±0.001 0.402±0.001 0.373±0.001 0.396±0.001 0.412±0.000 0.420±0.000 0.409±0.001 0.417±0.001 0.436±0.003 0.437±0.003 0.433±0.001 0.431±0.001 0.453±0.003 0.469±0.002 0.433±0.002 0.453±0.002 0.387±0.001 0.405±0.001 0.375±0.001 0.389±0.000 0.441±0.002 0.436±0.001 0.426±0.001 0.420±0.001 0.491±0.004 0.461±0.003 0.469±0.001 0.442±0.001 0.511±0.010 0.494±0.006 0.460±0.001 0.460±0.001 0.351±0.001 0.382±0.000 0.349±0.000 0.380±0.000
+0.391±0.001 0.407±0.001 0.384±0.001 0.403±0.000
+0.423±0.006 0.426±0.004 0.409±0.002 0.418±0.001
+0.446±0.007 0.456±0.005 0.445±0.010 0.452±0.006
+ETTh2
+96 192 336 720 0.275±0.001 0.338±0.001 0.277±0.001 0.332±0.000 0.340±0.001 0.380±0.001 0.347±0.002 0.376±0.001 0.364±0.003 0.398±0.001 0.367±0.004 0.395±0.002 0.390±0.002 0.427±0.002 0.388±0.003 0.420±0.002 0.300±0.002 0.351±0.001 0.290±0.002 0.337±0.001 0.380±0.002 0.399±0.001 0.367±0.001 0.386±0.000 0.423±0.002 0.432±0.001 0.417±0.001 0.424±0.001 0.431±0.004 0.448±0.002 0.419±0.001 0.438±0.000 0.274±0.001 0.329±0.001 0.273±0.003 0.327±0.001
+0.340±0.002 0.373±0.001 0.333±0.003 0.368±0.002
+0.386±0.006 0.409±0.004 0.368±0.009 0.397±0.004
+0.406±0.004 0.432±0.003 0.384±0.003 0.417±0.002
+ETTm1
+96 192 336 720 0.290±0.001 0.342±0.001 0.287±0.004 0.327±0.003 0.332±0.002 0.369±0.001 0.336±0.006 0.358±0.001 0.366±0.001 0.391±0.001 0.360±0.006 0.378±0.003 0.417±0.003 0.423±0.002 0.413±0.005 0.410±0.002 0.341±0.003 0.376±0.002 0.329±0.001 0.355±0.001 0.381±0.001 0.394±0.001 0.381±0.001 0.381±0.001 0.420±0.001 0.419±0.001 0.418±0.002 0.407±0.001 0.489±0.001 0.457±0.001 0.489±0.002 0.448±0.001 0.284±0.001 0.335±0.001 0.278±0.001 0.333±0.001
+0.320±0.001 0.360±0.001 0.317±0.001 0.359±0.001
+0.351±0.001 0.383±0.001 0.346±0.002 0.381±0.001
+0.410±0.003 0.417±0.001 0.399±0.002 0.414±0.001
+ETTm2
+96 192 336 720 0.164±0.001 0.253±0.001 0.164±0.003 0.246±0.002 0.221±0.001 0.292±0.001 0.220±0.002 0.286±0.002 0.276±0.001 0.329±0.001 0.269±0.004 0.321±0.002 0.367±0.001 0.384±0.001 0.361±0.002 0.379±0.003 0.184±0.000 0.269±0.001 0.183±0.000 0.263±0.000 0.252±0.001 0.313±0.001 0.250±0.000 0.306±0.000 0.315±0.001 0.352±0.001 0.311±0.000 0.345±0.000 0.413±0.001 0.406±0.001 0.412±0.001 0.401±0.001 0.158±0.000 0.241±0.000 0.156±0.000 0.240±0.000
+0.215±0.001 0.283±0.000 0.211±0.001 0.280±0.001
+0.263±0.001 0.317±0.000 0.260±0.002 0.315±0.002
+0.333±0.001 0.369±0.001 0.329±0.002 0.367±0.001
+Electricity
+96 192 336 720 0.130±0.000 0.223±0.000 0.130±0.000 0.216±0.000 0.149±0.001 0.241±0.001 0.147±0.000 0.232±0.000 0.166±0.000 0.260±0.000 0.162±0.000 0.247±0.000 0.204±0.001 0.293±0.001 0.197±0.000 0.279±0.000 0.148±0.000 0.240±0.000 0.148±0.000 0.234±0.000 0.165±0.001 0.256±0.001 0.164±0.001 0.248±0.001 0.178±0.001 0.270±0.001 0.177±0.001 0.263±0.001 0.214±0.006 0.302±0.005 0.210±0.001 0.292±0.000 0.129±0.000 0.220±0.000 0.125±0.000 0.214±0.000
+0.150±0.000 0.240±0.000 0.148±0.001 0.237±0.001
+0.167±0.000 0.258±0.000 0.166±0.000 0.257±0.000
+0.201±0.001 0.290±0.000 0.200±0.001 0.289±0.001
+ILI
+24 36 48 60 2.010±0.112 0.896±0.048 1.826±0.083 0.826±0.029 1.886±0.062 0.888±0.032 1.783±0.087 0.846±0.032 1.780±0.108 0.898±0.027 1.767±0.144 0.859±0.039 1.794±0.056 0.905±0.011 1.780±0.068 0.862±0.017 2.356±0.022 0.952±0.008 2.173±0.182 0.901±0.026 2.238±0.034 0.960±0.006 1.982±0.048 0.871±0.010 2.268±0.057 0.971±0.015 2.019±0.011 0.872±0.003 2.289±0.026 0.987±0.004 2.058±0.020 0.889±0.005 1.748±0.049 0.764±0.015 1.756±0.090 0.790±0.026
+1.700±0.063 0.772±0.018 1.636±0.061 0.773±0.009
+1.735±0.021 0.776±0.009 1.719±0.068 0.799±0.015
+1.709±0.051 0.788±0.015 1.698±0.040 0.795±0.009
+Weather
+96 192 336 720 0.151±0.000 0.199±0.000 0.150±0.000 0.185±0.000 0.195±0.001 0.241±0.001 0.194±0.000 0.228±0.000 0.248±0.001 0.282±0.001 0.247±0.001 0.269±0.000 0.321±0.001 0.335±0.001 0.322±0.000 0.324±0.000 0.175±0.001 0.216±0.001 0.168±0.001 0.202±0.001 0.224±0.001 0.257±0.001 0.219±0.001 0.247±0.001 0.281±0.001 0.299±0.001 0.277±0.001 0.291±0.000 0.358±0.001 0.350±0.001 0.356±0.001 0.343±0.000 0.142±0.000 0.182±0.000 0.142±0.000 0.183±0.001
+0.186±0.000 0.227±0.000 0.186±0.000 0.226±0.000
+0.236±0.000 0.268±0.000 0.235±0.000 0.267±0.000
+0.309±0.000 0.319±0.000 0.308±0.001 0.320±0.001
+Avg error 0.518 0.418 0.505 0.404 0.609 0.445 0.570 0.423 0.492 0.394 0.484 0.393
+
+--- PAGE 9 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 9
+TABLE V: Averaged performance improvement of TDAlign over 7 datasets, derived from Table IV and Appendix Tables.
+Values in parentheses indicate the count of cases showing improvement. For each metric, “Avg improvement” represents the
+average improvement over 6 baseline methods, and “Count” indicates the total number of cases showing a strict improvement
+(excluding ties).
+Method ∆MSE ∆MAE ∆MSED ∆MAED ∆ρ
+MICN TimesNet DLinear PatchTST iTransformer SegRNN Avg improvement (Count) +9.19% (28) +9.72% (28) +9.60% (26) +7.70% (28) +9.03% (28)
++6.10% (25) +4.38% (26) +15.78% (27) +11.99% (28) +11.32% (28)
++7.42% (24) +6.13% (28) +4.57% (18) +4.80% (26) +4.56% (26)
++2.58% (21) +3.56% (28) +9.05% (24) +8.71% (28) +9.73% (28)
++6.49% (25) +4.95% (28) +11.68% (26) +11.45% (28) +12.17% (28)
++1.47% (25) +0.20% (22) +5.72% (24) +3.79% (26) +6.11% (28)
++5.54% (148) +4.82% (160) +9.40% (145) +8.07% (164) +8.82% (166)
+TABLE VI: Averaged performance improvement of TDAlign
+over 6 baseline methods, derived from Table IV. A smaller
+ADF test statistic indicates a more stationary time series
+dataset.
+TABLE VII: Analysis of the impact of LD and ρon the ETTh1
+dataset, with the iTransformer as the baseline method. The best
+performances are highlighted in bold.
+H Setting MSE MAE
+Dataset ADF test statistic ∆MSE ∆MAE
+Weather ETTm1 Electricity ETTh1 ETTm2 ILI ETTh2 -26.68 +2.28% +5.58%
+-14.98 +2.13% +3.59%
+-8.44 -0.70% +2.11%
+-5.91 +6.29% +5.60%
+-5.66 +3.65% +3.92%
+-5.33 +6.39% +5.26%
+-4.13 +6.85% +5.49%
+96
+1⃝baseline only 2⃝+ LD 3⃝+ ρ 4⃝+ LD + α 5⃝+ LD + ρ (TDAlign) 0.387±0.001 0.405±0.001
+0.377±0.002 0.391±0.000
+0.387±0.001 0.399±0.001
+0.378±0.001 0.391±0.001
+0.375±0.001 0.389±0.000
+192
+1⃝baseline only 2⃝+ LD 3⃝+ ρ 4⃝+ LD + α 5⃝+ LD + ρ (TDAlign) 0.441±0.002 0.436±0.001
+0.430±0.001 0.422±0.001
+0.438±0.001 0.428±0.001
+0.430±0.002 0.423±0.001
+0.426±0.001 0.420±0.001
+its effectiveness and generalizability. Notably, TDAlign im-
+proves MICN’s performance across all prediction lengths and
+datasets. Second, TDAlign contributes to more stable perfor-
+mance, where it shows smaller standard deviations compared
+to baseline methods in most cases. For instance, DLinear
+shows non-zero standard deviations across six datasets except
+for the Electricity dataset, whereas TDAlign demonstrates zero
+standard deviations on six datasets and exhibits non-zero but
+significantly smaller standard deviations on the ILI dataset
+compared to DLinear. Third, implicit learning is insufficient to
+capture TDT, as demonstrated by SegRNN, which maintains
+sequential order through position embeddings yet still benefits
+from TDAlign.
+Table V presents statistics of improvements achieved by
+TDAlign with six baseline methods. For each baseline method
+and evaluation metric, we report the average percentage im-
+provement over seven datasets and the count of cases showing
+improvement. The statistical results demonstrate that our pro-
+posed TDAlign framework consistently boosts the forecasting
+performance of six baseline methods in terms of both the TDP
+and prediction by a large margin. For TDP, the improvements
+range from 4.56% to 12.17% in ρ, 4.57% to 15.78% in
+MSED, and 3.79% to 11.90% in MAED. For the prediction,
+the improvements range from 1.47% to 9.19% in MSE and
+0.20% to 9.72% in MAE. Moreover, out of the 168 total cases,
+TDAlign demonstrates improvements in 166 cases for ρ, 145
+for MSED, 164 for MAED, 148 for MSE, and 160 for MAE.
+Table VI presents the average performance improvement
+conferred by TDAlign across six baseline methods for each
+dataset. As shown in the table, TDAlign demonstrates consis-
+tent performance improvements across all datasets, with par-
+ticularly pronounced gains on non-stationary datasets. These
+336
+1⃝baseline only 2⃝+ LD 3⃝+ ρ 4⃝+ LD + α 5⃝+ LD + ρ (TDAlign) 0.491±0.004 0.461±0.003
+0.473±0.001 0.445±0.001
+0.484±0.002 0.454±0.002
+0.473±0.001 0.445±0.001
+0.469±0.001 0.442±0.001
+720
+1⃝baseline only 2⃝+ LD 3⃝+ ρ 4⃝+ LD + α 5⃝+ LD + ρ (TDAlign) 0.511±0.010 0.494±0.006
+0.470±0.009 0.466±0.007
+0.482±0.010 0.476±0.006
+0.471±0.009 0.466±0.007
+0.460±0.001 0.460±0.001
+datasets (e.g., ETTh1, ETTh2, ETTm2, and ILI) exhibit non-
+stationary characteristics, as confirmed by the Augmented
+Dickey-Fuller (ADF) test [54]. These series, characterized by
+time-varying statistical properties, pose a significant challenge
+as their underlying dynamics are constantly evolving. This
+is precisely where TDAlign offers a crucial advantage. By
+explicitly constraining the model to capture local step-wise
+changes, it equips the baseline methods with the capability to
+better adapt to these non-stationarities, leading to substantial
+performance improvements. Specifically, averaged over all ex-
+perimental prediction lengths and baseline methods, TDAlign
+achieves MSE and MAE reductions of 6.85% and 5.49% on
+ETTh2, 6.29% and 5.60% on ETTh1, 3.65% and 3.92% on
+ETTm2, and 6.39% and 5.26% on ILI, respectively.
+C. Ablation Studies
+We conduct ablation experiments on the ETTh1 dataset to
+assess the effectiveness of devised components in TDAlign and
+its computational efficiency. All experiments use iTransformer
+as the baseline method and are repeated five times with
+different random seeds.
+
+--- PAGE 10 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 10
+0.55
+0.50
+MSE
+0.45
+0.40
+0.35
+0.30
+=1 (Ours)
+=2
+=3
+=4
+0.50
+0.48
+0.46
+0.44
+MSE
+0.42
+0.40
+0.38
+0.36
+k=1 (Ours)
+k=6
+k=12
+k=24
+k=48
+0.52
+0.50
+0.48
+0.46
+MSE
+0.44
+0.42
+0.40
+0.38
+0.36
+baseline only
++ FreDFbest
++ TDAlign
+96 192 336 Length of prediction (H)
+720
+96 192 Length of 336 prediction 720
+96 (H)
+Length 192 336 of prediction (H)
+720
+(a) Using τ-order differencing values.
+(b) Using separated change values between time by the interval k.
+Fig. 4: Ablation of temporal dependency formulations on the ETTh1 dataset, steps
+(c) Using FreDF [51].
+with the iTransformer frequency domain features, i.e.
+as the baseline method.
+1) Effectiveness of LD and ρ: Our TDAlign contains two
+key components, including a new loss function LD for guiding
+the model to capture TDT, as well as an adaptive loss
+balancing strategy using a weight ρfor dynamically adjusting
+the relative importance between the conventional optimization
+objective and the TDT learning objective. We analyze their
+impact through experiments with five different settings:
+1⃝ baseline only, where the overall loss is L= LY.
+2⃝baseline with LD, where the overall loss is L= LY+LD.
+3⃝baseline with ρ, where the overall loss is L= ρLY.
+4⃝baseline with LD and α (i.e., replacing ρ by a learning
+weight α), where the overall loss is L= αLY + (1−
+α)LD.
+5⃝baseline with TDAlign, where the overall loss is L=
+ρLY + (1−ρ)LD.
+The results are presented in Table VII, from which we
+observe that: First, TDAlign significantly improves the fore-
+casting performance of iTransformer across all four prediction
+lengths, as shown by the comparison between 1⃝ and 5⃝.
+Second, learning TDT is crucial for improving forecasting
+performance. Specifically, 2⃝enables the model to account
+for the change value between adjacent time steps when fore-
+casting, while 3⃝enables the model to consider the change
+direction between adjacent time steps when forecasting. Both
+settings have superior forecasting performance compared to
+the baseline method, which overlooks internal correlations
+across multiple steps. Third, our proposed new loss function
+has a more significant impact on TDAlign’s performance than
+our adaptive loss balancing strategy, where 2⃝outperforms
+3⃝ by a large margin. Fourth, our proposed adaptive loss
+balancing strategy effectively controls the relative importance
+between the conventional optimization objective and the TDT
+learning objective. Specifically, by incorporating ρ, 5⃝outper-
+forms 2⃝, which only incorporates LD, and 4⃝, where ρ is
+replaced by a learning weight α.
+2) Comparison of the Formulation of Temporal Dependen-
+cies: As shown in Figure 4, we evaluate our choice of using
+first-order differencing values (i.e., change values between
+adjacent time steps) to formulate temporal dependencies by
+comparing it against three alternative formulations:
+• Using τ-order differencing values to capture more com-
+plex relations. We experiment with τ ∈{1,2,3,4}.
+• Using change values between time steps separated by an
+interval k to capture periodic patterns. We experiment
+with k∈{1,6,12,24,48}.
+• Using frequency domain features to capture global struc-
+tures, as exemplified by the recent work FreDF [51]. As
+noted in the original work, FreDF necessitates manual
+tuning of the relative weight to balance the loss terms,
+with optimal values varying across datasets and prediction
+lengths. To ensure a fair comparison, we experiment with
+an exhaustive grid search over {0.1,0.2,...,1.0} and
+report its best-performing results, denoted as FreDFbest.
+The results in Figure 4(a) show that using first-order dif-
+ferencing values (i.e., τ = 1) achieves the best performance,
+with performance degrading as τ increases. Although higher-
+order differencing values represent more complex temporal
+dependencies, they may not provide substantial additional
+information compared to first-order differencing values. In-
+stead, they tend to overshadow lower-order dependency in-
+formation and over-constrain the model’s learning, thereby
+compromising its learning and generalization ability. More-
+over, since each d(τ)
+t+i involves more time steps, higher-order
+differencing values become more sensitive to noise, leading
+to degraded model performance. The results in Figure 4(b)
+indicate that using change values between adjacent time steps
+(i.e., k = 1) yields the best performance. This phenomenon
+can be attributed to the fact that as k increases, the corre-
+lation between xt+i and xt+i+k typically weakens. Learning
+unreliable temporal dependency information adversely affects
+model performance. The results in Figure 4(b) further validate
+the effectiveness of our temporal dependency formulation.
+Although learning intricate correlations from the frequency
+domain yields substantial improvements, FreDF requires labor-
+intensive searching for the optimal relative weight. In con-
+trast, our approach demonstrates superior performance while
+possessing greater flexibility in diverse forecasting scenarios.
+These results demonstrate that using first-order differencing
+values (i.e., change values between adjacent time steps) to
+formulate temporal dependencies is simple yet effective.
+3) Computational Cost: The computational cost of
+TDAlign is presented in Table VIII. As shown in the table,
+TDAlign maintains the same number of learnable param-
+eters (K) and multiply-accumulate operations (MACs) as
+the baseline method across various time series lengths. The
+only overhead introduced by TDAlign is a slight increase
+
+--- PAGE 11 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 11
+0.395
+0.390
+MSE
+0.385
+0.380
+0.375
+iTransformer
++ TDAlign
+iTransformer
++ TDAlign
+0.480
+0.470
+0.460
+MSE
+0.450
+0.440
+0.430
+0.420
+0.410
+DLinear
++ TDAlign
+0.740
+0.720
+0.700
+0.680
+MSE
+0.660
+0.640
+0.620
+0.600
+0.580
+DLinear
++ TDAlign
+0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8
+Noise variance
+0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8
+Noise variance
+0.445
+0.440
+MSE
+0.435
+0.430
+0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8
+Noise variance
+0.425
+0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8
+Noise variance
+(a) ETTh1, L= 96, H = 96
+(b) ETTh1, L= 96, H = 192
+(c) ETTh2, L= 336, H = 336
+(d) ETTh2, L= 336, H = 720
+Fig. 5: Robustness of TDAlign under Gaussian Noise with varying variances. (a)-(b) use iTransformer as the baseline method,
+(c)-(d) use DLinear as the baseline method.
+baseline only
++ TDAlign
+Y
+0.7
+0.6
+0.5
+0.4
+0.3
+D
+0.5
+0.4
+0.4
+0.3
+0.2
+0.2
+0.2
+0.1
+baseline only
++ TDAlign
+48
+46
+44
+(\%)
+42
+40
+38
+36
+34
+32
+baseline only
++ TDAlign
+baseline only
+baseline +
+baseline + TDAlign
+0 30 60 90 120 150 180 210 240 270
+Iteration
+0 30 60 90 120 150 180 210 240 270
+Iteration
+0 30 60 90 120 150 180 210 240 270
+Iteration
+(a) Evolution of LY.
+(b) Evolution of LD.
+(c) Evolution of ρ.
+Epoch
+(d) Validation MSED and ρ.
+Fig. 6: Learning curves of TDAlign on the ETTh1 dataset, with iTransformer as the baseline method.
+TABLE VIII: Computational cost of TDAlign on the ETTh1
+dataset, with iTransformer as the baseline method.
+H Method Learnable params MACs Training time
+(K) (MB) (seconds/epoch)
+96 baseline +TDAlign 841.568 295.928 4.460
++ 0 + 0 + 0.189
+192 baseline +TDAlign 866.240 304.579 4.647
++ 0 + 0 + 0.053
+336 baseline +TDAlign 3379.024 1188.758 4.679
++ 0 + 0 + 0.197
+720 baseline 3576.016 1257.964 4.524
++TDAlign + 0 + 0 + 0.002
+in training time per epoch. These statistics demonstrate that
+TDAlign achieves the aforementioned substantial performance
+improvements while incurring only a negligible additional
+computational overhead, making it a highly efficient module
+that can be integrated with baseline methods for effective TDT
+modeling.
+D. Additional Experiments
+1) Effectiveness on LLM-based Methods: To evaluate the
+generalizability of TDAlign to Large Language Model (LLM)
+based methods, we apply it to two state-of-the-art forecasters:
+TimesFM (the 500M version) [55] and Time-LLM (the base
+version) [56]. We assess their performance under a full-shot
+fine-tuning setting for LTSF, repeating each experiment three
+times to ensure reliable results.
+As presented in Table IX, TDAlign yields consistent and
+substantial performance gains for both models across multiple
+datasets and prediction horizons. This underscores the broad
+applicability of TDAlign as a plugin for diverse forecasting
+architectures, including large-scale pre-trained models.
+2) Robustness to Noise: To examine the robustness of
+TDAlign to noise, we inject Gaussian noise with varying
+variances into the training set as in [57]. We assess the
+performance using two baseline methods: iTransformer on
+the ETTh1 dataset with H ∈{96,192}, and DLinear on the
+ETTh2 dataset with H ∈{336,720}.
+Figure 5 demonstrates that TDAlign consistently outper-
+forms baseline methods across all experimental noise levels.
+Specifically, by learning local temporal dependencies and
+adaptively adjusting the relative weight between loss terms,
+TDAlign delivers a robust performance advantage, even under
+high-noise conditions. Simple models such as DLinear benefit
+more from the explicit modeling of TDT than more com-
+plex architectures like iTransformer. Additionally, we observe
+that TDAlign’s performance advantage over baseline methods
+becomes less pronounced as noise levels increase, reflecting
+the inherent challenges of learning reliable temporal patterns
+in noisy data. However, given that our tested noise levels
+already represent substantial perturbations rarely encountered
+in practical time series applications, TDAlign maintains its
+practical robustness and applicability in real-world scenarios.
+E. Visualization
+1) Training Process Analysis: To provide an intuitive un-
+derstanding of the training process of TDAlign, Figure 6
+illustrates its learning curves on the ETTh1 dataset, using
+iTransformer as the baseline method with input and prediction
+lengths of 96. Subfigures (a-c) depict the evolution of the con-
+ventional forecasting objective LY, the TDT learning objective
+LD, and the adaptive weight ρwithin the first training epoch.
+Particularly, ρ not only acts as an adaptive weight to balance
+the two objectives but also serves as a metric representing the
+sign inconsistency ratio. Subfigure (d) tracks the validation
+metric MSED and the value of ρ across all epochs for three
+distinct experimental settings:
+1⃝baseline only, where the overall loss is L= LY.
+2⃝baseline with LD, where the overall loss is L= LY+LD.
+
+--- PAGE 12 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 12
+Value
+Value
+2.0
+1.5
+1.0
+0.5
+0.0
+0.5
+0.6
+0.8
+1.0
+1.2
+1.4
+1.6
+1.8
+2.0
+2.2
+Ground truth
+MICN
++TDAlign
+0 50 100 150 200 250 300 350
+Electricity, L=96, H=336
+Ground truth
+MICN
++TDAlign
+2
+1
+Value
+0
+1
+2
+3
+1.0
+1.2
+Value
+1.4
+1.6
+1.8
+2.0
+Ground truth
+TimesNet
++TDAlign
+0 25 50 75 100 125 150 175 200
+ETTm1, L=96, H=192
+Value
+Value
+Ground truth
+TimesNet
++TDAlign
+0.4
+0.6
+0.8
+1.0
+1.2
+1.4
+1.6
+1.8
+0.5
+1.0
+1.5
+2.0
+2.5
+Ground truth
+DLinear
++TDAlign
+0 50 100 150 200 250 300 350
+ETTh1, L=336, H=336
+Ground truth
+DLinear
++TDAlign
+0 25 50 75 100 125 150 175 200
+ETTm2, L=96, H=192
+0 20 40 60 80
+ETTm2, L=96, H=96
+0 100 200 300 400 500 600 700
+ETTm2, L=336, H=720
+(a) MICN
+(b) TimesNet
+(c) DLinear
+Value
+Value
+3.4
+3.3
+3.2
+3.1
+3.0
+2.9
+3.0
+3.2
+3.4
+3.6
+3.8
+4.0
+Value
+Ground truth
+PatchTST
++TDAlign
+0 5 10 15 20
+ILI, L=104, H=24
+Ground truth
+PatchTST
++TDAlign
+0.9
+1.0
+1.1
+1.2
+1.3
+1.4
+1.5
+1.6
+4
+3
+Value
+2
+1
+0
+1
+Ground truth
+iTransformer
++TDAlign
+Value
+1.5
+1.0
+0.5
+0.0
+0.5
+1.0
+1.5
+2.0
+Ground truth
+SegRNN
++TDAlign
+0 20 40 60 80
+Weather, L=96, H=96
+0 50 100 150 200 250 300 350
+ETTh2, L=720, H=336
+Ground truth
+iTransformer
++TDAlign
+Value
+3.0
+2.5
+2.0
+1.5
+1.0
+0.5
+0.0
+0.5
+1.0
+Ground truth
+SegRNN
++TDAlign
+0 20 40 60 80
+Weather, L=336, H=96
+0 10 20 30 40
+ILI, L=36, H=48
+0 20 40 60 80
+Electricity, L=720, H=96
+(d) PatchTST
+(e) iTransformer
+(f) SegRNN
+Fig. 7: Comparison of long-term time series forecasting results between our TDAlign and six baseline methods.
+TABLE IX: Effectiveness of our TDAlign over different LLM-based baselines. Results are averaged over 3 runs, with better
+performance highlighted in bold.
+Architecture LLM-based
+Method Metric TimesFM +TDAlign Time-LLM +TDAlign
+MSE MAE MSE MAE MSE MAE MSE MAE
+ETTh1
+96 192 336 720 0.536±0.021 0.496±0.004 0.511±0.013 0.466±0.005 0.559±0.021 0.508±0.002 0.540±0.011 0.484±0.004 0.563±0.020 0.512±0.006 0.544±0.011 0.491±0.004 0.539±0.028 0.516±0.014 0.529±0.014 0.502±0.005 0.407±0.001 0.426±0.003 0.401±0.006 0.414±0.005
+0.447±0.001 0.454±0.001 0.423±0.011 0.429±0.006
+0.462±0.010 0.467±0.007 0.436±0.005 0.444±0.003
+0.511±0.024 0.506±0.015 0.452±0.010 0.478±0.008
+ETTh2
+96 192 336 720 0.358±0.031 0.397±0.021 0.323±0.008 0.360±0.003 0.421±0.030 0.433±0.020 0.380±0.016 0.401±0.001 0.429±0.017 0.448±0.014 0.404±0.007 0.423±0.003 0.476±0.035 0.475±0.023 0.443±0.010 0.462±0.009 0.304±0.007 0.363±0.004 0.294±0.014 0.355±0.010
+0.363±0.005 0.393±0.003 0.342±0.003 0.384±0.004
+0.381±0.006 0.412±0.003 0.362±0.008 0.399±0.004
+0.414±0.005 0.447±0.005 0.389±0.005 0.430±0.006
+Avg error 0.485 0.473 0.459 0.449 0.411 0.434 0.387 0.417
+3⃝ baseline with TDAlign, where the overall loss is L=
+ρLY + (1−ρ)LD.
+Figure 6 (a–c) reveals two key insights into the benefits of
+TDAlign. First, TDAlign significantly enhances TDT learning,
+as evidenced by its ability to achieve substantially lower LD
+and ρ values compared to the baseline method, while main-
+taining comparable primary forecasting performance (LY).
+Second, the proposed dynamic weight ρ effectively balances
+and steers the training process toward more efficient learning,
+as reflected in the faster convergence of both LD and ρ for
+
+--- PAGE 13 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 TDAlign.
+From validation curves in Figure 6 (d), we observe the
+following: First, the training process of TDAlign is stable,
+where loss curves of 3⃝decrease smoothly. Second, explicitly
+modeling TDT significantly improves the prediction accuracy
+of both change directions and change values between adjacent
+time steps, as shown by the lower MSED and ρof 2⃝compared
+to 1⃝. Third, the devised adaptive loss balancing strategy
+further enhances TDAlign’s performance, as indicated by the
+further reduction in MSED and ρ of 3⃝compared to 2⃝.
+2) Case Study: To illustrate the generalizability and ef-
+fectiveness of TDAlign across datasets with diverse charac-
+teristics, Figure 7 visualizes forecasting results from each
+baseline method on two distinct datasets, covering all base-
+line methods and collectively spanning all datasets used in
+our main experiments. Overall, baseline methods produce
+inaccurate predictions with significant deviations from the
+ground truth. A closer examination reveals that these methods
+struggle to accurately capture both the change values and
+the change directions. Their predictions exhibit unrealistic
+fluctuations and jagged patterns, indicating their failure to
+learn the true temporal dynamics. This behavior is inconsistent
+with the inherent local smoothness of real-world time series,
+where consecutive observations transition gradually rather
+than abruptly. In contrast, TDAlign consistently generates
+more accurate predictions that closely align with the ground
+truth both locally and globally. Moreover, it mitigates the
+unrealistic fluctuations observed in baseline methods, resulting
+in smoother and more realistic predictions that better reflect
+the inherent local coherence of real-world time series. These
+improvements are primarily attributed to the proposed TDT
+learning objective, which explicitly captures variation patterns
+inherent in time series. Furthermore, by dynamically adjusting
+the importance of the TDT learning objective relative to
+the conventional forecasting objective based on the model’s
+learning state, TDAlign achieves a balanced optimization that
+enhances both local temporal modeling and global prediction
+accuracy. Consequently, TDAlign demonstrates significant im-
+provements over baseline methods across diverse forecasting
+scenarios.
+VI. CONCLUSION
+In this study, we investigated existing LTSF methods, re-
+vealing that their forecasting performance is limited by the
+inadequate modeling of TDT. To alleviate this problem, we
+proposed the TDAlign framework, which can plug into ex-
+isting LTSF methods without introducing additional learnable
+parameters. In addition, we conducted extensive experiments
+on seven widely used benchmark datasets, and the results
+demonstrate that TDAlign consistently enhances the forecast-
+ing performance of six state-of-the-art LTSF methods by a
+significant margin, showcasing its flexibility and effectiveness.
+We hope that TDAlign can serve as a fundamental component
+for time series forecasting and offer a new perspective for
+improving forecasting performance.
+Despite its promising performance, TDAlign has a primary
+limitation that its performance improvement would become
+13
+less pronounced under high-noise scenarios. Future work will
+explore noise-filtering mechanisms, such as a learnable gating
+module, to adaptively mitigate noise, thereby enhancing its
+advantage across varying noise conditions.
+ACKNOWLEDGMENTS
+This work was supported by the National Natural Sci-
+ence Foundation of China (No. U2468207, 62276215,
+6250074528), Sichuan Science and Technology Program (No.
+2024ZHCG0166), Postdoctoral Fellowship Program of CPSF
+(Grant No. GZB20240625) and Fundamental Research Funds
+for the Central Universities (Grant No. 2682025CX010).
+REFERENCES
+[1] S. Feng, C. Miao, K. Xu, J. Wu, P. Wu, Y. Zhang et al., “Multi-
+scale attention flow for probabilistic time series forecasting,” IEEE
+Transactions on Knowledge and Data Engineering, vol. 36, no. 5, pp.
+2056–2068, 2024.
+[2] O. B. Sezer, M. U. Gudelek, and A. M. Ozbayoglu, “Financial time
+series forecasting with deep learning : A systematic literature review:
+2005–2019,” Applied Soft Computing, vol. 90, p. 106181, 2020.
+[3] L. Yang, Z. Luo, S. Zhang, F. Teng, and T. Li, “Continual learning
+for smart city: A survey,” IEEE Transactions on Knowledge and Data
+Engineering, vol. 36, no. 12, pp. 7805–7824, 2024.
+[4] S. Zhang, Z. Luo, L. Yang, F. Teng, and T. Li, “A survey of route rec-
+ommendations: Methods, applications, and opportunities,” Information
+Fusion, vol. 108, p. 102413, 2024.
+[5] J. Deng, X. Chen, R. Jiang, X. Song, and I. W. Tsang, “A multi-view
+multi-task learning framework for multi-variate time series forecasting,”
+IEEE Transactions on Knowledge and Data Engineering, vol. 35, no. 8,
+pp. 7665–7680, 2023.
+[6] C. Deb, F. Zhang, J. Yang, S. E. Lee, and K. W. Shah, “A review
+on time series forecasting techniques for building energy consumption,”
+Renewable and Sustainable Energy Reviews, vol. 74, pp. 902–924, 2017.
+[7] A. G. Salman, B. Kanigoro, and Y. Heryadi, “Weather forecasting
+using deep learning techniques,” in Proceedings of the International
+Conference on Advanced Computer Science and Information Systems,
+2015, pp. 281–285.
+[8] Y. Gong, T. He, M. Chen, B. Wang, L. Nie, and Y. Yin, “Spatio-temporal
+enhanced contrastive and contextual learning for weather forecasting,”
+IEEE Transactions on Knowledge and Data Engineering, 2024.
+[9] M. S. Al-Musaylh, R. C. Deo, J. F. Adamowski, and Y. Li, “Short-
+term electricity demand forecasting with mars, svr and arima models
+using aggregated demand data in queensland, australia,” Advanced
+Engineering Informatics, vol. 35, pp. 1–16, 2018.
+[10] M. Lippi, M. Bertini, and P. Frasconi, “Short-term traffic flow forecast-
+ing: An experimental comparison of time-series analysis and supervised
+learning,” IEEE Transactions on Intelligent Transportation Systems,
+vol. 14, no. 2, pp. 871–882, 2013.
+[11] Y. Li, R. Yu, C. Shahabi, and Y. Liu, “Diffusion convolutional recurrent
+neural network: Data-driven traffic forecasting,” in Proceedings of the
+International Conference on Learning Representations, 2018.
+[12] Y. Qin, D. Song, H. Chen, W. Cheng, G. Jiang, and G. Cottrell,
+“A dual-stage attention-based recurrent neural network for time series
+prediction,” in Proceedings of the International Joint Conference on
+Artificial Intelligence, 2017, pp. 2627–2633.
+[13] Z. Li, S. Qi, Y. Li, and Z. Xu, “Revisiting long-term time se-
+ries forecasting: An investigation on linear mapping,” arXiv preprint
+arXiv:2305.10721, 2023.
+[14] A. Zeng, M. Chen, L. Zhang, and Q. Xu, “Are transformers effective
+for time series forecasting?” in Proceedings of the AAAI Conference on
+Artificial Intelligence, vol. 37, no. 9, Jun. 2023, pp. 11 121–11 128.
+[15] A. Das, W. Kong, A. Leach, R. Sen, and R. Yu, “Long-term forecasting
+with tide: Time-series dense encoder,” arXiv preprint arXiv:2304.08424,
+2023.
+[16] M. Liu, A. Zeng, M. Chen, Z. Xu, Q. Lai, L. Ma et al., “Scinet:
+Time series modeling and forecasting with sample convolution and
+interaction,” in Proceedings of the Advances in Neural Information
+Processing Systems, vol. 35, 2022, pp. 5816–5828.
+
+--- PAGE 14 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 [17] H. Wang, J. Peng, F. Huang, J. Wang, J. Chen, and Y. Xiao, “Micn:
+Multi-scale local and global context modeling for long-term series
+forecasting,” in Proceedings of the International Conference on Learning
+Representations, 2023.
+[18] H. Wu, T. Hu, Y. Liu, H. Zhou, J. Wang, and M. Long, “Timesnet:
+Temporal 2d-variation modeling for general time series analysis,” in
+Proceedings of the International Conference on Learning Representa-
+tions, 2023.
+[19] S. Li, X. Jin, Y. Xuan, X. Zhou, W. Chen, Y.-X. Wang et al., “Enhancing
+the locality and breaking the memory bottleneck of transformer on
+time series forecasting,” in Proceedings of the Advances in Neural
+Information Processing Systems, vol. 32. Curran Associates, Inc., 2019.
+[20] Y. Nie, N. H. Nguyen, P. Sinthong, and J. Kalagnanam, “A time series
+is worth 64 words: Long-term forecasting with transformers,” in Pro-
+ceedings of the International Conference on Learning Representations,
+2023.
+[21] Y. Zhang and J. Yan, “Crossformer: Transformer utilizing cross-
+dimension dependency for multivariate time series forecasting,” in Pro-
+ceedings of the International Conference on Learning Representations,
+2023.
+[22] S. Lin, W. Lin, W. Wu, F. Zhao, R. Mo, and H. Zhang, “Segrnn: Segment
+recurrent neural network for long-term time series forecasting,” arXiv
+preprint arXiv:2308.11200, 2023.
+[23] S. Liu, H. Yu, C. Liao, J. Li, W. Lin, A. X. Liu et al., “Pyraformer: Low-
+complexity pyramidal attention for long-range time series modeling and
+forecasting,” in Proceedings of the International Conference on Learning
+Representations, 2021.
+[24] J. Zhang, J. Wang, W. Qiang, F. Xu, C. Zheng, F. Sun et al., “Intriguing
+properties of positional encoding in time series forecasting,” CoRR, vol.
+abs/2404.10337, 2024.
+[25] S. Hochreiter and J. Schmidhuber, “Long short-term memory,” Neural
+Computation, vol. 9, no. 8, pp. 1735–1780, 1997.
+[26] K. Cho, B. van Merri¨enboer, C. Gulcehre, D. Bahdanau, F. Bougares,
+H. Schwenk et al., “Learning phrase representations using RNN
+encoder–decoder for statistical machine translation,” in Proceedings of
+the Conference on Empirical Methods in Natural Language Processing.
+Association for Computational Linguistics, 2014, pp. 1724–1734.
+[27] H. Zhou, S. Zhang, J. Peng, S. Zhang, J. Li, H. Xiong et al., “Informer:
+Beyond efficient transformer for long sequence time-series forecasting,”
+in Proceedings of the AAAI Conference on Artificial Intelligence, vol. 35,
+no. 12, May 2021, pp. 11 106–11 115.
+[28] L. Shen and J. Kwok, “Non-autoregressive conditional diffusion models
+for time series prediction,” in Proceedings of the International Confer-
+ence on Machine Learning. PMLR, 2023, pp. 31 016–31 029.
+[29] Y. Liu, T. Hu, H. Zhang, H. Wu, S. Wang, L. Ma et al., “itransformer:
+Inverted transformers are effective for time series forecasting,” in Pro-
+ceedings of the International Conference on Learning Representations,
+2024.
+[30] D. Salinas, V. Flunkert, J. Gasthaus, and T. Januschowski, “Deepar:
+Probabilistic forecasting with autoregressive recurrent networks,” Inter-
+national Journal of Forecasting, vol. 36, no. 3, pp. 1181–1191, 2020.
+[31] G. Lai, W.-C. Chang, Y. Yang, and H. Liu, “Modeling long-and short-
+term temporal patterns with deep neural networks,” in Proceedings of
+the International ACM SIGIR Conference on Research & Development
+in Information Retrieval, 2018, pp. 95–104.
+[32] Y. Tan, L. Xie, and X. Cheng, “Neural differential recurrent neural
+network with adaptive time steps,” arXiv preprint arXiv:2306.01674,
+2023.
+[33] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez
+et al., “Attention is all you need,” in Proceedings of the Advances in
+Neural Information Processing Systems, vol. 30, 2017.
+[34] H. Wu, J. Xu, J. Wang, and M. Long, “Autoformer: Decomposition
+transformers with auto-correlation for long-term series forecasting,” in
+Proceedings of the Advances in Neural Information Processing Systems,
+vol. 34, 2021, pp. 22 419–22 430.
+[35] T. Zhou, Z. Ma, Q. Wen, X. Wang, L. Sun, and R. Jin, “Fedformer:
+Frequency enhanced decomposed transformer for long-term series fore-
+casting,” in Proceedings of the International Conference on Machine
+Learning. PMLR, 2022, pp. 27 268–27 286.
+[36] Y. Liu, H. Wu, J. Wang, and M. Long, “Non-stationary transformers:
+Exploring the stationarity in time series forecasting,” in Proceedings of
+the Advances in Neural Information Processing Systems, vol. 35, 2022,
+pp. 9881–9893.
+[37] J. Devlin, “Bert: Pre-training of deep bidirectional transformers for
+language understanding,” arXiv preprint arXiv:1810.04805, 2018.
+[38] K. He, X. Chen, S. Xie, Y. Li, P. Doll´ar, and R. Girshick, “Masked au-
+toencoders are scalable vision learners,” in Proceedings of the IEEE/CVF
+14
+Conference on Computer Vision and Pattern Recognition, 2022, pp.
+16 000–16 009.
+[39] V. Ekambaram, A. Jati, N. Nguyen, P. Sinthong, and J. Kalagnanam,
+“Tsmixer: Lightweight mlp-mixer model for multivariate time series
+forecasting,” in Proceedings of the ACM SIGKDD Conference on
+Knowledge Discovery and Data Mining, 2023, pp. 459–469.
+[40] S. Wu, X. Xiao, Q. Ding, P. Zhao, Y. Wei, and J. Huang, “Adversarial
+sparse transformer for time series forecasting,” in Proceedings of the
+Advances in Neural Information Processing Systems, vol. 33. Curran
+Associates, Inc., 2020, pp. 17 105–17 115.
+[41] Z. Shao, Z. Zhang, F. Wang, W. Wei, and Y. Xu, “Spatial-temporal
+identity: A simple yet effective baseline for multivariate time series
+forecasting,” in Proceedings of the ACM International Conference on
+Information & Knowledge Management, 2022, pp. 4454–4458.
+[42] C. Wang, Q. Qi, J. Wang, H. Sun, Z. Zhuang, J. Wu et al., “Rethinking
+the power of timestamps for robust time series forecasting: A global-
+local fusion perspective,” in Proceedings of the Advances in Neural
+Information Processing Systems, 2024.
+[43] D. C. Montgomery, C. L. Jennings, and M. Kulahci, Introduction to time
+series analysis and forecasting. John Wiley & Sons, 2015.
+[44] F. Huang, T. Tao, H. Zhou, L. Li, and M. Huang, “On the learning
+of non-autoregressive transformers,” in Proceedings of the International
+Conference on Machine Learning. PMLR, 2022, pp. 9356–9376.
+[45] Y. Xiao, L. Wu, J. Guo, J. Li, M. Zhang, T. Qin et al., “A survey
+on non-autoregressive generation for neural machine translation and be-
+yond,” IEEE Transactions on Pattern Analysis and Machine Intelligence,
+vol. 45, no. 10, pp. 11 407–11 427, 2023.
+[46] A. Jadon, A. Patil, and S. Jadon, “A comprehensive survey of regression-
+based loss functions for time series forecasting,” in Proceedings of the
+International Conference on Data Management, Analytics & Innovation.
+Springer, 2024, pp. 117–147.
+[47] W. Xue, X. Mou, L. Zhang, and X. Feng, “Perceptual fidelity aware
+mean squared error,” in Proceedings of the IEEE International Confer-
+ence on Computer Vision, 2013, pp. 705–712.
+[48] V. Le Guen and N. Thome, “Shape and time distortion loss for training
+deep time series forecasting models,” in Proceedings of the Advances
+in Neural Information Processing Systems, vol. 32. Curran Associates,
+Inc., 2019.
+[49] G. E. Box, G. M. Jenkins, G. C. Reinsel, and G. M. Ljung, Time series
+analysis: forecasting and control. John Wiley & Sons, 2015.
+[50] R. Hyndman and G. Athanasopoulos, Forecasting: Principles and Prac-
+tice, 2nd ed. Australia: OTexts, 2018.
+[51] H. Wang, L. Pan, Z. Chen, D. Yang, S. Zhang, Y. Yang et al., “Fredf:
+Learning to forecast in the frequency domain,” in Proceedings of the
+International Conference on Learning Representations, 2025.
+[52] D. A. Dickey and S. G. Pantula, “Determining the order of differencing
+in autoregressive processes,” Journal of Business & Economic Statistics,
+vol. 5, no. 4, pp. 455–461, 1987.
+[53] X. Qiu, J. Hu, L. Zhou, X. Wu, J. Du, B. Zhang et al., “Tfb:
+Towards comprehensive and fair benchmarking of time series forecasting
+methods,” vol. 17, no. 9, 2024, pp. 2363–2377.
+[54] G. Elliott, T. J. Rothenberg, and J. H. Stock, “Efficient tests for an
+autoregressive unit root,” Econometrica, vol. 64, no. 4, pp. 813–836,
+1996.
+[55] A. Das, W. Kong, R. Sen, and Y. Zhou, “A decoder-only foundation
+model for time-series forecasting,” in Proceedings of the International
+Conference on Machine Learning, 2024.
+[56] M. Jin, S. Wang, L. Ma, Z. Chu, J. Zhang, X. Shi et al., “Time-llm:
+Time series forecasting by reprogramming large language models,” in
+Proceedings of the International Conference on Learning Representa-
+tions, 2024.
+[57] H. Cheng, Q. Wen, Y. Liu, and L. Sun, “Robusttsf: Towards theory and
+design of robust time series forecasting with anomalies,” in Proceedings
+of the International Conference on Learning Representations, 2024.
+
+--- PAGE 15 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 APPENDIX
+A. Proofs
+Theorem 1. Under a first-order Markov assumption, where
+p(xt+i|x<t+i,X) ≈ p(xt+i|xt+i−1,X), the discrepancy Ψ
+between the point-wise MSE loss, i.e., LY, and the NLL
+objective is given by:
+Ψ =
+H
+i=2
+1
+1−ϕ2
+i
+ϕ2
+i(ϵ2
+i + ϵ2
+i−1)−2ϕiϵiϵi−1 , (9)
+where ϵi = xt+i−
+ˆ
+xt+i is the prediction error at step i, and
+ϕi is the partial autocorrelation coefficient between xt+i and
+xt+i−1.
+Proof of Theorem 1: Following the maximum likelihood
+principle, we begin by deriving the Negative Log-Likelihood
+(NLL) objective LNLL under a first-order Markov assumption.
+Given a target time series Y= {xt+1,xt+2,...,xt+H}at
+time step t, the likelihood of the target Y conditioned on the
+input X is:
+p(Y|X) =
+H
+p(xt+i|X,xt+1,...,xt+i−1)
+i=1
+≈
+H
+p(xt+i|X,xt+i−1).
+i=1
+Let ϵi = xt+i−
+ˆ
+xt+i denote the prediction error at step i,
+with ϵ0 = 0 since xt is given and does not require prediction.
+We model the conditional distribution p(xt+i|X,xt+i−1) as
+Gaussian distribution with meanˆ
+xt+i + ϕiϵi−1 and variance
+σ2(1−ϕ2
+i), where σ2 denotes the marginal variance and ϕi is
+the partial autocorrelation coefficient. Therefore, the NLL is:
+LNLL =−log p(Y|X) =−
+=
+H
+i=1
+H
+log p(xt+i|X,xt+i−1)
+i=1
+(xt+i−(ˆxt+i + ϕiϵi−1))2
+2σ2(1−ϕ2
+i) + C
+=
+1
+2σ2
+H
+i=1
+(ϵi−ϕiϵi−1)2
+1−ϕ2
+i
++ C,
+where Cis a constant independent of model parameters. Since
+gradient-based training is unaffected by constants, we can omit
+Cand scale factors for clarity. Thus, the gradient relevant part
+of the LNLL is:
+LNLL = ϵ2
+1 +
+H
+i=2
+(ϵi−ϕiϵi−1)2
+1−ϕ2
+i
+.
+However, for computational efficiency, conventional LTSF
+methods adopt non-autoregressive decoding, generating all
+prediction steps in a single forward pass. They assume tempo-
+ral independence across prediction steps and optimize solely
+with a point-wise loss function LY. When computed using
+MSE:
+LY =
+H
+i=1
+ϵ2
+i.
+15
+Hence, the discrepancy Ψ between LNLL and LY is:
+Ψ = LNLL −LY
+=
+H
+(ϵi−ϕiϵi−1)2
+1−ϕ2
+i=2
+i
+=
+H
+i=2
+=
+H
+i=2
+−
+H
+i=2
+ϵ2
+i
+1
+1−ϕ2
+i
+ϵ2
+i−2ϕiϵiϵi−1 + ϕ2
+iϵ2
+i−1−ϵ2
+i(1−ϕ2
+i)
+1
+1−ϕ2
+i
+ϕ2
+i(ϵ2
+i + ϵ2
+i−1)−2ϕiϵiϵi−1.
+ˆ
+Proposition 1. Let the prediction error ei = dt+i−
+di+1 as
+a zero-mean Gaussian variable with variance σ2
+e, the expected
+value of the adaptive weight ρ is given by:
+E[ρ|σ2
+e] = 1
+H
+H
+Φ−
+|dt+i|
+σe
+, (10)
+i=1
+where Φ(·) is the cumulative distribution function of the stan-
+dard normal distribution, |dt+i|is the true change magnitude
+between xt+i and xt+i−1, and σe is the standard deviation of
+the model’s prediction error.
+Proof of Proposition 1: The sign inconsistency ratio
+is given by ρ=
+1
+H
+H
+ˆ
+i=1 (Ei), where Ei ≡{sgn(
+dt+i) ̸=
+sgn(dt+i)}denotes the event of sign inconsistency. Let the
+ˆ
+prediction error ei = dt+i−
+dt+i as a zero-mean Gaussian
+random variable, ei ∼N(0,σ2
+e), where σ2
+e reflects the predic-
+tion error variance. The probability of the sign inconsistency
+event Ei is
+P(Ei) = Φ−
+|dt+i|
+σe
+, (11)
+where Φ(·) is the standard normal cumulative distribution
+function. This unified expression holds for any nonzero dt+i,
+as shown below:
+• If dt+i >0, then Ei occurs whenˆ
+dt+i ≤0, i.e., ei ≥dt+i.
+Hence, P(Ei) = P(ei ≥dt+i) = Φ(−|dt+i|/σe).
+• If dt+i <0, then Ei occurs whenˆ
+dt+i ≥0, i.e., ei ≤dt+i.
+Hence, P(Ei) = P(ei ≤dt+i) = Φ(−|dt+i|/σe).
+Averaging over the prediction horizon yields the expected
+value of ρ:
+E[ρ|σ2
+e] = 1
+H
+H
+i=1
+Φ−
+|dt+i|
+σe
+. (12)
+B. Supplementary Results
+Tables X and XI present detailed comparisons of the TDP
+forecasting errors (MSED, MAED) and the sign inconsistency
+ratio (ρ) between baseline methods and our proposed TDAlign.
+As demonstrated in these tables, TDAlign shows a superior
+ability to capture the temporal dependencies between adjacent
+time steps, predicting both the direction and value of change
+more accurately across the vast majority of cases.
+
+--- PAGE 16 ---
+JOURNAL OF LATEX CLASS FILES, VOL. 18, NO. 9, SEPTEMBER 2020 16
+TABLE X: Comparison of TDP forecasting errors between baseline methods and TDAlign. Results are averaged over 5 runs,
+with better performance highlighted in bold.
+Architecture CNN-based MLP-based Transformer-based RNN-based
+Method Metric MICN +TDAlign TimesNet +TDAlign MSED MAED MSED MAED MSED MAED MSED MAED DLinear +TDAlign MSED MAED MSED MAED PatchTST +TDAlign iTransformer +TDAlign MSED MAED MSED MAED MSED MAED MSED MAED SegRNN +TDAlign
+MSED MAED MSED MAED
+ETTh1
+96 192 336 720 0.128 0.233 0.117 0.215 0.130 0.234 0.118 0.217 0.133 0.238 0.120 0.220 0.134 0.240 0.125 0.225 0.141 0.243 0.126 0.224 0.144 0.246 0.136 0.233 0.152 0.253 0.136 0.233 0.155 0.258 0.140 0.238 0.114 0.214 0.111 0.209 0.116 0.217 0.115 0.214 0.129 0.237 0.119 0.218 0.125 0.230 0.120 0.220 0.131 0.232 0.124 0.223 0.134 0.236 0.128 0.227 0.140 0.243 0.131 0.231 0.157 0.263 0.132 0.233 0.130 0.234 0.115 0.213 0.138 0.241 0.120 0.219 0.149 0.254 0.134 0.232 0.155 0.260 0.137 0.236 0.118 0.217 0.109 0.209
+0.122 0.222 0.113 0.214
+0.130 0.230 0.117 0.219
+0.133 0.234 0.122 0.224
+ETTh2
+96 192 336 720 0.083 0.173 0.079 0.168 0.082 0.173 0.079 0.169 0.084 0.173 0.080 0.169 0.086 0.175 0.081 0.169 0.090 0.179 0.083 0.162 0.093 0.183 0.084 0.162 0.099 0.195 0.085 0.164 0.096 0.186 0.087 0.165 0.078 0.170 0.076 0.163 0.079 0.170 0.077 0.164 0.086 0.179 0.078 0.165 0.081 0.170 0.079 0.165 0.083 0.169 0.075 0.160 0.087 0.177 0.076 0.161 0.086 0.174 0.078 0.162 0.087 0.174 0.080 0.163 0.092 0.185 0.078 0.164 0.092 0.184 0.080 0.166 0.094 0.186 0.082 0.167 0.096 0.189 0.086 0.169 0.080 0.161 0.075 0.156
+0.082 0.163 0.076 0.159
+0.086 0.169 0.078 0.161
+0.089 0.175 0.079 0.163
+ETTm1
+96 192 336 720 0.053 0.142 0.050 0.137 0.053 0.142 0.051 0.137 0.053 0.143 0.051 0.137 0.053 0.143 0.051 0.138 0.055 0.145 0.052 0.137 0.055 0.146 0.052 0.137 0.056 0.147 0.052 0.137 0.055 0.146 0.053 0.139 0.049 0.133 0.049 0.132 0.050 0.134 0.049 0.133 0.050 0.135 0.050 0.134 0.051 0.136 0.051 0.135 0.051 0.140 0.050 0.135 0.052 0.141 0.051 0.136 0.053 0.143 0.051 0.136 0.054 0.146 0.052 0.138 0.055 0.146 0.051 0.135 0.055 0.146 0.051 0.136 0.056 0.147 0.052 0.137 0.056 0.148 0.053 0.139 0.051 0.135 0.050 0.135
+0.051 0.136 0.051 0.136
+0.052 0.138 0.051 0.137
+0.053 0.140 0.052 0.139
+ETTm2
+96 192 336 720 0.036 0.105 0.035 0.098 0.036 0.105 0.035 0.098 0.035 0.103 0.034 0.098 0.036 0.106 0.034 0.096 0.037 0.103 0.035 0.093 0.038 0.106 0.035 0.092 0.037 0.102 0.035 0.092 0.037 0.102 0.035 0.092 0.035 0.101 0.034 0.093 0.035 0.100 0.034 0.093 0.035 0.100 0.034 0.093 0.039 0.111 0.034 0.093 0.037 0.106 0.034 0.093 0.039 0.113 0.034 0.093 0.041 0.119 0.035 0.095 0.041 0.119 0.035 0.094 0.039 0.109 0.035 0.093 0.039 0.110 0.035 0.092 0.038 0.108 0.035 0.092 0.038 0.108 0.035 0.092 0.035 0.095 0.034 0.093
+0.035 0.095 0.034 0.093
+0.035 0.096 0.034 0.093
+0.035 0.096 0.034 0.093
+electricity
+96 192 336 720 0.078 0.181 0.076 0.174 0.081 0.185 0.077 0.175 0.084 0.190 0.078 0.176 0.086 0.190 0.079 0.177 0.083 0.188 0.081 0.178 0.085 0.190 0.081 0.179 0.088 0.193 0.086 0.184 0.092 0.198 0.089 0.187 0.059 0.150 0.059 0.149 0.061 0.152 0.061 0.151 0.063 0.155 0.063 0.154 0.068 0.162 0.069 0.161 0.058 0.148 0.056 0.142 0.060 0.151 0.058 0.144 0.062 0.154 0.060 0.147 0.068 0.162 0.065 0.154 0.067 0.161 0.065 0.155 0.067 0.161 0.065 0.155 0.069 0.164 0.067 0.158 0.075 0.173 0.072 0.165 0.061 0.152 0.056 0.142
+0.064 0.155 0.059 0.146
+0.066 0.158 0.063 0.151
+0.071 0.165 0.067 0.157
+illness
+24 36 48 60 0.257 0.292 0.208 0.253 0.248 0.284 0.205 0.245 0.250 0.283 0.210 0.245 0.241 0.278 0.210 0.243 0.380 0.391 0.271 0.314 0.372 0.386 0.257 0.300 0.323 0.363 0.243 0.287 0.322 0.364 0.242 0.286 0.207 0.265 0.188 0.239 0.207 0.262 0.189 0.236 0.203 0.251 0.190 0.235 0.210 0.258 0.193 0.236 0.221 0.278 0.195 0.245 0.223 0.276 0.193 0.240 0.222 0.275 0.191 0.236 0.220 0.265 0.191 0.235 0.259 0.316 0.218 0.264 0.259 0.314 0.216 0.257 0.263 0.317 0.214 0.252 0.260 0.311 0.220 0.254 0.215 0.266 0.204 0.255
+0.215 0.262 0.203 0.250
+0.220 0.264 0.209 0.250
+0.226 0.267 0.214 0.255
+weather
+96 192 336 720 0.039 0.051 0.039 0.042 0.040 0.052 0.039 0.043 0.040 0.051 0.039 0.043 0.040 0.048 0.040 0.043 0.040 0.050 0.039 0.042 0.040 0.048 0.039 0.042 0.040 0.048 0.039 0.042 0.040 0.047 0.040 0.041 0.039 0.042 0.038 0.041 0.039 0.041 0.039 0.041 0.039 0.042 0.039 0.041 0.040 0.041 0.040 0.041 0.039 0.044 0.039 0.040 0.039 0.044 0.039 0.040 0.039 0.045 0.039 0.040 0.040 0.045 0.040 0.040 0.039 0.046 0.039 0.041 0.039 0.048 0.039 0.041 0.040 0.048 0.039 0.041 0.041 0.049 0.040 0.041 0.039 0.041 0.038 0.040
+0.039 0.041 0.039 0.040
+0.039 0.041 0.039 0.040
+0.040 0.042 0.040 0.041
+TABLE XI: Comparison of the sign inconsistency ratio (ρ) between baseline methods and TDAlign. Results are averaged over
+5 runs, with better performance highlighted in bold.
+Architecture CNN-based MLP-based Transformer-based RNN-based
+Method MICN +TDAlign TimesNet +TDAlign DLinear +TDAlign PatchTST +TDAlign iTransformer +TDAlign SegRNN +TDAlign
+ETTh1
+96 192 336 720 0.334 0.303 0.372 0.314 0.332 0.301 0.378 0.328 0.337 0.306 0.387 0.327 0.346 0.319 0.399 0.338 0.306 0.296 0.309 0.303 0.334 0.312 0.334 0.321 0.344 0.328 0.340 0.303 0.350 0.334 0.353 0.311 0.363 0.342 0.371 0.337 0.387 0.352 0.384 0.354 0.311 0.296
+0.319 0.305
+0.339 0.316
+0.352 0.328
+ETTh2
+96 192 336 720 0.274 0.247 0.318 0.266 0.273 0.244 0.322 0.268 0.274 0.240 0.347 0.286 0.275 0.237 0.342 0.270 0.251 0.237 0.249 0.238 0.261 0.239 0.247 0.240 0.283 0.235 0.316 0.249 0.295 0.236 0.319 0.255 0.287 0.237 0.323 0.265 0.287 0.239 0.328 0.277 0.258 0.234
+0.265 0.236
+0.289 0.242
+0.307 0.243
+ETTm1
+96 192 336 720 0.376 0.366 0.394 0.371 0.377 0.366 0.393 0.370 0.378 0.366 0.400 0.377 0.376 0.367 0.400 0.380 0.357 0.349 0.359 0.351 0.361 0.354 0.366 0.360 0.375 0.361 0.402 0.372 0.378 0.362 0.402 0.376 0.384 0.366 0.405 0.381 0.391 0.372 0.409 0.390 0.369 0.366
+0.370 0.367
+0.375 0.370
+0.387 0.377
+ETTm2
+96 192 336 720 0.260 0.244 0.278 0.244 0.259 0.243 0.284 0.245 0.258 0.241 0.278 0.247 0.260 0.236 0.281 0.248 0.251 0.232 0.250 0.233 0.251 0.234 0.263 0.234 0.267 0.237 0.284 0.251 0.274 0.238 0.287 0.258 0.279 0.243 0.288 0.259 0.279 0.245 0.289 0.260 0.246 0.236
+0.251 0.237
+0.256 0.239
+0.261 0.240
+electricity
+96 192 336 720 0.251 0.241 0.263 0.245 0.256 0.241 0.265 0.245 0.260 0.242 0.267 0.248 0.259 0.242 0.272 0.251 0.203 0.202 0.205 0.205 0.209 0.208 0.216 0.216 0.203 0.197 0.219 0.211 0.206 0.200 0.220 0.212 0.210 0.203 0.223 0.215 0.219 0.211 0.234 0.222 0.207 0.198
+0.210 0.202
+0.213 0.205
+0.222 0.213
+illness
+24 36 48 60 0.373 0.310 0.387 0.354 0.365 0.291 0.398 0.348 0.353 0.272 0.397 0.341 0.352 0.262 0.401 0.339 0.309 0.268 0.295 0.264 0.273 0.258 0.277 0.250 0.327 0.276 0.367 0.296 0.331 0.278 0.373 0.290 0.319 0.267 0.381 0.282 0.310 0.259 0.376 0.281 0.318 0.298
+0.311 0.287
+0.317 0.283
+0.319 0.290
+weather
+96 192 336 720 0.357 0.327 0.365 0.334 0.354 0.339 0.367 0.336 0.353 0.340 0.363 0.332 0.345 0.333 0.362 0.332 0.327 0.319 0.323 0.315 0.323 0.313 0.319 0.311 0.338 0.313 0.362 0.326 0.339 0.312 0.364 0.326 0.345 0.312 0.366 0.327 0.344 0.311 0.365 0.326 0.314 0.310
+0.321 0.311
+0.326 0.312
+0.333 0.314

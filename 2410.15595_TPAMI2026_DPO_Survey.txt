@@ -1,0 +1,2112 @@
+
+--- PAGE 1 ---
+1
+A Survey of Direct Preference Optimization:
+Datasets, Theories, Variants, and Applications
+Wenyi Xiao∗, Zechuan Wang∗, Leilei Gan∗, Shuai Zhao, Zongyue Li, Ruirui Lei,
+Wanggui He, Luu Anh Tuan, Long Chan, Hao Jiang, Zhou Zhao, and Fei Wu Fellow, IEEE
+Abstract—With the rapid advancement of large language models (LLMs), aligning policy models with human preferences has become
+increasingly critical. Direct Preference Optimization (DPO) has emerged as a promising approach for alignment, acting as an RL-free
+alternative to Reinforcement Learning from Human Feedback (RLHF). Despite DPO’s various advancements and inherent limitations, an
+in-depth review of these aspects is currently lacking in the literature. In this work, we present a review of the challenges and opportunities
+in DPO, covering theoretical analyses, variants, relevant preference datasets, and applications. Specifically, we categorize recent studies
+on DPO based on key research questions to provide a thorough understanding of DPO’s current landscape. Additionally, we propose
+several future research directions to offer insights on model alignment for the research community.
+Index Terms—direct preference optimization, deep learning, literature survey.
+✦
+arXiv:2410.15595v4 [cs.AI] 9 Jun 2026
+1 INTRODUCTION
+THrough pre-training on extensive, high-quality corpora
+using the next token prediction objective with a huge
+amount of computational costs, Large Language Models
+(LLMs) [1], [2], [3], [4] assimilate comprehensive world
+knowledge into their internal parameters, demonstrating
+impressive language understanding and generation abilities.
+Further, LLMs have been extended to accommodate multi-
+modality inputs, including both language and vision, thereby
+giving rise to Large Vision Language Models (LVLMs) [5],
+[6], [7], [8]. These foundation models serve as a versatile
+solution and have achieved strong performance across a
+broad spectrum of both language and vision-language tasks,
+marking a significant milestone in the advancement toward
+artificial general intelligence.
+As these foundation models grow larger and more pow-
+erful, they are still found grappling with following the user’s
+instruction (explicit objective) and fulfilling the goals of being
+Helpful, Honest and Harmless (implicit objective), which
+attribute to the misaligned next token prediction task used
+in the pre-training stage [9], [10], [11]. Therefore, a typical
+post-training pipeline is additionally performed to align pre-
+trained language models with the user’s intentions. This
+pipeline generally begins with supervised fine-tuning (SFT)—
+often referred to as instruction tuning—to endow the model
+with basic instruction-following capabilities. Subsequently, a
+preference optimization stage (e.g., Reinforcement Learning
+from Human Feedback, RLHF) is applied at the instance
+level to ensure the models remain helpful, honest, and
+harmless [12], [13], [14]. RLHF first trains an explicit reward
+model on collected human preferences. Subsequently, RLHF
+fine-tunes the policy model (i.e., the LLM targeted for
+• Wenyi Xiao, Zechuan Wang, Leilei Gan, Zongyue Li, Ruirui Lei, Zhou
+Zhao, and Fei Wu are with Zhejiang University, China. E-mail: {wenyixiao,
+zechuanwang, leileigan, zongyueli, ruiruilei, zhaozhou, wufei}@zju.edu.cn.
+• Shuai Zhao and Luu Anh Tuan are with Nanyang Technological University,
+Singapore. E-mail: {shuai.zhao, anhtuan.luu}@ntu.edu.sg.
+• Wanggui He, Long Chan, and Hao Jiang are with Alibaba Group, China.
+E-mail: {wanggui.hwg, longchen.cl, hao.jiang}@alibaba-inc.com.
+• ∗denotes equal contribution. Corresponding authors: Leilei Gan.
+fine-tuning) with reinforcement learning (RL) algorithms
+(e.g., Proximal Policy Optimization (PPO; [15])) to output
+responses which can maximize the response reward rated by
+the reward model but not deviate too far from a reference
+model constrained by KL-divergence. Nevertheless, RLHF
+requires meticulous hyper-parameters tuning and exten-
+sive computational resource to maintain the RL training
+stability. Moreover, some research has identified several
+challenges associated with this explicit reward modeling,
+such as reward hacking [16], reward misspecification [17] and
+out-of-distribution (OOD) generalization [18].
+To avoid the aforementioned limitations of RLHF, a
+range of RL-free preference optimization methods have been
+proposed. [19], [20], [21], [22] propose sampling multiple
+responses from the policy model and rating them with a
+well-trained reward model. Then, instead of using an RL
+algorithm, the policy model is directly fine-tuned under the
+supervision of the best-of-K response (known as reject sam-
+pling) or by applying a ranking loss to the ranked responses.
+On the other hand, starting from the KL-constrained reward
+maximization objective in RL, Direct Preference Optimization
+(DPO; [23]) derives its learning objective, specifically a simple
+maximum likelihood objective, from offline preference data,
+which is directly formulated over the policy model and a
+reference model, thus bypassing the explicit reward model
+training phase and eliminating the need for reinforcement
+learning optimization. Indeed, the optimization objective
+of DPO is equivalent to the Bradley-Terry model [24] with
+an implicit reward function that is parameterized by the
+policy model itself. Compared to RLHF, DPO has been
+demonstrated to be stable, performant, and computationally
+lightweight in various applications [23], [25], [26].
+More recently, some studies have indicated that, despite
+avoiding computationally expensive reinforcement learning,
+DPO still encounters some substantial challenges. For in-
+stance, implicit reward modeling in DPO might lead to a
+biased policy that favors OOD responses [27], [28], offline
+DPO is empirically inferior to online alignment methods [26],
+
+--- PAGE 2 ---
+models that undergo alignment might experience an align-
+ment tax [29], [30], etc. Consequently, various improved
+versions of DPO have recently been proposed, including
+KTO [25], IPO [31], CPO [32], ORPO [33], SimPO [34], and
+others [35], [36], [37]. With the rapid progress in DPO,
+there is an urgent need for a review to help researchers
+identify emerging trends and challenges in this field. We have
+observed several concurrent studies on LLM alignment that
+are relevant to our work [38], [39], [40]. However, the existing
+review papers primarily focus on the overall alignment
+of LLMs, including instruction fine-tuning and RLHF. The
+sections of these studies related to DPO are insufficient to
+capture the rapid advancements currently unfolding in this
+area. Furthermore, these reviews tend to focus on alignment
+within the context of language models, without providing
+a thorough introduction to the applications and datasets
+specific to DPO.
+To bridge this gap, in this work, we present a review of
+recent advancements in DPO, covering relevant preference
+datasets, theoretical analyses, variants, and applications.
+Specifically, we categorize current studies on DPO based
+on the following research questions:
+• Effect of Implicit Reward Modeling. DPO circum-
+vents the need to train an explicit reward model by
+establishing a direct mapping from reward functions
+to optimal policies. Consequently, studies have ex-
+amined the generalization capabilities of the implicit
+reward modeling employed in DPO [41], [42], [43],
+[44].
+• Effect of KL Penalty Coefficient and Reference
+Model. The optimization objectives of both RL and
+DPO involve a Kullback-Leibler (KL) divergence
+regularization, which constrains the policy model to
+remain within a specified proximity to the reference
+model. Therefore, some recent studies have investi-
+gated the impact of the KL penalty coefficient and the
+choice of the reference model [27], [45], [46], [47].
+• Effect of Different Feedback. Standard DPO relies
+on instance-level, pair-wise preference data. How-
+ever, acquiring high-quality pair-wise annotations
+is cost-prohibitive, and instance-level optimization
+struggles to provide fine-grained supervision signals.
+To address these limitations, recent studies diversify
+feedback mechanisms by exploring alternative data
+formats (e.g., list-wise or binary) and finer optimiza-
+tion granularities (e.g., step-wise or token-wise) [19],
+[20], [25], [32], [37], [48].
+• Online DPO. Compared to online RLHF, DPO utilizes
+pre-collected preference data and is considered an
+offline preference optimization method. Some studies
+have highlighted the performance gap between online
+and offline algorithms [49], [50]. To address this gap,
+recent research has explored iterative and online
+variants of DPO, as well as strategies to efficiently
+collect new preference datasets [51], [52], [53], [54].
+• Reward Hacking. Reward hacking is a long-standing
+problem in RL where the policy achieves a high
+reward but fails to meet the actual objective [55],
+[56]. Recent studies have found that reward hacking
+also exists in both RLHF and DPO regardless of the
+2
+explicit or implicit reward model, which exploits
+potential shortcuts (e.g., response length and style) to
+develop specific response patterns to hack the reward
+model [57], [58], [59]. To overcome this limitation,
+some methods have been proposed to avoid such
+weakness [34], [59], [60], [61]
+• Alignment Tax. Preference optimization aims at
+aligning models with human preferences. However,
+previous studies have found a phenomenon known as
+the alignment tax, which refers to that improvements
+in the alignment objective can lead to a decrease
+in performance compared to an SFT model [12].
+Consequently, some studies have investigated the
+alignment tax and proposed methods to reduce its
+effect [29], [62], [63].
+We hope that our review will help researchers capture
+new trends and challenges in this field, explore the potential
+of DPO in aligning LLMs and Multi-modal LLMs (MLLMs),
+and contribute to building a more scalable and generalizable
+DPO. Specifically, we believe that future research should
+prioritize the development of more advanced DPO variants
+that: (i) go beyond instance-level feedback to capture more
+fine-grained and accurate rewards; (ii) exhibit competitive
+or superior generalization capabilities compared to online
+RLHF by leveraging data, learning objectives, and rewards;
+and (iii) facilitate the development of sophisticated applica-
+tions, such as deep reasoning systems like OpenAI o1 [64],
+mixed-modal models like Chameleon [65].
+The rest of the paper is organized as follows. (§ 2)
+provides the background of RLHF and DPO. In (§ 3),
+we introduce the research questions and different variants
+of DPO. The used datasets and applications of DPO are
+presented in (§ 4) and (§5), respectively. (§6) provides
+a discussion of the opportunities and challenges of DPO.
+Finally, a brief conclusion is drawn in (§7), as shown in Fig. 1.
+This survey covers works up to September 2025, prioritizing
+peer-reviewed publications and preprints with high impact.
+2 PRELIMINARY
+In this section, we will revisit the foundational concepts of
+RLHF [12] and DPO [23] to highlight the necessity of DPO
+fine-tuning as a solution to RLHF’s shortcomings.
+2.1 Reinforcement Learning from Human Feedback
+The typical RLHF pipeline for LLMs generally consists of
+three key phases: (1) supervised fine-tuning, (2) preference
+sampling and reward model training, and (3) reinforcement
+learning optimization.
+In the SFT stage, RLHF typically starts with a pre-trained
+language model, which is further refined using SFT on a
+curated dataset of high-quality human-generated responses
+(labels). This SFT stage produces an initial model, denoted
+πSFT, which has improved but is not yet fully aligned with
+human preferences. This model serves as the baseline for the
+subsequent stages of the RLHF. The preference learning stage
+involves collecting human feedback in the form of preference
+data. Given pairs of responses generated by πSFT, human
+evaluators express a preference for one response over the
+other. These preferences serve as the foundational feedback
+
+--- PAGE 3 ---
+DPO
+3
+Theory
+Datasets
+Application
+Research Questions
+Variants Human Labeled
+AI Labeled
+Evaluation Language Models
+Multi-modal Models
+Agents and Robotics
+Others
+Why DPO InstructGPT [12]DPO [23]
+Implicit Reward Modeling Implicit Reward Analysis [41], [42], [66]
+Generalize Reward Model [31], [43], [44]
+Different Feedback RAFT [20]RRHF [19]UltraInteract [67]sDPO [68]Step-DPO [69]
+KTO [25] TDPO [37]M-DPO [70]SPIN [48] CPO [32]IRPO [71]
+KL penalty and
+Reference Model
+Analysis [46], [47] [27], [45]
+β-DPO [72]CPO [32]ORPO [33]SimPO [34]ϵ-DPO [73]TR-DPO [74]
+Online DPO Analysis [49], [50], [75]
+OAIF [52]OFS-DPO [76]OPTune [54]Self-Rewarding [53]PCO [51]HPO [77]
+Reward Hacking Length Exploitation Analysis [55] [56], [57], [58]
+R-DPO [59]LIFT-DPO [60]SimPO [34]LD-DPO [61]POWER [78]
+Alignment Tax Analysis [12], [30], [79]SPO [62]PAFT [80]
+AMA [29]Disperse-then-Merge [81]CPO [63]MODPO [82]RCFT [83]
+KTO [25]CPO [32]IPO [31]SimPO [34]ORPO [33]
+Summarize From Human Feedback [84] Tasksource [85]
+Webgpt [86] HelpSteer [87]
+OpenAssistant [88] SHP [89]
+HelpSteer2 [90] RLHF-V-Dataset [91]
+HH-RLHF [92] Chatbot Arena [93]
+Alpaca Farm Human [55] HelpSteer3 [94]
+MM-RLHF [95] MMSafe-PO [96]
+RLAIF-V [97] Step-DPO [69] UltraFeedback [98] Capbara [99]
+Mlabonne [100] RewardBench [101] Magpie [102] Zerolink [103]
+Nectar [104] OrcaSlimOrca [105] Alpaca Farm GPT-4 [55] sqrti/SPA-VL [106]
+MMInstruction/VLFeedback [107] Py-dpo [108] Truthy-dpo [109]
+Chatml-dpo-pairs [110] Zsql-postgres-dpo [103] tldr-preference-dpo [111]
+RewardBench2 [112] VL-RewardBench [113] CodeSteer-DPO-Dataset [114]
+ANAH [115]Unified Preference Dataset [116] MM-IFDPO-23K [117]
+Chatbot Arena [93]RewardBench [101]RewardBench2 [112] VL-RewardBench [113]
+Reasoning Step-DPO [69] Step-Controlled DPO [35]
+IRPO [71] DPO-ST [118] MAPO [119]
+Instruction-following AUTOIF [120] DeMoRecon [121]
+Conifer [122] FIPO [123] RS-DPO [124]
+Hallucination FLAME [125] HALU-J [126]
+HaluQuestQA [127] Factuality FT [128]
+Code Optimise [129] Stable Code [130]
+DPA [131] Instruct-Code-Llama [132]
+Multi-modal understanding
+RLHF-V [91] RLAIF-V [97]POVID [133]
+HSA-DPO [36]VLFeedback [107]
+LLaVA-Hound [134]Cat [135]
+Multi-modal generation
+Diffusion-DPO [136]D3PO [137]Tango [138]
+Emo-DPO [139]SpeechAlign [140]
+SpeechWorthy [141]Text2Motion [142]
+Language Agents DMPO [143] SDPO [144] HPL [145] FAAF [146]
+Robotics and Embodied AI TCPO [147] APO [148] SoPo [149]
+Recommendation Softmax-DPO [150]DMPO [151]
+Science Drug delivery [152] ConPro [153]Protein-DPO [154]
+Fig. 1: Taxonomy of research in DPO that consists of theory analysis, variants, datasets, and applications.
+
+--- PAGE 4 ---
+for the training of the reward model. The reward model’s
+objective is to quantify these preferences by assigning a
+numerical score to each output, effectively converting human
+feedback into a scalar reward.
+One widely used formula in this stage is the Bradley-
+Terry [155] (BT), which proposes a mechanism for modeling
+pairwise comparisons and assigning concrete reward values
+to the outputs. In the context of RLHF, BT is used to predict
+human preferences between pairs of responses. The resulting
+reward function is then used to guide the concrete model’s
+decision-making by providing feedback on how well each
+generated response aligns with human preferences. The BT
+model proposes that the human preference distribution p∗
+for a given response pair can be formulated as:
+p∗(y1 ≻y2 |x) = exp (r∗(x,y1))
+exp (r∗(x,y1)) + exp (r∗(x,y2)) (1)
+where xrepresents the input prompt, y1 and y2 are two
+candidate answers, y1 ≻y2 denotes that y1 is preferred over
+y2, and r∗is the latent reward function.
+Reward Modeling. Given the dataset of prompts and
+pairs of D= x(i),y(i)
+w ,y(i)
+l
+N
+i=1 sampling form p∗, a reward
+model rϕ(x,y) can be parameterized to predict the align-
+ment of a given response y with human preferences. The
+parameters of the reward model can be optimized using the
+maximum likelihood estimation. The loss function used for
+this estimation can be expressed as the following formula:
+LR(rϕ,D) =−E(x,yw,yl)∼D[log σ(rϕ(x,yw)−rϕ(x,yl))]
+(2)
+In Eq. (2), σrepresents the sigmoid function. The difference in
+rewards, rϕ(x,yw)- rϕ(x,yl), is passed through the sigmoid
+function to map this difference to a probability in the range
+[0,1], corresponding to the model’s confidence that yω is
+the preferred response. This loss function is central to the
+training of the reward model, guiding it to assign higher
+rewards to responses that are more aligned with human
+preferences.
+RLHF Objective. Next, the learned reward model is
+utilized to provide feedback during the RL fine-tuning
+phase. The primary optimization objective in this phase is to
+enhance the performance of the language model based on
+the feedback from the reward model, the objective function
+can be formulated as follows:
+max
+Ex∼D,y∼πθ(y|x) [rϕ(x,y)]−βDKL [πθ(y|x) |πref (y|x)]
+πθ
+(3)
+In this formulation:
+• πθ represents the policy of the language model,
+parameterized by θ.
+• Ex∼D,y∼πθ(y|x) [rϕ(x,y)] denotes the expected re-
+ward, where rϕ(x,y) is the reward model that quan-
+tifies the alignment of the response y with human
+preferences given the prompt x.
+• πref denotes the reference model, which serves as a
+baseline or starting point for the optimization.
+• DKL [πθ(y|x) |πref (y|x)] is the KL divergence be-
+tween the policy πθ and the reference model πref.
+• β is a hyperparameter that balances the reward
+maximization with the KL divergence penalty.
+4
+From the perspective of RL, language generation is
+typically formulated as a Markov Decision Process (MDP).
+Depending on the granularity of policy optimization, meth-
+ods can be categorized into three levels: token-level, step-
+level, and instance-level. Token-level methods treat individ-
+ual tokens as actions [37], [156], step-level methods treat
+logical reasoning steps as actions [35], [69], and instance-
+level methods treat the entire response as a single action [23],
+[157]. In standard RLHF settings, optimization is typically
+performed at the token level, while the reward is provided
+only after the full response is generated [12], [15].
+2.2 Direct Preference Optimization
+DPO offers a streamlined alternative by optimizing the same
+objective as RLHF, but bypasses the explicit need for a
+separate reward model, thereby reducing the computational
+costs.
+DPO Objective. Deriving from the KL-constrained re-
+ward maximization objective in Eq. (3) under a general
+reward function r, DPO has the mathematically equivalent
+form as the following equation:
+πr(y|x) = 1
+Z(x)πref (y|x) exp 1
+βr(x,y) (4)
+where Z(x) = yπref (y | x) exp 1
+βr(x,y) is the
+partition function. The partition function Z(x) normalizes
+the policy distribution πr(y|x). It is calculated by summing
+over the exponential terms of the reward function weighted
+by the reference model’s distribution for all possible re-
+sponses y. This summation ensures that πr(y|x) is a valid
+probability distribution, but it is impractical to enumerate
+all possible responses to traverse all possible input, which
+requires significant computational resources, especially when
+handling a large response space. To this end, the Eq. (4) can
+be rearranged to isolate r(x,y), yielding:
+r(x,y) = βlog πr(y|x)
+πref (y|x) + βlog Z(x) (5)
+In this form, r(x,y) is expressed in terms of the optimal
+policy πr, the reference model πref , and the partition func-
+tion Z(x). Given the ground-truth reward function r∗and
+corresponding theoretical optimal policy π∗, we can apply
+this reparameterization to obtain:
+r∗(x,y) = βlog π∗(y|x)
+πref (y|x) + βlog Z(x) (6)
+Considering that the Bradley-Terry preference model
+depends only on the difference of rewards between two
+completions, substitute the reparameterization in Eq. (6) into
+the preference model in Eq. (1), thus the human preference
+probability p∗will have the following form:
+p∗(y1 ≻y2 |x) = 1
+1 + exp βlogπ∗(y2|x)
+πref (y2|x)
+−βlogπ∗(y1|x)
+πref (y1|x)
+(7)
+This can be simplified using the sigmoid function, i.e.,
+p∗(y1 ≻y2 |x) = σ(r∗(x,y1)−r∗(x,y2)). Here, the par-
+tition function Z(x) is effectively canceled in the subtraction,
+leaving a straightforward difference in the reward values.
+To formulate a practical maximum likelihood objective for
+
+--- PAGE 5 ---
+DPO, the theoretical optimal policy π∗is substituted with the
+parameterized policy πθ that is being optimized. Analogous
+to reward modeling in Eq. (2), the resulting policy objective
+for DPO is:
+LDPO (πθ; πref ) =−E(x,yw,yl)∼D log σ βlog πθ(yw |x)
+πref (yw |x)
+−βlog πθ(yl |x)
+πref (yl |x)
+(8)
+Where:
+• πθ denotes the policy of the language model being
+optimized.
+• πref represents the reference model’s policy.
+• yw and yl are the winning and losing responses,
+respectively.
+3 RESEARCH QUESTIONS AND VARIANTS
+In this section, we discuss key research questions on DPO to
+provide a thorough understanding of its current landscape.
+We start by comparing DPO with RLHF to highlight the
+advantages and limitations of DPO. We then investigate the
+effects of implicit versus explicit reward modeling, focusing
+particularly on generalization challenges. In addition, we
+discuss the effects of different feedback and analyze the roles
+of the KL penalty coefficient and the reference model. Lastly,
+we review advancements in Online DPO and discuss issues
+like reward hacking and alignment tax. The part variants of
+DPO discussed in the RQs are shown in Table 2.
+RQ0: Why DPO? A Comparison with Classic RLHF. To
+understand why DPO has emerged as an effective alternative
+to classic RLHF, it is critical to clarify their core advantages
+and disadvantages. To provide a view spanning from how
+the models are trained to how they perform in real-world
+applications, we compare them across six key dimensions:
+optimization complexity, training cost, reward modeling,
+OOD generalization, sampling strategy, and optimization
+granularity. The comparison is summarized in Table 1.
+Optimization Complexity and Training Cost. The most
+direct difference between the two methods lies in how
+they update the policy. Classic RLHF relies on a complex
+pipeline that requires training an explicit reward model and
+running a reinforcement learning algorithm [12]. This process
+requires four models to be loaded in memory simultaneously,
+making it costly and difficult to tune [15]. In contrast, DPO
+reformulates this process as a simple reward modeling loss.
+It updates the policy using only two models, which reduces
+training costs and makes the optimization process more
+stable [23], [25], as shown in Fig. 2.
+Reward Modeling and OOD Generalization. However,
+DPO’s simplification in optimization comes at the cost of
+generalization [41]. RLHF trains a separate, explicit reward
+model [158], which can learn general human preferences and
+apply them to OOD datasets, effectively smoothing out noisy
+labels in the training data [42], [44]. DPO, on the other hand,
+does not use a separate reward model. Instead, its reward is
+implicitly defined by the policy itself [158]. Since the policy
+overfits to the given preference pairs, DPO is highly sensitive
+to noisy data and performs poorly when faced with OOD
+prompts that differ from the training distribution [27], [41].
+5
+Dimension Classic RLHF [12] DPO [23]
+Optimization Complexity Multi-stage [15]. Single-stage [25].
+Training Cost High [12]. Low [23].
+Reward Modeling Explicit [44] Implicit [158].
+OOD Generalization Strong [42]. Weak [41].
+Sampling Strategy Online [49]. Offline [50].
+Optimization Granularity Token-level [69]. Instance-level [37].
+TABLE 1: Comparison between Classic RLHF and DPO.
+Fig. 2: RQ0: why DPO? The figure shows the pipeline
+of RLHF and DPO. The symbols used in this figure are
+consistent across all subsequent figures in this section.
+Sampling Strategy and Optimization Granularity.
+DPO’s reliance on fixed data also highlights another key
+difference: how they explore and assign credit during
+training. RLHF is an online method; it actively generates
+new responses during training. While it receives an instance-
+level score from the reward model, it uses a value model to
+assign token-level credit [49]. This token-level optimization
+makes RLHF naturally suited for multi-step reasoning tasks,
+as it can pinpoint exactly which step went wrong [69]. In
+contrast, standard DPO is an offline method trained on
+static datasets [50]. It compares entire responses at the
+instance level. If a long reasoning chain contains a single
+mistake, DPO penalizes the entire output, which limits its
+effectiveness in complex tasks [37], [77].
+Applicability. Considering the aforementioned differ-
+ences, DPO is optimal for resource-constrained scenarios and
+well-defined tasks with clear preference boundaries [23], [27].
+In contrast, classic RLHF remains essential for open-ended
+tasks, long-horizon tasks, and complex reasoning [27], [92].
+RQ1: Effect of Implicit Reward Modeling. DPO elimi-
+nates the need for training an explicit reward model (EXRM)
+by reparameterizing the reward function in terms of the
+optimal policy, as formulated in Eq. (6). This implicit reward
+mechanism (DPORM), while computationally efficient, faces
+a critical challenge: it struggles to generalize effectively,
+especially under distribution shifts [41], [158]. To understand
+this limitation, recent studies have investigated the implicit
+reward modeling primarily from three perspectives: empiri-
+cal and theoretical analyses, regularization strategies, and
+scalability and robustness challenges [42], [66], [161], as
+illustrated in Fig. 3.
+Empirical and Theoretical Analyses. Regarding the
+
+--- PAGE 6 ---
+6
+Method Objective
+RQ0: why DPO?
+PPO [12] rϕ(x,y)−βDKL [πθ(y|x) |πref (y|x)]
+DPO [23]−log σ βlogπθ(yw|x)
+πref(yw|x)
+−βlogπθ(yl|x)
+πref(yl|x)
+RQ1: Implicit Reward Modeling.
+IPO [31] βlogπθ(yw|x)
+πref(yw|x)
+−βlogπθ(yl|x)
+πref(yl|x)
+−
+1
+2
+2
+−
+VPO [66]
+t
+s=1
+log σβlog
+πθ y(s)
+w |x(s)
+πref y(s)
+w |x(s)
+πθ y(s)
+l |x(s)
+−βlog
+πref y(s)
+l |x(s)
++ αβ E
+x∼ρ,y∼πcal (·|x) [log πθ(y|x)−log πref (y|x)]
+
+RQ2: Different Feedback.
+RRHF [19] ri<rj max(0,pi−pj)−
+tlog πθ(yi′,t|x,yi′,<t)
+where pi = tlog πθ(yi,t|x,yi,<t)
+|yi|, i′= arg maxiri
+SPIN [48]−log σ λlogπθ(yw|x)
+−λlogπθ(yl|x)
+πθt(yw|x)
+πθt(yl|x)
+where yw ∼pdata(·|x), yl ∼πθt(·|x)
+Step-DPO [69]−log σ(βlogπθ(sw|x,s1∼k−1)
+πref (sw|x,s1∼k−1)
+−βlogπθ(sl|x,s1∼k−1)
+πref (sl|x,s1∼k−1) )
+TDPO [37]−log σ βlogπθ(yw|x)
+πref(yw|x)
+−βlogπθ(yl|x)
+πref(yl|x)
+−β DSeqKL(x,yl; πref||πθ)−DSeqKL(x,yw; πref||πθ) )
+KTO [25]−λwσ βlogπθ(yw|x)
+πref(yw|x)
+−zref−λlσ zref−βlogπθ(yl|x)
+πref(yl|x) ,
+where zref = E(x,y)∼D[βKL (πθ(y|x)||πref(y|x))]
+cDPO [159]−
+M
+i=1 log σ(ϕ(xi,yp
+i)−ϕs(xi,yn
+i ,sn
+i))
+where ϕs xi,yn
+i ,sn
+i = γ
+T
+t=1(1−sn
+t)·logπθ(yn
+t|xi,yn
+<t)
+πref (yn
+t|xi,yn
+<t)
+Pp(yn
+t|xi,yn
+<t)1+β
+and sn
+t =
+Pn(yn
+t|xi,yn
+<t)β·Z normalization factor for critical token score
+M-DPO [70]−log σ β H
+h=1 logπθ(aw
+h|sw
+h)
+πref(aw
+h|sw
+h)
+−logπθ al
+h|sl
+h
+πref(al
+h|sl
+h)
+RQ3: β Coeficient and Reference Model.
+β-DPO [72]−log σ βilogπθ(yw|x)
+πref(yw|x)
+−βilogπθ(yl|x)
+πref(yl|x)
+where βi = [1 + α(Mi−M0)]β0, and M= β0 logπθ(yw|x)
+πref(yw|x)
+−β0 logπθ(yl|x)
+πref(yl|x)
+CPO [32]−log πθ(yw|x)−log σ(βlog πθ(yw|x)−βlog πθ(yl|x))
+ORPO [33]−log pθ(yw|x)−λlog σ log pθ(yw|x)
+1−pθ(yw|x)
+where pθ(y|x) = exp 1
+|y|log πθ(y|x)
+−log pθ(yl|x)
+1−pθ(yl|x) ,
+XPO [160] α t
+i=1 log πθ(y(i)|x(i))−
+(x,yw,yl)∈D(t)
+pref
+log σ βlogπθ(yw|x)
+πref(yw|x)
+−βlogπθ(yl|x)
+πref(yl|x)
+RQ4: Online DPO.
+OPTune [54]−R(x,yw,yl)·log σ β1 logπθ(yw|x)
+πref(yw|x)
+where R(x,yw,yl) = σ[β2(r(x,yw)−r(x,yl))]
+−β1 logπθ(yl|x)
+πref(yl|x)
+IRPO [71]−log σ βlogπθ(cw,yw|xi)
+πt(cw,yw|xi)
+−βlogπθ(cl,yl|xi)
+πt(cl,yl|xi)
+−αlog πθ(cw,yw|xi)
+|cw|+|yw|
+RQ5: Reward Hacking.
+R-DPO [59]−log σ βlogπθ(yw|x)
+πref(yw|x)
+−βlogπθ(yl|x)
+πref(yl|x)
+−(α|yw|−α|yl|)
+LD-DPO [61]−log σ βilogπθ(yw|x)
+πref(yw|x)
+−βilogπθ(yl|x)
+πref(yl|x)
+where πθ(y|x) = l
+i=1 pα(yi |x,y<i) lp
+i=1 p1−α(yi |x,y<i)
+SimPO [34]−log σ β
+|yw|log πθ(yw|x)−
+β
+|yl|log πθ(yl|x)−γ
+POWER-DL [78] ED lt
+iLPOWER(x,yw
+i ,yl
+i) + (1−lt
+i)LPOWER(x,yl
+i,yw
+i )
+where LPOWER(x,yw,yl) = log σ β w(yw) log πθ(yw|x)−w(yl) log πθ(yl|x) + w(yw)−w(yl)
++ ηβw(yw) log πθ(yw|x)
+RQ6: Alignment Tax.
+SPO [62]−log σ(ξ2ϕ2(x,yw,yl)−ξ1ϕ1(x,yw,yl))
+where ∀i∈{1,2}, ϕi(x,yw,yl) = logπi(yl|x)
+πi−1(yw|x)
+−logπi(yw|x)
+πi−1(yl|x)
+TABLE 2: Part variants of DPO objectives discussed in RQs. Method-specific symbols are defined in their respective rows or
+original papers. Detailed method-specific notation definitions are provided in the Appendix.
+
+--- PAGE 7 ---
+7
+Fig. 3: RQ1 Effect of Implicit Reward Modeling. While the DPO policy fits well in the in-distribution training data, its
+implicit reward mechanism leads to poor generalization on OOD data. To understand and address this key limitation under
+distribution shifts, recent studies explore implicit reward modeling from three main perspectives: empirical and theoretical
+analyses, regularization strategies, and scalability and robustness.
+generalization gap, both empirical observations and the-
+oretical analyses highlight the limitations of implicit reward
+modeling. Lin et al. [41] demonstrated that while DPORM
+achieves comparable performance on in-distribution train-
+ing data, its performance degrades significantly in OOD
+scenarios compared to EXRM, with an average accuracy
+drop of 3% across five OOD settings. From a theoretical
+perspective, Yan et al. [161] identified the "3D-Properties"
+of DPO’s implicit reward, proving that a severe gradient
+imbalance exists between chosen and rejected responses,
+which restricts its robustness. Furthermore, Li et al. [42]
+provided error analyses that optimizing policies strictly on
+offline, in-distribution preference data directly exacerbates
+these generalization errors.
+Regularization Strategies. To address the drawbacks
+of the implicit reward, several methods introduce regular-
+izations directly into the optimization objective. Azar et
+al. [31] identified the overfitting problem in standard DPO
+and introduced Identity Preference Optimization (IPO).
+By replacing the conventional logistic objective with a
+bounded mean squared error loss, IPO effectively controls
+the magnitude of the implicit reward, thereby preventing
+the policy from over-optimizing to the training distribution.
+Taking a different approach, Cen et al. [66] proposed Value-
+Incentivized Preference Optimization (VPO), which penalizes
+deviations from a trusted data distribution to suppress offline
+overfitting and drives exploration in online settings. Beyond
+data distribution, Wang et al. [158] explored improvements
+to divergence constraints and derived alternative optimiza-
+tion objective using Pearson χ2 and Squared Hellinger
+divergences; these formulations theoretically preserve the KL
+constraint during gradient updates, providing a more stable
+optimization boundary for the implicit reward modeling.
+Scalability and Robustness Challenges. Despite these
+advancements, enhancing implicit reward modeling, es-
+pecially in scalability and robustness, remains an open
+challenge [41], [162]. Currently, EXRM in standard RLHF
+benefits from sophisticated generalization strategies at the
+representation-level. For instance, Yang et al. [43] proposed
+regularizing hidden states to preserve foundational text-
+generation capabilities against distribution shifts. While
+these studies primarily focus on explicit reward modeling,
+analogous strategies for DPORM remain underexplored.
+Future research could explore transplanting EXRM-style gen-
+eralization techniques into the implicit reward formulation
+to bridge this gap.
+RQ2: Effect of Different Feedback. Standard DPO relies
+on a highly constrained form of feedback: it is pairwise
+in format, instance-level in granularity, and ordinal rather
+than cardinal in its feedback signal. However, pairwise
+annotation is costly and difficult to scale [25]; instance-level
+optimization provides no credit assignment for localized
+errors within a response [37]; and relying solely on ordinal
+feedback provides no absolute quality signal [31], [37]. To
+fully exploit the potential of preference data, recent studies
+have expanded the concept of feedback across three distinct
+dimensions: exploring alternative feedback formats, refining
+feedback granularity, and introducing dynamic or hybrid
+feedback signals, as demonstrated in Fig. 4 and Fig. 5.
+Alternative Feedback Formats. Moving beyond the
+strict pair-wise limitation, researchers have explored diverse
+feedback structures to improve data efficiency. At the binary
+level, KTO [25] eliminates the need for paired preferences.
+Inspired by prospect theory [163], it operates on binary
+feedback, simply judging whether a single response is
+desirable or undesirable. Specifically, rather than comparing
+a pair, KTO measures each response against a KL-based
+baseline and applies asymmetric weights to desirable and
+undesirable outcomes, reflecting the human tendency to
+overweight losses relative to gains. Beyond binary feedback,
+scaling up to multi-candidate feedback, RAFT [20] and
+RRHF [19] exploit list-wise ranking feedback, training the
+policy to assign probabilities proportional to the explicit
+ranking scores of multiple responses. For more complex
+reasoning environments, ULTRAINTERACT [67] constructs
+tree-structured feedback, organizing multi-turn correct and
+incorrect actions into logical branches. Furthermore, M-
+DPO [70] adapts feedback for tool-use environments by
+masking out external observations, ensuring the reward
+signal focuses strictly on the agent’s internal reasoning steps
+
+--- PAGE 8 ---
+8
+Fig. 4: RQ2 Effect of Different Feedback. The figure contrasts three parallel feedback granularities: Binary (absolute judgment),
+Pair-wise (relative comparison), and List-wise (multi-item ranking).
+Fig. 5: Step-Level and Token-Level Feedback Methods. The
+upper part shows Step-DPO, which provides step-level
+supervision by focusing the optimization unit on the first er-
+roneous reasoning step. The lower part depicts TDPO, which
+performs finer-grained policy optimization by applying a
+per-token KL divergence constraint.
+rather than uncontrollable environmental messages.
+Finer Feedback Granularities. Standard DPO applies
+feedback at the instance level, treating an entire response
+as an action. However, this holistic feedback lacks the fine-
+grained credit assignment, e.g., identifying localized errors
+in long reasoning chains. Recognizing that DPO can be
+theoretically mapped to a token-level MDP [47], subsequent
+works have sought to provide denser supervision. Step-
+DPO [69] shifts the optimization unit from the whole
+response to an individual reasoning step, providing step-
+level feedback that precisely targets the first erroneous action.
+Furthermore, in token-level feedback, TDPO [37] applies
+per-token KL divergence constraints to improve localized
+alignment. Acknowledging that token importance fluctuates,
+TI-DPO [156] introduces a hybrid weighting mechanism,
+namely gradient attribution and a Gaussian prior, to quantify
+token significance, while cDPO [159] delivers targeted
+feedback by applying dynamic penalty weights exclusively
+to critical negative tokens.
+Dynamic and Hybrid Feedback Signals. The standard
+DPO feedback solely penalizes the relative reward differ-
+ence between two responses, which empirically causes
+the absolute likelihood of chosen responses to decrease
+over training [47], [164]. To correct this, recent works have
+transformed the feedback mechanism from purely relative
+to a hybrid signal. Several works [19], [32], [71] blend the
+relative preference reward with absolute feedback by adding
+a negative log-likelihood (NLL) or behavior cloning (BC)
+regularizer, forcing the model to increase the probability of
+preferred data. Furthermore, beyond static, pre-collected
+human feedback, recent methodologies have pioneered
+dynamic feedback generation via self-play and Nash learn-
+ing [165], [166], [167]. For example, SPIN [48] formulates
+alignment as a two-player game where the model derives
+iterative, self-generated feedback by continuously competing
+against its own past generations, effectively eliminating
+external static reward models and preference data.
+RQ3: Effect of KL Penalty Coefficient and Reference
+Model. As discussed in RQ1, DPO implicitly parameterizes
+the reward model using a reference policy πref and a KL
+penalty coefficient β. This implicit reward modeling in Eq. (6)
+establishes the critical trade-off between maximizing pref-
+erence rewards and minimizing policy deviation. However,
+relying on a static coefficient may lead to over-penalization
+or under-penalization of policy updates [45], [72], while
+maintaining a fixed reference model also incurs significant
+additional memory overhead and risks the policy exploiting
+OOD regions [27], [32]. To address these limitations, recent
+studies have advanced DPO across two primary directions:
+dynamically calibrating the KL penalty [45], [168], and
+exploring strategies to eliminate or dynamically update the
+reference model [46], [74], as depicted in Fig. 6.
+Dynamic Calibration of the KL Penalty. In standard
+DPO, a static β controls the regularization strength. Liu et
+al. [45] explored this static constraint, revealing that while a
+smaller KL penalty generally improves performance, exces-
+sively low values cause the model to assign drastically differ-
+ent probabilities to a small subset of specific tokens, leading
+to catastrophic degradation. To overcome the drawbacks
+of static tuning, several influential works have proposed
+dynamic calibration mechanisms. For instance, Wu et al. [72]
+introduced β-DPO, which dynamically calibrates β at the
+batch level. Rather than treating all preference pairs equally,
+β-DPO mathematically adjusts the penalty based on the
+implicit reward margin between the chosen and rejected
+responses, explicitly filtering outliers and preventing overfit-
+ting to noisy data. Extending this adaptive philosophy, Lee et
+al. [73] proposed ϵ-DPO to adjust instance-level KL penalties
+by observing the monotonicity of log-likelihood ratios under
+perturbed β values, while Wu et al. [168] developed α-
+DPO to calibrate the reward margin itself using an adaptive
+
+--- PAGE 9 ---
+9
+Fig. 6: RQ3 Effect of KL Penalty Coefficient and Reference Model. The left panel illustrates the key role of the KL penalty in
+controlling the trade-off between reward maximization and policy deviation, showcasing both static (fixed coefficient) and
+dynamic (adaptive coefficient) strategies. The right panel categorizes methods based on their reliance on a reference model
+into two main classes: reference-based and reference-free approaches.
+preference distribution.
+From a more theoretical perspective, Xie et al. [160]
+provided an insight that DPO implicitly performs a form
+of Q∗-function approximation. Building on this observation,
+they proposed Exploratory Preference Optimization (XPO)
+specifically for online settings. XPO augments the standard
+DPO objective with an exploration bonus derived from
+the "optimism in the face of uncertainty" principle in re-
+inforcement learning. This explicitly encourages the policy to
+explore novel behaviors beyond the initial reference policy’s
+support, effectively addressing the sample inefficiency and
+"passive exploration" limitations in static-penalty DPO.
+Eliminating vs. Dynamic Updating the Reference
+Model. A standard DPO pipeline requires double the mem-
+ory and forward passes due to the reference model, and
+it heavily relies on a separate SFT warm-up stage [46].
+Consequently, a line of research advocates for its elimination.
+Xu et al. [32] proposed Contrastive Preference Optimization
+(CPO), which mathematically derives an upper bound of
+the DPO loss to drop the reference model entirely. To
+prevent the policy from deviating too far from the target
+distribution without the reference anchor, CPO explicitly
+introduces a behavior cloning regularizer. Similarly, ad-
+dressing the training burden, Hong et al. [33] introduced
+ORPO, a monolithic framework that bypasses both the SFT
+warm-up and the reference model. ORPO achieves this by
+integrating an odds ratio-based penalty directly into the
+NLL, dynamically penalizing rejected responses. Following a
+different intuition, Meng et al. [34] proposed SimPO, which
+directly utilizes the average log-probability of a sequence as
+the implicit reward, eliminating the reference model while
+simultaneously introducing a length-normalized margin to
+counteract verbosity.
+In contrast, another line argues for the preservation and
+dynamic updating of the reference model to ensure training
+stability. Liu et al. [45] demonstrated that the KL constraint
+anchoring the policy to the reference model is a necessary
+regularization: without it, the policy is prone to severe model
+degeneration caused by extreme probability assignments.
+However, static reference models remain vulnerable to OOD
+exploitation [27]. To balance training stability with policy
+flexibility, Gorbatovski et al. [74] proposed TR-DPO. Instead
+of removing the reference model, TR-DPO introduces a trust-
+region approach that dynamically updates the reference
+policy during training via soft (parameter interpolation)
+and hard (periodic replacement) updates. This allows for
+safe and continuous policy deviation while avoiding over-
+optimization.
+RQ4: Online DPO. Standard DPO is typically an offline
+alignment framework [23], and it suffers from distributional
+discrepancy between the training data and the current
+policy [75], resulting in a performance gap compared to
+online reinforcement learning methods [49], [50]. To explicitly
+address this limitation, recent research transitions DPO
+into online and iterative paradigms, addressing two core
+bottlenecks: efficiently constructing online preference data to
+mitigate distributional discrepancy [48], [63], and designing
+robust iterative optimization strategies to improve training
+dynamics [76], [77], as shown in Fig. 7 and Fig. 8.
+Efficient Online Data Curation. Online DPO requires
+continuous data collection, making costly human annotation
+a critical bottleneck. To resolve this, recent works heavily
+leverage AI feedback mechanisms, from external model
+reliance to self-rewarding. For example, OAIF [52] mitigates
+distribution shifts by using external, stronger LLMs as surro-
+gate human judges. To break the dependency on proprietary
+external models, Yuan et al. [53] proposed the Self-Rewarding
+framework, where the policy internalizes the evaluation
+process; following an "Instruction Following" stage, the
+model acts as its own judge across five metrics (relevance,
+coverage, usefulness, clarity, and expertise) to construct
+online preference pairs. Taking a different approach, PCO [51]
+relies on an explicit reward model to label generated re-
+sponses, generalizing the Cringe Loss [169] from binary to
+pairwise feedback using a soft-margin extension. Pushing
+toward self-sufficiency by bypassing explicit reward scoring,
+SPIN [48] introduces an iterative self-play framework that
+constructs preference pairs by treating the model’s online
+generations as rejected responses and human ground-truths
+as chosen responses, achieving alignment through the model
+competing against its own past iterations.
+Beyond data annotation, online data generation intro-
+duces severe computational bottlenecks. Consequently, re-
+cent studies optimize data curation by shifting the focus from
+how to annotate to what to sample [54], [170]. For instance,
+observing that generation accounts for approximately 70%
+
+--- PAGE 10 ---
+10
+Fig. 7: RQ4 Online DPO. This figure shows the training processes for Offline DPO and Online DPO. In the Online DPO,
+newly sample responses from each iteration can be annotated through various means, including by human annotators, the
+model itself, or any other stronger model.
+Fig. 8: Data Curation and Iteration Strategies in Online
+DPO. The panel (a) shows a self-play framework that
+iteratively optimizes by pairing model responses against
+human responses. The panel (b) shows sDPO, which trains
+on data partitions with a dynamically updated reference
+model. The panel (c) shows the OPTune algorithm, which
+combines selective data regeneration with a weighted-DPO
+loss to accelerate optimization.
+of training time, OPTune [54] selectively regenerates only
+low-reward responses and utilizes a weighted DPO (w-DPO)
+objective to assign greater weight to pairs with larger reward
+gaps. Further advancing sample efficiency, ActiveDPO [157]
+explicitly accounts for the influence of the LLM on data
+selection, actively sampling the most informative preference
+pairs based on non-linear reward functions rather than
+randomly exploring the state space.
+Iterative Optimization Strategies. With online data gener-
+ation, directly optimizing the policy against a static reference
+model using standard DPO causes the KL divergence to be
+unstable [68], [74]. To establish a basic baseline for reference
+model updating, Kim et al. [68] proposed sDPO, which
+partitions offline datasets and iteratively places the policy
+model of the current iteration as the reference model of the
+next iteration to set tighter optimization bounds. Beyond
+reference updating, to maintain gradient update momentum
+during continuous training, OFS-DPO [76] introduces an
+alternating fast-slow dual-LoRA architecture, which swaps
+the roles of the fast and slow modules at specific steps and
+applies a novel regularization term. To explicitly encourage
+policy exploration, HPO [77] theoretically establishes sample
+complexity bounds by relaxing concentrability conditions on
+offline data, integrating an optimistic regularizer to balance
+offline data and online exploration via a tuning parameter γ.
+Furthermore, prolonged DPO training risks text de-
+generation [75], even iterative optimization can degrade
+specific capabilities like reasoning [71]. To mitigate this,
+IRPO [71] applies a NLL to chosen responses, demon-
+strating that generating new pairs and retraining from the
+previously trained model improves reasoning performance
+steadily until saturation. Advancing this stability in complex
+domains, TRPA [171] enforces trust-region constraints to
+guarantee monotonic improvements, achieving reasoning
+performance competitive with RLHF. Finally, the EVOLVE
+framework [172] proposes a two-stage iterative approach: it
+first trains the model to follow correction instructions, and
+then uses the model to iteratively revise its own generated
+text. These revisions are collected as preference data for
+subsequent training to improve the model’s self-correction
+ability.
+RQ5: Reward Hacking. Reward hacking emerges when a
+policy model achieves high proxy rewards without fulfilling
+actual alignment objectives [59], [78]. As discussed in RQ1,
+DPO’s implicit reward modeling tends to overfit the in-
+distribution training data, resulting in poor OOD generaliza-
+tion. Consequently, the policy is more susceptible to obtain-
+ing high rewards through OOD exploitation. A prominent
+example is length exploitation [55], [56], [57], wherein models
+generate increasingly verbose responses that may contain
+hallucinated content to obtain higher rewards [36], [58]. To
+address these vulnerabilities, we categorize recent mitigation
+strategies into two directions: mitigating length exploitation
+and mitigating other OOD exploitation in DPO, as illustrated
+in Fig. 9.
+Mitigating Length Exploitation. To address the prevalent
+issue of length bias, most works focus on modifying the
+optimization objective to penalize or decouple verbosity.
+Park et al. [59] linked length exploitation to OOD bootstrap-
+ping and introduced R-DPO, which adds a straightforward
+length-based penalty to the regularization term. Taking a
+more structural approach, SimPO [34] incorporates length
+normalization directly into the reward difference formulation
+to align the training objective with the generation length
+normalization. From the theoretical mechanics, Liu et al. [61]
+
+--- PAGE 11 ---
+11
+Fig. 9: RQ5 Reward Hacking. Reward hacking occurs when a policy exploits the limited generalization of its reward model
+to achieve a high reward without meeting the actual objectives. A prominent example is length exploitation, where models
+generate longer responses to exploit data biases, often at the cost of quality. This figure shows various mitigation strategies
+to counter this issue, including Length-Instruction FT, length regularization, and preference decoupling.
+uncovered an underlying link between DPO’s implicit re-
+ward and data length, proposing LD-DPO to mathematically
+decouple explicit length preference from intrinsic prefer-
+ences. In contrast, taking a data-centric approach rather
+than modifying the objective, Yuan et al. [60] introduced
+LIFT-DPO. This data-level intervention incorporates length
+constraint instructions into general datasets and explicitly
+rejects chosen responses that exceed specified length limits,
+improving length instruction-following without degrading
+general capabilities.
+Mitigating Other OOD Exploitation in DPO. Broaden-
+ing the scope beyond length bias, recent works target general
+reward hacking from two perspectives: data coverage and
+optimization dynamics [78], [161]. From the data perspective,
+Rashidinejad et al. [78] identified the over-optimization of
+OOD actions caused by poor high-reward data coverage. To
+address this limitation, they proposed POWER-DL, combin-
+ing weighted entropy regularization to enforce pessimism
+on uncovered actions with dynamic label weighting to
+prevent destructive policy updates. Complementing this,
+Yan et al. [161] examined the optimization dynamics, and
+revealed that DPO implicitly hacks the reward by excessively
+minimizing the likelihood of rejected responses, which forces
+probability mass to redistribute into unpredictable OOD
+regions. To mitigate this issue, they introduced adaptive gra-
+dient weighting to down-weight the gradients for excessively
+low-likelihood rejected responses and incorporate NLL to
+regularize the model toward the reference policy.
+RQ6: Alignment Tax. Both RLHF and DPO aim to align
+models with human preferences. However, previous studies
+have identified a phenomenon known as the alignment tax [3],
+[12], where improved preference alignment often accompa-
+nies degraded performance in other tasks or dimensions.
+To address this issue, recent studies have proposed various
+methods to reduce its effect [173], [174], [175], which can be
+broadly categorized into recovering general capabilities, bal-
+ancing multiple objectives, and restoring model calibration,
+as illustrated in Fig. 10.
+Recovering General Capabilities. The most common
+alignment tax of language models is the performance drop on
+NLP tasks [12]. Kim et al. [79] observed that the key neurons
+for safety and helpfulness significantly overlap but require
+different activation patterns, which may explain this capa-
+bility trade-off. To mitigate this, Ouyang et al. [12] proposed
+incorporating pretraining data into the RLHF fine-tuning
+process. Furthermore, Fu et al. [81] found that the alignment
+tax is also present during the SFT stage due to data biases.
+They proposed to disperse the training data to train multiple
+sub-models, and finally merge them to reduce the alignment
+tax. Similarly, model merging has been widely explored to
+balance base and aligned models. Lin et al. [29] explored
+offline model averaging, which interpolates between pre-
+and post-RLHF model weights to achieve a more efficient
+reward-tax Pareto front. For online optimization, Lu et al. [30]
+online merged the gradients of the policy model with the
+SFT model at each optimization step. Pentyala et al. [80]
+introduced PAFT, which independently performs SFT and
+preference alignment on respective datasets before fusing the
+parameters.
+Balancing Multiple Objectives. Another perspective on
+the alignment tax is the trade-off among different alignment
+objectives (e.g., helpfulness vs. safety). Lou et al. [62] found
+that the alignment tax will accumulate in the iterative fine-
+tuning of each dimension, potentially leading to catastrophic
+model collapse. They proposed Sequential Preference Opti-
+mization (SPO) with additional constraints to prevent model
+performance degradation. To explicitly balance multiple
+objectives, Guo et al. [63] introduced Controllable Preference
+Optimization, which assigns explicit preference scores to
+different objectives to achieve Pareto improvements. Simi-
+larly, Zhou et al. [82] proposed MODPO, which includes a
+dynamic margin in the DPO loss to steer language models
+across diverse preferences.
+Restoring Model Calibration. Beyond aforementioned
+trade-offs, DPO also introduces an alignment tax on model
+calibration, causing models to be overconfident and degrad-
+ing their reliability [83], [176]. To address this issue, they
+proposed RCFT [83], which integrates dynamic confidence
+
+--- PAGE 12 ---
+12
+Fig. 10: RQ6 Alignment Tax. The scale in the left panel illustrates the "alignment tax"—the trade-off between preference
+alignment and general capabilities. The right panel outlines various strategies to mitigate this issue, primarily focusing on
+data-level and model-level strategies.
+adjustment during fine-tuning and temperature scaling
+during inference, alleviating this specific alignment tax. On
+the data optimization side, Kim et al. [176] proved that since
+DPO maximizes the margins in weak preference data, it
+forces the model to be confident in noisy signals. To this
+end, they proposed an optimization regularizer in the DPO
+objective, penalizing confident updates on weak preference.
+4 DATASETS
+DPO algorithm aligns LLMs using datasets that consist of
+preference pairs. Typically, such a dataset includes a prompt
+paired with two responses: a preferred (chosen) answer
+and a dispreferred (rejected) answer. Human annotators are
+guided to evaluate and provide preferences among multiple
+responses generated from the same prompt. These datasets
+are denoted as human-labeled datasets in this survey. This
+process, however, is resource-intensive, especially when
+dealing with large volumes of data. To mitigate the high cost
+associated with human annotation, some datasets employ
+language models to synthesize preference pairs [98] [97] [106].
+These synthesized datasets are referred to as AI-labeled
+datasets in this survey. While the aforementioned datasets are
+constructed for training, independent benchmarks are critical
+to evaluate the alignment performance. In addition to general
+capability benchmarks, pair-wise benchmarks directly test
+whether the model can accurately rank different answers
+via its implicit reward mechanism. Therefore, we categorize
+the current dataset landscape into Human-Labeled Datasets,
+AI-Labeled Datasets, and Evaluation Benchmarks.
+For the sake of brevity, this section highlights only a
+few representative datasets to illustrate their core value
+and construction methods. For a detailed list and more
+information, readers are referred to the main dataset table
+(Table 3) in our paper. In the appendix, we will explore these
+datasets in greater detail.
+4.1 Human-Labeled Datasets
+Considered the gold standard for alignment, these datasets
+directly capture human judgements but are expensive and
+time-consuming to create.
+• HH-RLHF (Helpful and Harmless-RLHF) [92]: A
+foundational dataset from Anthropic, pivotal for
+safety alignment. It contains dialogues where human
+labellers chose the more “helpful and harmless” re-
+sponse between two options. Its unique “red-teaming”
+component—where labellers deliberately tried to elicit
+harmful responses—makes it invaluable for training
+robustly safe AI.
+• SHP (Stanford Human Preferences) [89]: This large-
+scale dataset cleverly mines real-world human prefer-
+ences from Reddit. It operates on the assumption that
+a comment with more upvotes is generally preferred
+over another on the same post. Covering 18 diverse
+subject areas, from cooking to legal advice, SHP
+provides a rich source of alignment signals from the
+wild.
+• OASST1 (OpenAssistant Conversations) [88]: This is
+a massive, crowdsourced, and multilingual dataset. It
+consists of conversation trees where volunteers both
+created and rated responses. Its tree-like structure
+captures complex, multi-turn interactions, making it
+ideal for training sophisticated conversational agents.
+
+--- PAGE 13 ---
+13
+Datasets Task Description Modality Venue Feedback Granularities Dataset Size (#Rows)
+Human Labeled
+Alpaca Farm Human [55] Instruction Tuning Text NeurIPS 2023 Pair-wise 101,000
+HH-RLHF [92] Preference Tuning Text - Pair-wise 169,352
+Nvidia/HelpSteer [87] Preference Tuning Text NAACL 2024 Point-wise 37,120
+Nvidia/HelpSteer2 [90] Preference Tuning Text NeurIPS 2024 Point-wise 21,362
+Nvidia/HelpSteer3 [94] Preference Tuning Text ACL 2025 Pair-wise 40,476
+OpenAI:Webgpt [86] Question Answering Text - Pair-wise 19,578
+OpenAssistant/oasst1 [88] Conversation Text NeurIPS 2023 List-wise 88,838
+Stanfordnlp/SHP [89] Preference Tuning Text ICML 2022 Pair-wise 385,563
+Summarize from Human Feedback [84] Summarization Text NeurIPS 2020 Pair-wise 193,841
+Tasksource/Dpo-pairs [85] Preference Tuning Text LREC-COLING 2024 Pair-wise 5,128,939
+MM-RLHF [95] Preference Tuning Multimodal ICML 2025 List-wise 16,342
+MMSafe-PO [96] Safety Preference Multimodal ACM MM 2025 Pair-wise 5,667
+RLHF-V-Dataset [91] Preference Tuning Multimodal CVPR 2024 Pair-wise 5,733
+AI Labeled
+Alpaca Farm GPT-4 [55] Instruction Tuning Text NeurIPS 2023 Pair-wise 20,000
+ANAH [115] Hallucination Detection Text ICLR 2025 Point-wise 783
+Chatml-dpo-pairs [110] Instruction Tuning Text - Pair-wise 12,859
+CodeSteer-DPO-Dataset [114] Code Generation Text ICML 2025 Pair-wise 4,462
+Distilabel-capybara-dpo [99] Conversation Text - Pair-wise 7,563
+Gutenberg-DPO [177] Creative Writing Text - Pair-wise 918
+Imdb-dpo [178] Summarization Text - Pair-wise 10,000
+Magpie-Llama-3.1-DPO [102] Instruction Tuning Text ICLR 2025 Pair-wise 100,000
+Math-Step-DPO [69] Mathematical Reasoning Text - Pair-wise 10,795
+Nectar [104] Preference Tuning Text COLM 2024 List-wise 182,954
+Py-dpo [108] Code Generation Text - Pair-wise 9,466
+Stack Exchange Preference [179] Instruction Tuning Text - Point-wise 10,741,532
+Tldr-preference-dpo [111] Summarization Text - Pair-wise 522
+Truthy-dpo [109] Truthfulness Preference Text - Pair-wise 1,016
+UltraFeedback [98] Preference Tuning Text ICML 2024 List-wise 63,967
+Zsql-postgres-dpo [103] Text-to-SQL Text - Pair-wise 259,326
+HSA-DPO [36] Preference Tuning Multimodal AAAI 2025 Pair-wise 8,386
+MM-IFDPO-23k [117] Instruction Tuning Multimodal ICCV 2025 Pair-wise 22,555
+MMInstruction/VLFeedback [107] Instruction Tuning Multimodal EMNLP 2024 List-wise 80,258
+RLAIF-V-Dataset [97] Preference Tuning Multimodal CVPR 2025 Pair-wise 33,835
+sqrti/SPA-VL [106] Safety Preference Multimodal CVPR 2025 Pair-wise 100,788
+Unified Preference Dataset [116] Preference Tuning Multimodal NeurIPS 2025 Point/Pair-wise 236,000
+Evaluation Benchmarks
+Chatbot Arena [93] Model Evaluation Text NeurIPS 2023 Pair-wise 33,000
+RewardBench [101] Model Evaluation Text NAACL 2025 Pair-wise 8,108
+RewardBench2 [112] Model Evaluation Text ICLR 2026 Pair-wise 1,865
+VL-RewardBench [113] Model Evaluation Multimodal CVPR 2025 Pair-wise 1,247
+TABLE 3: Overview of DPO datasets.
+4.2 AI-Labeled Datasets
+To overcome the cost and scale limitations of human labelling,
+many datasets now use powerful models like GPT-4 to
+generate preference labels. This approach is often called
+Reinforcement Learning from AI Feedback (RLAIF).
+• UltraFeedback [98]: A large and diverse dataset
+designed for training high-quality reward models.
+Its process involves generating multiple responses
+for each prompt using various LLMs, and then using
+GPT-4 to provide detailed, multi-faceted feedback,
+including ratings for helpfulness, honesty, and truth-
+fulness. This rich, fine-grained AI feedback offers
+high-quality supervision for alignment.
+• RLAIF-V [97]: This dataset extends the AI-labelling
+concept to the multimodal domain, specifically to
+mitigate “hallucinations” in LVLMs. The method
+involves breaking down a model’s textual response
+to an image into atomic facts and using an AI model
+to verify each fact against the visual content. This
+creates high-quality preference pairs that teach the
+model to generate visually grounded and trustworthy
+responses.
+• Nectar [104]: One of the first large-scale datasets to
+move beyond simple pairwise preferences. For each
+prompt, Nectar provides a ranked list of seven differ-
+ent responses, generated by various models and then
+ranked by GPT-4. This list-wise format offers a richer
+training signal than simple chosen/rejected pairs,
+allowing for more nuanced and precise preference
+alignment.
+4.3 Evaluation Benchmarks
+To measure the alignment quality of DPO, specialized pair-
+wise benchmarks are utilized. These benchmarks focus on
+evaluating the model’s generation and the accuracy of its
+implicit reward ranking across diverse tasks.
+• Chatbot Arena [93]: A generative evaluation platform
+relying on crowdsourced, blind pairwise battles. It
+calculates Elo ratings based on human preferences,
+serving as an important leaderboard for real-world
+instruction-following capabilities.
+• RewardBench2 [112]: This benchmark shifts the eval-
+uation setting from a standard two-option evaluation
+
+--- PAGE 14 ---
+to a more challenging four-option evaluation (one
+Chosen and three Rejected). By reducing the random
+baseline to 25%, it leaves more room for model
+improvement and evaluates challenging areas like
+factuality and precise instruction following.
+• VL-RewardBench [113]: A benchmark specifically
+designed to evaluate visual-language generation re-
+ward models. It systematically probes performance
+in visual perception, hallucination detection, and
+reasoning tasks across 1,247 high-quality examples
+verified by human evaluation.
+5 APPLICATIONS
+Due to its efficiency and stability, DPO has become a leading
+technique for aligning language and multi-modal models.
+This section highlights its most representative applications in
+Large Language Models (LLMs) and Multi-modal Models,
+thereby showcasing its broad impact. A more detailed list of
+applications can be found in the Appendix.
+5.1 Applications in Large Language Models (LLMs)
+DPO has been widely adopted by leading industry models as
+a replacement for the more complex and resource-intensive
+RLHF pipeline.
+• Alignment for State-of-the-Art Models (Llama
+3 [180] & Qwen2 [181]): Both Meta’s Llama 3 and
+Alibaba’s Qwen2 model series explicitly use DPO in
+their alignment stages. They confirm that, compared
+to traditional algorithms like PPO, DPO is not only
+less computationally expensive and more stable but
+also achieves superior performance on key capabili-
+ties like instruction following and safety. The Llama 3
+team further improved upon DPO by masking special
+tokens in the loss calculation and adding an NLL term
+to enhance stability and alignment effectiveness.
+• Enhancing Complex Reasoning (Step-DPO [69]):
+Vanilla DPO treats an entire response as a single unit
+for optimization, which struggles with long-chain,
+multi-step tasks like mathematical reasoning because
+it cannot pinpoint the specific step where an error
+occurs. To address this, methods like Step-DPO were
+introduced. It refines the optimization granularity
+from the entire response to individual reasoning steps,
+improving accuracy on complex reasoning tasks.
+• Mitigating Hallucinations (Factuality Alignment):
+Model “hallucinations” (generating factually incorrect
+content) are a major challenge in LLM applications.
+Research has shown that DPO can play a key role
+in factuality alignment [36], [91]. By constructing
+preference pairs that teach the model to “prefer”
+factually accurate responses over those containing
+hallucinations, DPO effectively reduces the model’s
+tendency to generate false information. This approach
+is often combined with techniques like Retrieval-
+Augmented Generation (RAG) for optimal results.
+5.2 Applications in Multi-modal Models
+The principles of DPO are equally applicable to optimizing
+models that generate multi-modal content like images and
+audio.
+14
+• Image Generation: Adapting preference learning to
+continuous visual spaces requires reformulating the
+reverse denoising process as an optimizable policy.
+While Diffusion-DPO [136] achieves this by directly
+optimizing text-to-image models over paired visual
+feedback, applying preference loss to continuous
+diffusion trajectories suffers from severe training
+instability and high annotation costs. To constrain
+this highly variant optimization space, SSPO [182]
+introduces an autonomous self-sampling mechanism.
+By constructing preference pairs from historical check-
+points and dynamically interpolating the DPO loss
+with the SFT objective, SSPO strictly prevents the
+distribution shift of denoising trajectories while by-
+passing external human annotations.
+• Audio-Visual Understanding and Generation: In
+multi-modal understanding, DPO is used to re-
+duce hallucinations when LVLMs describe images
+or videos [36], [97]. In multi-modal generation [140],
+it is used to fine-tune speech synthesis models for
+more accurate emotional expression or to match a
+user’s preferred style better.
+5.3 Applications in Agents and Robotics
+Transitioning from static generation to dynamic interactions,
+preference optimization is increasingly deployed to handle
+sequential decision-making and continuous physical control.
+• Language Agents: Standard DPO adopts single-
+turn generation, limiting its deployment in se-
+quential multi-turn environments. To address this,
+DMPO [143] and SDPO [144] adapt the preference
+objective for multi-turn trajectories and key interac-
+tion segments. For long-horizon tasks, HPL [145]
+resolves credit assignment mismatches by decom-
+posing trajectories into semantic action groups via
+hierarchical curriculum learning. Furthermore, to
+prevent agents from passively responding to human
+errors in collaborative scenarios, FAAF [146] injects
+contextual friction during alignment, training models
+to proactively verify evidence and correct mistakes.
+• Robotics and Embodied AI: Deploying preference
+optimization in physical domains bypasses dense
+reward engineering but requires bridging cognitive
+decisions with continuous control. To align cognitive
+planning with environmental constraints, TCPO [147]
+optimizes the intermediate reasoning of embodied
+agents prior to physical execution. For robotic ma-
+nipulation, APO [148] utilizes continuous human-
+assisted feedback to explicitly penalize failure-prone
+trajectories in Vision-Language-Action models. Ex-
+panding to continuous motion generation, SoPo [149]
+employs a semi-online framework pairing generated
+unpreferred motions with offline-curated trajectories
+to synthesize human-preferred kinematics.
+6 DISCUSSION AND OPEN CHALLENGES
+Despite the rapid development of DPO variants, several open
+issues remain. In this section, we outline future research
+directions regarding preference datasets, DPO generalization,
+and broader applications.
+
+--- PAGE 15 ---
+6.1 Preference Feedback
+Current preference datasets exhibit limitations that require
+future investigation:
+• Annotation Scalability: Relying heavily on propri-
+etary models (e.g., GPT-4) or human annotators
+restricts dataset quality and scalability, especially
+as AI models begin to surpass human evaluation
+capabilities [183], [184], [185].
+• Multi-Source Feedback: Feedback typically origi-
+nates from a single source. Effectively harnessing het-
+erogeneous feedback from real-world environments,
+tools, and specialized models [132], [186] to improve
+model alignment remains largely unexplored.
+• Fine-Grained Feedback: Most existing feedback is
+coarse-grained (instance-level). Developing efficient
+fine-grained (sentence/token-level) feedback [35],
+[36], [69], [91], [187] is crucial for advancing reasoning
+models like OpenAI o1 [64] that rely on long chain-
+of-thoughts.
+6.2 Generalization of DPO
+DPO often exhibits inferior generalization compared to
+online methods [26], [27]. Potential improvements include:
+• Online Data Exploitation: DPO’s reliance on offline
+data limits its generalizability [50]. While iterative
+variants incorporate online data [53], [71], [188],
+their performance often plateaus, demanding more
+effective data exploitation strategies.
+• Nuanced Learning Objectives: The standard DPO
+objective ignores the varying degrees of preference
+margins between pairs. Future work must enhance
+awareness of nuanced preference differences [31], [32],
+[34], [36] and foster intrinsic reasoning capabilities
+rather than just mimicking formatting.
+• Knowledge-Augmented Rewards: Implicit reward
+models in DPO rely on static parameters, lacking real-
+time and domain-specific knowledge. Integrating tool-
+or knowledge-augmented signals [125], [128], [189]
+remains a challenging necessity.
+6.3 More Applications
+DPO’s potential extends well beyond current standard tasks:
+• Mixed-Modal Models: DPO’s autoregressive formu-
+lation is highly suitable for mixed-modal models [65],
+[190], [191], [192] that unify multi-modal understand-
+ing and generation into discrete tokens.
+• Advanced Reasoning: Following the paradigm
+shift towards post-training computing (e.g., OpenAI
+o1 [64]), DPO can be adapted to reward fine-grained
+chain-of-thought, reinforcing correct trajectories over
+multiple complex reasoning steps.
+• Video Generation: Adapting DPO to video diffusion
+models [193], [194] has the potential to mitigate phys-
+ical law violations, safety issues, and controllability
+challenges in real-world simulations.
+15
+7 CONCLUSION
+In this work, we provide a review of recent advancements in
+DPO, a widely used lightweight preference learning method,
+covering aspects such as preference feedback, theoretical an-
+alyzes, variants, and applications. Additionally, we propose
+several future research directions, with the aim of offering
+insight to the research community on aligning foundational
+models, including LLMs, MLLMs, and beyond.
+ACKNOWLEDGMENTS
+This work was supported in part by the Ningbo Youth
+Science and Technology Innovation Leading Talent Program
+(No. 2025QL059), the "Pioneer and Leading Goose" R&D
+Program of Zhejiang (No. 2025C02037), Alibaba-Zhejiang
+University Joint Research Institute of Frontier Technologies,
+the Huawei Model Merge Collaboration Project, and the
+Science and Technology Project of State Grid Beijing Electric
+Power Company (Project Title: Research on Urban Cable
+Network Operation Status Detection and Risk Identification
+Technology Based on Soft Robots and Artificial Intelligence,
+Project Number: 520246250003).
+REFERENCES
+[1] OpenAI, “Introducing ChatGPT,” 2022.
+[2] H. Touvron, T. Lavril, G. Izacard, X. Martinet, M.-A. Lachaux,
+T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar et al., “Llama:
+Open and efficient foundation language models,” arXiv preprint
+arXiv:2302.13971, 2023.
+[3] [4] OpenAI, “Gpt-4 technical report,” 2024.
+A. Q. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. S. Chaplot,
+D. d. l. Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier et al.,
+“Mistral 7b,” arXiv preprint arXiv:2310.06825, 2023.
+[5] [6] OpenAI, “GPT-4v(ision) system card,” 2023.
+H. Liu, C. Li, Q. Wu, and Y. J. Lee, “Visual instruction tuning,”
+Proc. Adv. Neural Inform. Process. Syst., vol. 36, 2024.
+[7] G. Team, R. Anil, S. Borgeaud, J.-B. Alayrac, J. Yu, R. Soricut,
+J. Schalkwyk, A. M. Dai, A. Hauth, K. Millican et al., “Gemini:
+a family of highly capable multimodal models,” arXiv preprint
+arXiv:2312.11805, 2023.
+[8] J. Bai, S. Bai, S. Yang, S. Wang, S. Tan, P. Wang, J. Lin, C. Zhou,
+and J. Zhou, “Qwen-vl: A versatile vision-language model for
+understanding, localization, text reading, and beyond,” 2023.
+[9] J. Leike, D. Krueger, T. Everitt, M. Martic, V. Maini, and S. Legg,
+“Scalable agent alignment via reward modeling: a research direc-
+tion,” arXiv preprint arXiv:1811.07871, 2018.
+[10] A. Askell, Y. Bai, A. Chen, D. Drain, D. Ganguli, T. Henighan,
+A. Jones, N. Joseph, B. Mann, N. DasSarma et al., “A general
+language assistant as a laboratory for alignment,” arXiv preprint
+arXiv:2112.00861, 2021.
+[11] OpenAI, “Introducing superalignment,” 2023.
+[12] L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin,
+C. Zhang, S. Agarwal, K. Slama, A. Ray et al., “Training language
+models to follow instructions with human feedback,” in Proc. Adv.
+Neural Inform. Process. Syst., vol. 35, 2022, pp. 27 730–27 744.
+[13] J. Dai, X. Pan, R. Sun, J. Ji, X. Xu, M. Liu, Y. Wang, and Y. Yang,
+“Safe rlhf: Safe reinforcement learning from human feedback,” in
+Proc. Int. Conf. Learn. Represent., 2024.
+[14] Z. Sun, S. Shen, S. Cao, H. Liu, C. Li, Y. Shen, C. Gan, L.-Y. Gui,
+Y.-X. Wang, Y. Yang et al., “Aligning large multimodal models
+with factually augmented rlhf,” in Proc. Annu. Meet. Assoc. Comput.
+Linguistics, 2024.
+[15] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov,
+“Proximal policy optimization algorithms,” arXiv preprint
+arXiv:1707.06347, 2017.
+
+--- PAGE 16 ---
+[16] S. Casper, X. Davies, C. Shi, T. K. Gilbert, J. Scheurer, J. Rando,
+R. Freedman, T. Korbak, D. Lindner, P. Freire, T. T. Wang, S. Marks,
+C. Ségerie, M. Carroll, A. Peng, P. J. K. Christoffersen, M. Damani,
+S. Slocum, U. Anwar, A. Siththaranjan, M. Nadeau, E. J. Michaud,
+J. Pfau, D. Krasheninnikov, X. Chen, L. Langosco, P. Hase, E. Biyik,
+A. D. Dragan, D. Krueger, D. Sadigh, and D. Hadfield-Menell,
+“Open problems and fundamental limitations of reinforcement
+learning from human feedback,” Trans. Mach. Learn. Res., 2023.
+[17] A. Pan, K. Bhatia, and J. Steinhardt, “The effects of reward
+misspecification: Mapping and mitigating misaligned models,”
+in Proc. Int. Conf. Learn. Represent., 2022.
+[18] J. Tien, J. Z. He, Z. Erickson, A. D. Dragan, and D. S. Brown,
+“Causal confusion and reward misidentification in preference-
+based reward learning,” in Proc. Int. Conf. Learn. Represent., 2023.
+[19] H. Yuan, Z. Yuan, C. Tan, W. Wang, S. Huang, and F. Huang,
+“Rrhf: Rank responses to align language models with human
+feedback,” in Proc. Adv. Neural Inform. Process. Syst., vol. 36, 2023,
+pp. 10 935–10 950.
+[20] H. Dong, W. Xiong, D. Goyal, Y. Zhang, W. Chow, R. Pan, S. Diao,
+J. Zhang, K. Shum, and T. Zhang, “Raft: Reward ranked finetuning
+for generative foundation model alignment,” Trans. Mach. Learn.
+Res., 2023.
+[21] T. Liu, Y. Zhao, R. Joshi, M. Khalman, M. Saleh, P. J. Liu, and J. Liu,
+“Statistical rejection sampling improves preference optimization,”
+in Proc. Int. Conf. Learn. Represent., 2024.
+[22] F. Song, B. Yu, M. Li, H. Yu, F. Huang, Y. Li, and H. Wang,
+“Preference ranking optimization for human alignment,” in Proc.
+Assoc. Advance. Artif. Intell., vol. 38, no. 17, 2024, pp. 18 990–18 998.
+[23] R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and
+C. Finn, “Direct preference optimization: Your language model
+is secretly a reward model,” in Proc. Adv. Neural Inform. Process.
+Syst., vol. 36, 2024.
+[24] R. A. Bradley and M. E. Terry, “Rank analysis of incomplete block
+designs: I. the method of paired comparisons,” Biometrika, 1952.
+[25] K. Ethayarajh, W. Xu, N. Muennighoff, D. Jurafsky, and D. Kiela,
+“Model alignment as prospect theoretic optimization,” in Proc. Int.
+Conf. Mach. Learn., 2024, pp. 12 634–12 651.
+[26] H. Ivison, Y. Wang, J. Liu, Z. Wu, V. Pyatkin, N. Lambert,
+N. A. Smith, Y. Choi, and H. Hajishirzi, “Unpacking dpo and
+ppo: Disentangling best practices for learning from preference
+feedback,” Proc. Adv. Neural Inform. Process. Syst., vol. 37, pp.
+36 602–36 633, 2024.
+[27] S. Xu, W. Fu, J. Gao, W. Ye, W. Liu, Z. Mei, G. Wang, C. Yu, and
+Y. Wu, “Is dpo superior to ppo for llm alignment? a comprehensive
+study,” in Proc. Int. Conf. Mach. Learn., 2025, pp. 54 983–54 998.
+[28] A. Saeidi, S. Verma, and C. Baral, “Insights into alignment:
+Evaluating dpo and its variants across multiple tasks,” 2024.
+[29] Y. Lin, H. Lin, W. Xiong, S. Diao, J. Liu, J. Zhang, R. Pan, H. Wang,
+W. Hu, H. Zhang et al., “Mitigating the alignment tax of rlhf,”
+in Proc. Conf. Empir. Methods in Natural Lang. Process., 2024, pp.
+580–606.
+[30] K. Lu, B. Yu, F. Huang, Y. Fan, R. Lin, and C. Zhou, “Online
+merging optimizers for boosting rewards and mitigating tax in
+alignment,” arXiv preprint arXiv:2405.17931, 2024.
+[31] M. G. Azar, Z. D. Guo, B. Piot, R. Munos, M. Rowland, M. Valko,
+and D. Calandriello, “A general theoretical paradigm to under-
+stand learning from human preferences,” in Proc. Int. Conf. Artif.
+Intell. Stat., 2024, pp. 4447–4455.
+[32] H. Xu, A. Sharaf, Y. Chen, W. Tan, L. Shen, B. Van Durme, K. Mur-
+ray, and Y. J. Kim, “Contrastive preference optimization: Pushing
+the boundaries of llm performance in machine translation,” in
+Proc. Int. Conf. Mach. Learn., 2024, pp. 55 204–55 224.
+[33] J. Hong, N. Lee, and J. Thorne, “Orpo: Monolithic preference
+optimization without reference model,” in Proc. Conf. Empir.
+Methods in Natural Lang. Process., 2024, pp. 11 170–11 189.
+[34] Y. Meng, M. Xia, and D. Chen, “Simpo: Simple preference
+optimization with a reference-free reward,” in Proc. Adv. Neural
+Inform. Process. Syst., vol. 37, 2024, pp. 124 198–124 235.
+[35] Z. Lu, A. Zhou, K. Wang, H. Ren, W. Shi, J. Pan, M. Zhan, and H. Li,
+“Step-controlled DPO: Leveraging stepwise error for enhanced
+mathematical reasoning,” arXiv preprint arXiv:2407.00782, 2024.
+[36] W. Xiao, Z. Huang, L. Gan, W. He, H. Li, Z. Yu, F. Shu, H. Jiang,
+and L. Zhu, “Detecting and mitigating hallucination in large
+vision language models via fine-grained ai feedback,” in Proc.
+Assoc. Advance. Artif. Intell., vol. 39, no. 24, 2025, pp. 25 543–25 551.
+16
+[37] Y. Zeng, G. Liu, W. Ma, N. Yang, H. Zhang, and J. Wang, “Token-
+level direct preference optimization,” in Proc. Int. Conf. Mach.
+Learn., 2024, pp. 58 348–58 365.
+[38] J. Ji, T. Qiu, B. Chen, B. Zhang, H. Lou, K. Wang, Y. Duan, Z. He,
+J. Zhou, Z. Zhang et al., “Ai alignment: A comprehensive survey,”
+arXiv preprint arXiv:2310.19852, 2023.
+[39] Y. Wang, W. Zhong, L. Li, F. Mi, X. Zeng, W. Huang, L. Shang,
+X. Jiang, and Q. Liu, “Aligning large language models with human:
+A survey,” arXiv preprint arXiv:2307.12966, 2023.
+[40] T. Shen, R. Jin, Y. Huang, C. Liu, W. Dong, Z. Guo, X. Wu, Y. Liu,
+and D. Xiong, “Large language model alignment: A survey,” arXiv
+preprint arXiv:2309.15025, 2023.
+[41] Y. Lin, S. Seto, M. Ter Hoeve, K. Metcalf, B.-J. Theobald, X. Wang,
+Y. Zhang, C. Huang, and T. Zhang, “On the limited generalization
+capability of the implicit reward model induced by direct prefer-
+ence optimization,” in Proc. Conf. Empir. Methods in Natural Lang.
+Process., 2024, pp. 16 015–16 026.
+[42] Z. Li, T. Xu, and Y. Yu, “Policy optimization in rlhf: The impact of
+out-of-preference data,” arXiv preprint arXiv:2312.10584, 2023.
+[43] R. Yang, R. Ding, Y. Lin, H. Zhang, and T. Zhang, “Regularizing
+hidden states enables learning generalizable reward model for
+llms,” in Proc. Adv. Neural Inform. Process. Syst., vol. 37, 2024, pp.
+62 279–62 309.
+[44] C. Jia, “Generalizing reward modeling for out-of-distribution
+preference learning,” in Machine Learning and Knowledge Discovery
+in Databases. Research Track, 2024, pp. 107–124.
+[45] Y. Liu, P. Liu, and A. Cohan, “Understanding reference policies in
+direct preference optimization,” in Proc. Conf. North Amer. Chapter
+Assoc. Comput. Linguistics, 2025, pp. 8022–8037.
+[46] D. Feng, B. Qin, C. Huang, Z. Zhang, and W. Lei, “Towards
+analyzing and understanding the limitations of dpo: A theoretical
+perspective,” arXiv preprint arXiv:2404.04626, 2024.
+[47] R. Rafailov, J. Hejna, R. Park, and C. Finn, “From r to q∗: Your
+language model is secretly a q-function,” in Conference on Language
+Modeling, 2024.
+[48] Z. Chen, Y. Deng, H. Yuan, K. Ji, and Q. Gu, “Self-play fine-tuning
+converts weak language models to strong language models,” in
+Proc. Int. Conf. Mach. Learn., 2024, pp. 6621–6642.
+[49] Y. Tang, D. Z. Guo, Z. Zheng, D. Calandriello, Y. Cao, E. Tarassov,
+R. Munos, B. Á. Pires, M. Valko, Y. Cheng et al., “Understanding
+the performance gap between online and offline alignment
+algorithms,” arXiv preprint arXiv:2405.08448, 2024.
+[50] S. Wang, Z. Zhang, R. Zhao, F. Tan, and C. T. Nguyen, “Offline rlhf
+methods need more accurate supervision signals,” arXiv preprint
+arXiv:2408.09385, 2024.
+[51] J. Xu, A. Lee, S. Sukhbaatar, and J. Weston, “Some things are
+more cringe than others: Iterative preference optimization with
+the pairwise cringe loss,” arXiv preprint arXiv:2312.16682, 2024.
+[52] S. Guo, B. Zhang, T. Liu, T. Liu, M. Khalman, F. Llinares, A. Rame,
+T. Mesnard, Y. Zhao, B. Piot, J. Ferret, and M. Blondel, “Direct
+language model alignment from online ai feedback,” arXiv preprint
+arXiv:2402.04792, 2024.
+[53] W. Yuan, R. Y. Pang, K. Cho, X. Li, S. Sukhbaatar, J. Xu, and
+J. Weston, “Self-rewarding language models,” in Proc. Int. Conf.
+Mach. Learn., 2024, pp. 57 905–57 923.
+[54] L. Chen, J. Chen, C. Liu, J. Kirchenbauer, D. Soselia, C. Zhu,
+T. Goldstein, T. Zhou, and H. Huang, “Optune: Efficient online
+preference tuning,” arXiv preprint arXiv:2406.07657, 2024.
+[55] Y. Dubois, C. X. Li, R. Taori, T. Zhang, I. Gulrajani, J. Ba,
+C. Guestrin, P. S. Liang, and T. B. Hashimoto, “Alpacafarm:
+A simulation framework for methods that learn from human
+feedback,” in Proc. Adv. Neural Inform. Process. Syst., vol. 36, 2023,
+pp. 30 039–30 069.
+[56] P. Singhal, T. Goyal, J. Xu, and G. Durrett, “A long way to go:
+Investigating length correlations in rlhf,” in Conference on Language
+Modeling, 2024.
+[57] S. Kabir, D. N. Udo-Imeh, B. Kou, and T. Zhang, “Is stack overflow
+obsolete? an empirical study of the characteristics of chatgpt
+answers to stack overflow questions,” in Proceedings of the CHI
+Conference on Human Factors in Computing Systems, 2024, pp. 1–17.
+[58] Y. Wang, H. Ivison, P. Dasigi, J. Hessel, T. Khot, K. Chandu,
+D. Wadden, K. MacMillan, N. A. Smith, I. Beltagy et al., “How far
+can camels go? exploring the state of instruction tuning on open
+resources,” in Proc. Adv. Neural Inform. Process. Syst., vol. 36, 2023,
+pp. 74 764–74 786.
+
+--- PAGE 17 ---
+[59] [60] [61] [62] [63] [64] [65] [66] [67] [68] [69] [70] [71] [72] [73] [74] [75] [76] [77] [78] [79] [80] [81] [82] R. Park, R. Rafailov, S. Ermon, and C. Finn, “Disentangling length
+from quality in direct preference optimization,” in Proc. Annu.
+Meet. Assoc. Comput. Linguistics, 2024, pp. 4998–5017.
+W. Yuan, I. Kulikov, P. Yu, K. Cho, S. Sukhbaatar, J. Weston, and
+J. Xu, “Following length constraints in instructions,” arXiv preprint
+arXiv:2406.17744, 2024.
+W. Liu, Y. Bai, C. Han, R. Weng, J. Xu, X. Cao, J. Wang, and X. Cai,
+“Length desensitization in directed preference optimization,” arXiv
+preprint arXiv:2409.06411, 2024.
+X. Lou, J. Zhang, J. Xie, L. Liu, D. Yan, and K. Huang, “Spo: Multi-
+dimensional preference sequential alignment with implicit reward
+modeling,” arXiv preprint arXiv:2405.12739, 2024.
+Y. Guo, G. Cui, L. Yuan, N. Ding, Z. Sun, B. Sun, H. Chen,
+R. Xie, J. Zhou, Y. Lin et al., “Controllable preference optimization:
+Toward controllable multi-objective alignment,” in Proc. Conf.
+Empir. Methods in Natural Lang. Process., 2024, pp. 1437–1454.
+OpenAI, “Learning to reason with llms,” 2024.
+Chameleon Team, “Chameleon: Mixed-modal early-fusion foun-
+dation models,” arXiv preprint arXiv:2405.09818, 2024.
+S. Cen, J. Mei, K. Goshvadi, H. Dai, T. Yang, S. Yang, D. Schuur-
+mans, Y. Chi, and B. Dai, “Value-incentivized preference optimiza-
+tion: A unified approach to online and offline RLHF,” in Proc. Int.
+Conf. Learn. Represent., 2025.
+L. Yuan, G. Cui, H. Wang, N. Ding, X. Wang, B. Shan, Z. Liu,
+J. Deng, H. Chen, R. Xie et al., “Advancing llm reasoning gener-
+alists with preference trees,” in Proc. Int. Conf. Learn. Represent.,
+2025.
+D. Kim, Y. Kim, W. Song, H. Kim, Y. Kim, S. Kim, and C. Park,
+“sdpo: Don’t use your data all at once,” in Proc. Int. Conf. Comput.
+Linguistics, 2025, pp. 366–373.
+X. Lai, Z. Tian, Y. Chen, S. Yang, X. Peng, and J. Jia, “Step-DPO:
+Step-wise preference optimization for long-chain reasoning of
+LLMs,” arXiv preprint arXiv:2406.18629, 2024.
+W. Xiong, C. Shi, J. Shen, A. Rosenberg, Z. Qin, D. Calandriello,
+M. Khalman, R. Joshi, B. Piot, M. Saleh, C. Jin, T. Zhang, and
+T. Liu, “Building math agents with multi-turn iterative preference
+learning,” in Proc. Int. Conf. Learn. Represent., 2025.
+R. Y. Pang, W. Yuan, H. He, K. Cho, S. Sukhbaatar, and J. Weston,
+“Iterative reasoning preference optimization,” in Proc. Adv. Neural
+Inform. Process. Syst., vol. 37, 2024, pp. 116 617–116 637.
+J. Wu, Y. Xie, Z. Yang, J. Wu, J. Gao, B. Ding, X. Wang, and X. He,
+“β-dpo: Direct preference optimization with dynamic β,” in Proc.
+Adv. Neural Inform. Process. Syst., vol. 37, 2024, pp. 129 944–129 966.
+S. Lee, J. Han, H. Song, S. J. Choi, H. Lee, and Y. Yu, “Kl penalty
+control via perturbation for direct preference optimization,” arXiv
+preprint arXiv:2502.13177, 2025.
+A. Gorbatovski, B. Shaposhnikov, A. Malakhov, N. Surnachev,
+Y. Aksenov, I. Maksimov, N. Balagansky, and D. Gavrilov, “Learn
+your reference model for real good alignment,” in Proc. Int. Conf.
+Learn. Represent., 2025.
+Y. Ren and D. J. Sutherland, “Learning dynamics of LLM finetun-
+ing,” in Proc. Int. Conf. Learn. Represent., 2025.
+B. Qi, P. Li, F. Li, J. Gao, K. Zhang, and B. Zhou, “Online dpo:
+Online direct preference optimization with fast-slow chasing,”
+arXiv preprint arXiv:2406.05534, 2024.
+A. Bose, Z. Xiong, A. Saha, S. S. Du, and M. Fazel, “Hybrid pref-
+erence optimization for alignment: Provably faster convergence
+rates by combining offline preferences with online exploration,” in
+ICLR Workshop: Quantify Uncertainty and Hallucination in Foundation
+Models: The Next Frontier in Reliable AI, 2025.
+P. Rashidinejad and Y. Tian, “Sail into the headwind: Alignment
+via robust rewards and dynamic labels against reward hacking,”
+in Proc. Int. Conf. Learn. Represent., 2025.
+S. Kim and M. Seo, “Rethinking the role of proxy rewards in
+language model alignment,” arXiv preprint arXiv:2402.03469, 2024.
+S. K. Pentyala, Z. Wang, B. Bi, K. Ramnath, X.-B. Mao, R. Rad-
+hakrishnan, S. Asur, Na, and Cheng, “Paft: A parallel training
+paradigm for effective llm fine-tuning,” 2024.
+T. Fu, D. Cai, L. Liu, S. Shi, and R. Yan, “Disperse-then-merge:
+Pushing the limits of instruction tuning via alignment tax reduc-
+tion,” in Proc. Annu. Meet. Assoc. Comput. Linguistics, 2024, pp.
+2967–2985.
+Z. Zhou, J. Liu, J. Shao, X. Yue, C. Yang, W. Ouyang, and
+Y. Qiao, “Beyond one-preference-fits-all alignment: Multi-objective
+direct preference optimization,” in Findings of the Association for
+Computational Linguistics ACL 2024, 2024, pp. 10 586–10 613.
+17
+[83] J. Xiao, B. Hou, Z. Wang, R. Jin, Q. Long, W. J. Su, and L. Shen,
+“Restoring calibration for aligned large language models: A
+calibration-aware fine-tuning approach,” in Proc. Int. Conf. Mach.
+Learn., 2025.
+[84] N. Stiennon, L. Ouyang, J. Wu, D. Ziegler, R. Lowe, C. Voss,
+A. Radford, D. Amodei, and P. F. Christiano, “Learning to
+summarize with human feedback,” Proc. Adv. Neural Inform.
+Process. Syst., vol. 33, pp. 3008–3021, 2020.
+[85] D. Sileo, “tasksource: A large collection of NLP tasks with a
+structured dataset preprocessing framework,” in Proc. Int. Conf.
+Comput. Linguistics, 2024, pp. 15 655–15 684.
+[86] R. Nakano, J. Hilton, S. Balaji, J. Wu, L. Ouyang, C. Kim,
+C. Hesse, S. Jain, V. Kosaraju, W. Saunders, X. Jiang, K. Cobbe,
+T. Eloundou, G. Krueger, K. Button, M. Knight, B. Chess, and
+J. Schulman, “Webgpt: Browser-assisted question-answering with
+human feedback,” arXiv preprint arXiv:2112.09332, 2022.
+[87] Z. Wang, Y. Dong, J. Zeng, V. Adams, M. N. Sreedhar, D. Egert,
+O. Delalleau, J. Scowcroft, N. Kant, A. Swope et al., “Helpsteer:
+Multi-attribute helpfulness dataset for steerlm,” in Proc. Conf.
+North Amer. Chapter Assoc. Comput. Linguistics, 2024, pp. 3371–
+3384.
+[88] A. Köpf, Y. Kilcher, D. Von Rütte, S. Anagnostidis, Z. R. Tam,
+K. Stevens, A. Barhoum, D. Nguyen, O. Stanley, R. Nagyfi et al.,
+“Openassistant conversations-democratizing large language model
+alignment,” in Proc. Adv. Neural Inform. Process. Syst., vol. 36, 2023,
+pp. 47 669–47 681.
+[89] K. Ethayarajh, Y. Choi, and S. Swayamdipta, “Understanding
+dataset difficulty with V-usable information,” in Proc. Int. Conf.
+Mach. Learn., vol. 162, 2022, pp. 5988–6008.
+[90] Z. Wang, Y. Dong, O. Delalleau, J. Zeng, G. Shen, D. Egert, J. Zhang,
+M. N. Sreedhar, and O. Kuchaiev, “Helpsteer 2: Open-source
+dataset for training top-performing reward models,” in Proc. Adv.
+Neural Inform. Process. Syst., vol. 37, 2024, pp. 1474–1501.
+[91] T. Yu, Y. Yao, H. Zhang, T. He, Y. Han, G. Cui, J. Hu, Z. Liu,
+H.-T. Zheng, M. Sun et al., “Rlhf-v: Towards trustworthy mllms
+via behavior alignment from fine-grained correctional human
+feedback,” in Proc. IEEE Conf. Comput. Vis. Pattern Recognit., 2024,
+pp. 13 807–13 816.
+[92] Y. Bai, A. Jones, K. Ndousse, A. Askell, A. Chen, N. DasSarma,
+D. Drain, S. Fort, D. Ganguli, T. Henighan, N. Joseph, S. Kadavath,
+J. Kernion, T. Conerly, S. El-Showk, N. Elhage, Z. Hatfield-
+Dodds, D. Hernandez, T. Hume, S. Johnston, S. Kravec, L. Lovitt,
+N. Nanda, C. Olsson, D. Amodei, T. Brown, J. Clark, S. Mc-
+Candlish, C. Olah, B. Mann, and J. Kaplan, “Training a helpful
+and harmless assistant with reinforcement learning from human
+feedback,” arXiv preprint arXiv:2204.05862, 2022.
+[93] L. Zheng, W.-L. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang,
+Z. Lin, Z. Li, D. Li, E. Xing et al., “Judging llm-as-a-judge with
+mt-bench and chatbot arena,” in Proc. Adv. Neural Inform. Process.
+Syst., vol. 36, 2023, pp. 46 595–46 623.
+[94] Z. Wang, J. Zeng, O. Delalleau, H.-C. Shin, F. Soares, A. Bukharin,
+E. Evans, Y. Dong, and O. Kuchaiev, “Helpsteer3-preference:
+Open human-annotated preference data across diverse tasks and
+languages,” arXiv preprint arXiv:2505.11475, 2025.
+[95] Y. Zhang, T. Yu, H. Tian, C. Fu, P. Li, J. Zeng, W. Xie, Y. Shi,
+H. Zhang, J. Wu et al., “Mm-rlhf: The next step forward in
+multimodal llm alignment,” in Proc. Int. Conf. Mach. Learn., 2025.
+[96] Y. Li, L. Yang, J. Wang, R. You, W. Li, and L. Nie, “Towards harm-
+less multimodal assistants with blind preference optimization,”
+arXiv preprint arXiv:2503.14189, 2025.
+[97] T. Yu, H. Zhang, Q. Li, Q. Xu, Y. Yao, D. Chen, X. Lu, G. Cui,
+Y. Dang, T. He et al., “Rlaif-v: Open-source ai feedback leads to
+super gpt-4v trustworthiness,” in Proc. IEEE Conf. Comput. Vis.
+Pattern Recognit., 2025, pp. 19 985–19 995.
+[98] G. Cui, L. Yuan, N. Ding, G. Yao, B. He, W. Zhu, Y. Ni, G. Xie,
+R. Xie, Y. Lin et al., “Ultrafeedback: Boosting language models
+with scaled ai feedback,” in Proc. Int. Conf. Mach. Learn., 2024, pp.
+9722–9744.
+[99] Argilla, “Distilabel capybara,” 2024.
+[100] Malabonne, “Mlabonne/chatmldpopairs,” 2024.
+[101] N. Lambert, V. Pyatkin, J. Morrison, L. J. V. Miranda, B. Y.
+Lin, K. Chandu, N. Dziri, S. Kumar, T. Zick, Y. Choi et al.,
+“Rewardbench: Evaluating reward models for language modeling,”
+in Proc. Conf. North Amer. Chapter Assoc. Comput. Linguistics, 2025,
+pp. 1755–1797.
+[102] Z. Xu, F. Jiang, L. Niu, Y. Deng, R. Poovendran, Y. Choi, and
+B. Y. Lin, “Magpie: Alignment data synthesis from scratch by
+
+--- PAGE 18 ---
+prompting aligned LLMs with nothing,” in Proc. Int. Conf. Learn.
+Represent., 2025.
+[103] Zerolink, “zerolink/zsql-postgres-dpo,” 2024.
+[104] B. Zhu, E. Frick, T. Wu, H. Zhu, and J. Jiao, “Starling-7b: Improving
+llm helpfulness & harmlessness with rlaif,” 2023.
+[105] W. Lian, G. Wang, B. Goodson, E. Pentland, A. Cook, C. Vong,
+and "Teknium", “Slimorca: An open dataset of gpt-4 augmented
+flan reasoning traces, with verification,” 2023.
+[106] Y. Zhang, L. Chen, G. Zheng, Y. Gao, R. Zheng, J. Fu, Z. Yin,
+S. Jin, Y. Qiao, X. Huang et al., “Spa-vl: A comprehensive safety
+preference alignment dataset for vision language models,” in Proc.
+IEEE Conf. Comput. Vis. Pattern Recognit., 2025, pp. 19 867–19 878.
+[107] L. Li, Z. Xie, M. Li, S. Chen, P. Wang, L. Chen, Y. Yang, B. Wang,
+L. Kong, and Q. Liu, “Vlfeedback: A large-scale ai feedback dataset
+for large vision-language models alignment,” in Proc. Conf. Empir.
+Methods in Natural Lang. Process., 2024, pp. 6227–6246.
+[108] Jondurbin, “Jondurbin/truthy-dpo-v0.1,” 2024.
+[109] Zerolink, “Jondurbin/truthy-dpo-v0.1,” 2024.
+[110] S. Mukherjee, A. Mitra, G. Jawahar, S. Agarwal, H. Palangi,
+and A. Awadallah, “Orca: Progressive learning from complex
+explanation traces of gpt-4,” 2023.
+[111] davanstrien, “davanstrien/dataset-tldr-preference-dpo,” 2024.
+[112] S. Malik, V. Pyatkin, S. Land, J. Morrison, N. A. Smith, H. Ha-
+jishirzi, and N. Lambert, “Rewardeval: Advancing reward model
+evaluation,” in Proc. Int. Conf. Learn. Represent., 2026.
+[113] L. Li, Y. Wei, Z. Xie, X. Yang, Y. Song, P. Wang, C. An, T. Liu, S. Li,
+B. Y. Lin et al., “Vl-rewardbench: A challenging benchmark for
+vision-language generative reward models,” in Proc. IEEE Conf.
+Comput. Vis. Pattern Recognit., 2025, pp. 24 657–24 668.
+[114] Y. Chen, Y. Hao, Y. Liu, Y. Zhang, and C. Fan, “Codesteer:
+Symbolic-augmented language models via code/text guidance,”
+in Proc. Int. Conf. Mach. Learn., 2025.
+[115] Y. Gu, W. Zhang, C. Lyu, D. Lin, and K. Chen, “Mask-dpo:
+Generalizable fine-grained factuality alignment of llms,” in Proc.
+Int. Conf. Learn. Represent., 2025.
+[116] Y. Wang, Z. Li, Y. Zang, C. Wang, Q. Lu, C. Jin, and J. Wang,
+“Unified multimodal chain-of-thought reward model through
+reinforcement fine-tuning,” in Proc. Adv. Neural Inform. Process.
+Syst., 2025.
+[117] S. Ding, S. Wu, X. Zhao, Y. Zang, H. Duan, X. Dong, P. Zhang,
+Y. Cao, D. Lin, and J. Wang, “Mm-ifengine: Towards multimodal
+instruction following,” arXiv preprint arXiv:2504.07957, 2025.
+[118] T. Wang, S. Li, and W. Lu, “Self-training with direct preference
+optimization improves chain-of-thought reasoning,” arXiv preprint
+arXiv:2407.18248, 2024.
+[119] S. She, W. Zou, S. Huang, W. Zhu, X. Liu, X. Geng, and J. Chen,
+“MAPO: Advancing multilingual reasoning through multilingual-
+alignment-as-preference optimization,” in Proc. Annu. Meet. Assoc.
+Comput. Linguistics, 2024, pp. 10 015–10 027.
+[120] G. Dong, K. Lu, C. Li, T. Xia, B. Yu, C. Zhou, and J. Zhou, “Self-play
+with execution feedback: Improving instruction-following capabil-
+ities of large language models,” arXiv preprint arXiv:2406.13542,
+2024.
+[121] J. Yang, W. Guo, K. Yang, X. Li, Z. Rao, Y. Xu, and D. Niu,
+“Enhancing and assessing instruction-following with fine-grained
+instruction variants,” arXiv preprint arXiv:2406.11301, 2024.
+[122] H. Sun, L. Liu, J. Li, F. Wang, B. Dong, R. Lin, and R. Huang,
+“Conifer: Improving complex constrained instruction-following
+ability of large language models,” arXiv preprint arXiv:2404.02823,
+2024.
+[123] J. Lu, S. An, M. Zhang, Y. He, D. Yin, and X. Sun, “FIPO: Free-form
+instruction-oriented prompt optimization with preference dataset
+and modular fine-tuning schema,” arXiv preprint arXiv:2402.11811,
+2024.
+[124] S. Khaki, J. Li, L. Ma, L. Yang, and P. Ramachandra, “RS-DPO:
+A hybrid rejection sampling and direct preference optimization
+method for alignment of large language models,” arXiv preprint
+arXiv:2402.10038, 2024.
+[125] S.-C. Lin, L. Gao, B. Oguz, W. Xiong, J. Lin, W.-t. Yih, and X. Chen,
+“Flame: Factuality-aware alignment for large language models,”
+in Proc. Adv. Neural Inform. Process. Syst., vol. 37, 2024, pp. 115 588–
+115 614.
+[126] B. Wang, S. Chern, E. Chern, and P. Liu, “Halu-J: Critique-based
+hallucination judge,” arXiv preprint arXiv:2407.12943, 2024.
+[127] R. Sachdeva, Y. Song, M. Iyyer, and I. Gurevych, “Fine-grained
+hallucination detection and mitigation in long-form question
+answering,” arXiv preprint arXiv:2407.11930, 2024.
+18
+[128] K. Tian, E. Mitchell, H. Yao, C. D. Manning, and C. Finn,
+“Fine-tuning language models for factuality,” arXiv preprint
+arXiv:2311.08401, 2023.
+[129] L. Gee, M. Gritta, G. Lampouras, and I. Iacobacci, “Code-optimise:
+Self-generated preference data for correctness and efficiency,”
+arXiv preprint arXiv:2406.12502, 2024.
+[130] N. Pinnaparaju, R. Adithyan, D. Phung, J. Tow, J. Baicoianu,
+A. Datta, M. Zhuravinskyi, D. Mahan, M. Bellagente, C. Riquelme,
+and N. Cooper, “Stable code technical report,” arXiv preprint
+arXiv:2404.01226, 2024.
+[131] D. Nichols, P. Polasam, H. Menon, A. Marathe, T. Gamblin, and
+A. Bhatele, “Performance-aligned LLMs for generating fast code,”
+arXiv preprint arXiv:2404.18864, 2024.
+[132] Z. Liu, J. Su, J. Cai, J. Yang, and C. Wu, “Instruct-code-llama:
+Improving capabilities of language model in competition level
+code generation by online judge feedback,” in Advanced Intelligent
+Computing Technology and Applications, 2024, pp. 127–137.
+[133] Y. Zhou, C. Cui, R. Rafailov, C. Finn, and H. Yao, “Aligning
+modalities in vision large language models via preference fine-
+tuning,” arXiv preprint arXiv:2402.11411, 2024.
+[134] R. Zhang, L. Gui, Z. Sun, Y. Feng, K. Xu, Y. Zhang, D. Fu,
+C. Li, A. Hauptmann, Y. Bisk, and Y. Yang, “Direct preference
+optimization of video large multimodal models from language
+model reward,” arXiv preprint arXiv:2404.01258, 2024.
+[135] Q. Ye, Z. Yu, R. Shao, X. Xie, P. Torr, and X. Cao, “CAT: Enhancing
+multimodal large language model to answer questions in dynamic
+audio-visual scenarios,” arXiv preprint arXiv:2403.04640, 2024.
+[136] B. Wallace, M. Dang, R. Rafailov, L. Zhou, A. Lou, S. Purush-
+walkam, S. Ermon, C. Xiong, S. Joty, and N. Naik, “Diffusion
+model alignment using direct preference optimization,” in Proc.
+IEEE Conf. Comput. Vis. Pattern Recognit., 2024, pp. 8228–8238.
+[137] K. Yang, J. Tao, J. Lyu, C. Ge, J. Chen, Q. Li, W. Shen, X. Zhu,
+and X. Li, “Using human feedback to fine-tune diffusion models
+without any reward model,” arXiv preprint arXiv:2311.13231, 2024.
+[138] N. Majumder, C.-Y. Hung, D. Ghosal, W.-N. Hsu, R. Mihalcea,
+and S. Poria, “Tango 2: Aligning diffusion-based text-to-audio
+generations through direct preference optimization,” arXiv preprint
+arXiv:2404.09956, 2024.
+[139] X. Gao, C. Zhang, Y. Chen, H. Zhang, and N. F. Chen, “Emo-DPO:
+Controllable emotional speech synthesis through direct preference
+optimization,” arXiv preprint arXiv:2409.10157, 2024.
+[140] D. Zhang, Z. Li, S. Li, X. Zhang, P. Wang, Y. Zhou, and X. Qiu,
+“Speechalign: Aligning speech generation to human preferences,”
+Proc. Adv. Neural Inform. Process. Syst., pp. 50 343–50 360, 2024.
+[141] H. Cho, N. Jedema, L. F. R. Ribeiro, K. Sharma, P. Szekely,
+A. Moschitti, R. Janssen, and J. May, “Speechworthy instruction-
+tuned language models,” arXiv preprint arXiv:2409.14672, 2024.
+[142] J. Sheng, M. Lin, A. Zhao, K. Pruvost, Y.-H. Wen, Y. Li, G. Huang,
+and Y.-J. Liu, “Exploring text-to-motion generation with human
+preference,” arXiv preprint arXiv:2404.09445, 2024.
+[143] W. Shi, M. Yuan, J. Wu, Q. Wang, and F. Feng, “Direct multi-turn
+preference optimization for language agents,” in Proc. Conf. Empir.
+Methods in Natural Lang. Process., 2024.
+[144] A. Kong, W. Ma, S. Zhao, Y. Li, Y. Wu, K. Wang, X. Liu, Q. Li,
+Y. Qin, and F. Huang, “SDPO: Segment-level direct preference
+optimization for social agents,” in Proc. Annu. Meet. Assoc. Comput.
+Linguistics, 2025.
+[145] H. Gao, Z. Sun, E. Min, H. Cai, S. Wang, D. Yin, and X. Chen, “Solv-
+ing the granularity mismatch: Hierarchical preference learning
+for long-horizon LLM agents,” in Proc. Int. Conf. Learn. Represent.,
+2026.
+[146] A. Nath, C. Graff, A. Bachinin, and N. Krishnaswamy, “Frictional
+agent alignment framework: Slow down and don’t break things,”
+in Proc. Annu. Meet. Assoc. Comput. Linguistics, 2025.
+[147] K. Jiao, Z. Fang, J. Liu, B. Li, Q. Wang, X. Liu, J. Ruan, Z. Qiao,
+Y. Zhu, Y. Xu, J. Wang, and X. Li, “TCPO: Thought-centric
+preference optimization for effective embodied decision-making,”
+in Proc. Conf. Empir. Methods in Natural Lang. Process., 2025.
+[148] W. Xia, Y. Yang, H. Wu, X. Ma, T. Kong, and D. Hu, “Human-
+assisted robotic policy refinement via action preference optimiza-
+tion,” in Proc. Adv. Neural Inform. Process. Syst., 2025.
+[149] X. Tan, H. Wang, X. Geng, and P. Zhou, “Sopo: Text-to-motion
+generation using semi-online preference optimization,” in Proc.
+Adv. Neural Inform. Process. Syst., 2025.
+[150] Y. Chen, J. Tan, A. Zhang, Z. Yang, L. Sheng, E. Zhang, X. Wang,
+and T.-S. Chua, “On softmax direct preference optimization for
+recommendation,” arXiv preprint arXiv:2406.09215, 2024.
+
+--- PAGE 19 ---
+[151] Z. Bai, N. Wu, F. Cai, X. Zhu, and Y. Xiong, “Finetuning
+large language model for personalized ranking,” arXiv preprint
+arXiv:2405.16127, 2024.
+[152] J. Hu, P. Wu, S. Wang, B. Wang, and G. Yang, “A human feedback
+strategy for photoresponsive molecules in drug delivery: Utilizing
+gpt-2 and time-dependent density functional theory calculations,”
+Pharmaceutics, 2024.
+[153] H. Nguyen, H. Nguyen, M. Chang, H. Pham, S. Narayanan, and
+M. Pazzani, “Conpro: Learning severity representation for medical
+images using contrastive learning and preference optimization,”
+arXiv preprint arXiv:2404.18831, 2024.
+[154] T. Widatalla, R. Rafailov, and B. Hie, “Aligning protein generative
+models with experimental fitness via direct preference optimiza-
+tion,” bioRxiv preprint bioRxiv:2024.05.20.595026, 2024.
+[155] R. A. Bradley and M. E. Terry, “Rank analysis of incomplete block
+designs: I. the method of paired comparisons,” Biometrika, vol. 39,
+no. 3/4, pp. 324–345, 1952.
+[156] N. Yang, H. Lin, Y. Liu, B. Tian, G. Liu, and H. Zhang, “Token-
+importance guided direct preference optimization,” in Proc. Int.
+Conf. Learn. Represent., 2026.
+[157] X. Lin, A. Verma, Z. Dai, D. Rus, S.-K. Ng, and B. K. H. Low,
+“ActiveDPO: Active direct preference optimization for sample-
+efficient alignment,” in Proc. Int. Conf. Learn. Represent., 2026.
+[158] B. Wang, Q. Cheng, R. Peng, R. Bao, P. Li, Q. Guo, L. Li, Z. Zeng,
+Y. Zhou, and X. Qiu, “Implicit reward as the bridge: A unified
+view of sft and dpo connections,” arXiv preprint arXiv:2507.00018,
+2025.
+[159] Z. Lin, T. Liang, J. Xu, Q. Liu, X. Wang, R. Luo, C. Shi, S. Li,
+Y. Yang, and Z. Tu, “Critical tokens matter: Token-level contrastive
+estimation enhances llm’s reasoning capability,” in Proc. Int. Conf.
+Mach. Learn., 2025.
+[160] T. Xie, D. J. Foster, A. Krishnamurthy, C. Rosset, A. H. Awadallah,
+and A. Rakhlin, “Exploratory preference optimization: Harnessing
+implicit q*-approximation for sample-efficient RLHF,” in Proc. Int.
+Conf. Learn. Represent., 2025.
+[161] Y. Yan, Y. Miao, J. Li, YipinZhang, J. Xie, Z. Deng, and D. Yan,
+“3d-properties: Identifying challenges in DPO and charting a path
+forward,” in Proc. Int. Conf. Learn. Represent., 2025.
+[162] B. Wang, Q. Cheng, R. Peng, R. Bao, P. Li, Q. Guo, L. Li, Z. Zeng,
+Y. Zhou, and X. Qiu, “Implicit reward as the bridge: A unified
+view of SFT and DPO connections,” in Proc. Adv. Neural Inform.
+Process. Syst., 2025.
+[163] A. Tversky and D. Kahneman, “Advances in prospect theory:
+Cumulative representation of uncertainty,” Journal of Risk and
+Uncertainty, vol. 5, pp. 297–323, 1992.
+[164] A. Pal, D. Karkhanis, S. Dooley, M. Roberts, S. Naidu, and
+C. White, “Smaug: Fixing failure modes of preference optimisation
+with dpo-positive,” 2024.
+[165] Y. Wu, Z. Sun, H. Yuan, K. Ji, Y. Yang, and Q. Gu, “Self-play
+preference optimization for language model alignment,” 2024.
+[166] C. Rosset, C.-A. Cheng, A. Mitra, M. Santacroce, A. Awadallah,
+and T. Xie, “Direct nash optimization: Teaching language models
+to self-improve with general preferences,” 2024.
+[167] R. Munos, M. Valko, D. Calandriello, M. G. Azar, M. Rowland,
+D. Guo, Y. Tang, M. Geist, T. Mesnard, C. Fiegel et al., “Nash
+learning from human feedback,” in Proc. Int. Conf. Mach. Learn.,
+2024, pp. 36 743–36 768.
+[168] J. Wu, X. Wang, Z. Yang, J. Wu, J. Gao, B. Ding, X. Wang, and
+X. He, “AlphaDPO: Adaptive reward margin for direct preference
+optimization,” in Proc. Int. Conf. Mach. Learn., 2025.
+[169] L. Adolphs, T. Gao, J. Xu, K. Shuster, S. Sukhbaatar, and J. Weston,
+“The cringe loss: Learning what language not to model,” in Proc.
+Annu. Meet. Assoc. Comput. Linguistics, 2023, pp. 8854–8874.
+[170] R. Shi, R. Zhou, and S. S. Du, “The crucial role of samplers in
+online direct preference optimization,” in Proc. Int. Conf. Learn.
+Represent., 2025.
+[171] X. Su, S. Xie, G. Liu, Y. Xia, R. Luo, P. Jin, Z. Ma, Y. Wang, Z. Wang,
+and Y. Liu, “Trust region preference approximation: A simple and
+stable reinforcement learning algorithm for llm reasoning,” arXiv
+preprint arXiv:2504.04524, 2025.
+[172] Y. Zeng, X. Cui, X. Jin, Q. Mi, G. Liu, Z. Sun, M. Yang, D. Li,
+W. Ma, N. Yang, J. Zhao, J. Hao, H. Zhang, and J. Wang, “Evolving
+llms’ self-refinement capability via synergistic training-inference
+optimization,” arXiv preprint arXiv:2502.05605, 2025.
+[173] H. Tu, B. Zhao, C. Wei, and C. Xie, “Sight beyond text: Multi-modal
+training enhances llms in truthfulness and ethics,” Transactions on
+Machine Learning Research, 2024.
+19
+[174] A. Anthropic, “The claude 3 model family: Opus, sonnet, haiku,”
+Claude-3 Model Card, vol. 1, 2024.
+[175] T. Wu, L. Luo, Y.-F. Li, S. Pan, T.-T. Vu, and G. Haffari, “Continual
+learning for large language models: A survey,” arXiv preprint
+arXiv:2402.01364, 2024.
+[176] C. W. Kim, S. Verma, M. Tec, and M. Tambe, “Preference robust-
+ness for dpo with applications to public health,” in Proc. Assoc.
+Advance. Artif. Intell., 2026.
+[177] Jondurbin, “Jondurbin/gutenberg-dpo-v0.1,” 2024.
+[178] Yuasosnin, “Yuasosnin/imdb-dpo,” 2024.
+[179] N. Lambert, L. Tunstall, N. Rajani, and T. Thrush, “Huggingface
+h4 stack exchange preference dataset,” 2023.
+[180] AI@Meta, “The llama 3 herd of models,” arXiv preprint
+arXiv:2407.21783, 2024.
+[181] A. Yang, B. Yang, B. Hui, B. Zheng, B. Yu, C. Zhou, C. Li, C. Li,
+D. Liu, F. Huang, G. Dong, H. Wei, H. Lin, J. Tang, J. Wang, J. Yang,
+J. Tu, J. Zhang, J. Ma, J. Yang, J. Xu, J. Zhou, J. Bai, J. He, J. Lin,
+K. Dang, K. Lu, K. Chen, K. Yang, M. Li, M. Xue, N. Ni, P. Zhang,
+P. Wang, R. Peng, R. Men, R. Gao, R. Lin, S. Wang, S. Bai, S. Tan,
+T. Zhu, T. Li, T. Liu, W. Ge, X. Deng, X. Zhou, X. Ren, X. Zhang,
+X. Wei, X. Ren, X. Liu, Y. Fan, Y. Yao, Y. Zhang, Y. Wan, Y. Chu,
+Y. Liu, Z. Cui, Z. Zhang, Z. Guo, and Z. Fan, “Qwen2 technical
+report,” arXiv preprint arXiv:2407.10671, 2024.
+[182] D. Zhang, G. Lan, D.-J. Han, W. Yao, X. Pan, H. Zhang, M. Li,
+P. Chen, Y. Dong, C. Brinton et al., “Bridging sft and dpo
+for diffusion model alignment with self-sampling preference
+optimization,” arXiv preprint arXiv:2410.05255, 2024.
+[183] H. Lee, S. Phatale, H. Mansoor, T. Mesnard, J. Ferret, K. Lu,
+C. Bishop, E. Hall, V. Carbune, A. Rastogi, and S. Prakash, “Rlaif:
+Scaling reinforcement learning from human feedback with ai
+feedback,” 2023.
+[184] C. Burns, P. Izmailov, J. H. Kirchner, B. Baker, L. Gao, L. Aschen-
+brenner, Y. Chen, A. Ecoffet, M. Joglekar, J. Leike et al., “Weak-
+to-strong generalization: eliciting strong capabilities with weak
+supervision,” in Proc. Int. Conf. Mach. Learn., 2024, pp. 4971–5012.
+[185] S. Zhao, L. Gan, Z. Guo, X. Wu, L. Xiao, X. Xu, C.-D. Nguyen, and
+L. A. Tuan, “Weak-to-strong backdoor attacks for llms with con-
+trastive knowledge distillation,” arXiv preprint arXiv:2409.17946,
+2024.
+[186] N. McAleese, R. M. Pokorny, J. F. C. Uribe, E. Nitishinskaya,
+M. Trebacz, and J. Leike, “Llm critics help catch llm bugs,” arXiv
+preprint arXiv:2407.00215, 2024.
+[187] Z. Wu, Y. Hu, W. Shi, N. Dziri, A. Suhr, P. Ammanabrolu, N. A.
+Smith, M. Ostendorf, and H. Hajishirzi, “Fine-grained human
+feedback gives better rewards for language model training,” Proc.
+Adv. Neural Inform. Process. Syst., vol. 36, 2024.
+[188] W. Xiong, H. Dong, C. Ye, Z. Wang, H. Zhong, H. Ji, N. Jiang, and
+T. Zhang, “Iterative preference learning from human feedback:
+bridging theory and practice for rlhf under kl-constraint,” in Proc.
+Int. Conf. Mach. Learn., 2024, pp. 54 715–54 754.
+[189] L. Li, Y. Chai, S. Wang, Y. Sun, H. Tian, N. Zhang, and H. Wu,
+“Tool-augmented reward modeling,” in Proc. Int. Conf. Learn.
+Represent., 2024.
+[190] J. Lu, C. Clark, R. Zellers, R. Mottaghi, and A. Kembhavi,
+“UNIFIED-IO: A unified model for vision, language, and multi-
+modal tasks,” in Proc. Int. Conf. Learn. Represent., 2023.
+[191] W. He, S. Fu, M. Liu, X. Wang, W. Xiao, F. Shu, Y. Wang, L. Zhang,
+Z. Yu, H. Li et al., “Mars: Mixture of auto-regressive models for
+fine-grained text-to-image synthesis,” in Proc. Assoc. Advance. Artif.
+Intell., vol. 39, no. 16, 2025, pp. 17 123–17 131.
+[192] J. Xie, W. Mao, Z. Bai, D. J. Zhang, W. Wang, K. Q. Lin,
+Y. Gu, Z. Chen, Z. Yang, and M. Z. Shou, “Show-o: One single
+transformer to unify multimodal understanding and generation,”
+in Proc. Int. Conf. Learn. Represent., 2025.
+[193] M. Prabhudesai, R. Mendonca, Z. Qin, K. Fragkiadaki, and
+D. Pathak, “Video diffusion alignment via reward gradients,”
+arXiv preprint arXiv:2407.08737, 2024.
+[194] C. Li, D. Huang, Z. Lu, Y. Xiao, Q. Pei, and L. Bai, “A survey
+on long video generation: Challenges, methods, and prospects,”
+arXiv preprint arXiv:2403.16407, 2024.

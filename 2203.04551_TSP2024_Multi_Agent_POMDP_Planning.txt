@@ -1,0 +1,2374 @@
+--- PAGE 1 ---
+arXiv:2203.04551v4 [cs.MA] 3 Jul 2024
+© 2024 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any
+current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new
+collective works, for resale or redistribution to servers or lists, or reuse of any copyrighted component of this work in other
+works.
+--- PAGE 2 ---
+PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755 1
+Multi-Objective Multi-Agent Planning for
+Discovering and Tracking Multiple Mobile Objects
+Hoa Van Nguyen, Ba-Ngu Vo, Ba-Tuong Vo, Hamid Rezatofighi and Damith C. Ranasinghe
+2
+1
+Abstract—We consider the online planning problem for a team
+of agents to discover and track an unknown and time-varying
+number of moving objects from onboard sensor measurements
+with uncertain measurement-object origins. Since the onboard
+sensors have limited field-of-views, the usual planning strategy
+based solely on either tracking detected objects or discovering
+unseen objects is inadequate. To address this, we formulate a new
+information-based multi-objective multi-agent control problem,
+cast as a partially observable Markov decision process (POMDP).
+The resulting multi-agent planning problem is exponentially com-
+plex due to the unknown data association between objects and
+multi-sensor measurements; hence, computing an optimal control
+action is intractable. We prove that the proposed multi-objective
+value function is a monotone submodular set function, which
+admits low-cost suboptimal solutions via greedy search with a
+tight optimality bound. The resulting planning algorithm has a
+linear complexity in the number of objects and measurements
+across the sensors, and quadratic in the number of agents. We
+demonstrate the proposed solution via a series of numerical
+experiments with a real-world dataset.
+Index Terms—Stochastic control, path planning, multi-agent
+control, MPOMDP, multi-object tracking.
+I. INTRODUCTION
+Recent advancements in robotics have inspired applications
+that use low-cost mobile sensors (e.g., drones), ranging from
+vision-based surveillance, threat detection via source locali-
+sation, search and rescue, to wildlife monitoring [1]. At the
+heart of these applications is Multi-Object Tracking (MOT)—
+the task of estimating an unknown and time-varying number
+of objects and their trajectories from sensor measurements
+with unknown data association (i.e., unknown measurement-
+to-object origin). Further, MOT is fundamental for autonomous
+operation as it provides awareness of the dynamic environment
+in which the agents operate. Although a single agent can be
+tasked with MOT, such a system is limited by observability,
+computing resources, and energy. Using multi-agents alleviates
+these problems, improves synergy, and affords robustness to
+failures. Realising this potential requires the multi-agents to
+collaborate and operate autonomously.
+In this work, we consider the challenging problem of
+coordinating multiple limited field-of-view (FoV) agents to
+Acknowledgement: This work is supported by the Australian Research
+Council under Projects LP160101177, LP200301507, and FT210100506.
+Hoa Van Nguyen, Ba-Tuong Vo and Ba-Ngu Vo are with the Department of
+Electrical and Computer Engineering, Curtin University, Bentley, WA 6102,
+Australia (e-mail: hoa.v.nguyen,ba-tuong.vo,ba-ngu.vo@curtin.edu.au).
+Hamid Rezatofighi is with the Department of Data Science
+& AI, Monash University, Clayton VIC 3800, Australia (e-mail:
+hamid.rezatofighi@monash.edu).
+Damith C. Ranasinghe is with the School of Computer
+Science, The University of Adelaide, SA 5005, Australia (e-mail:
+damith.ranasinghe@adelaide.edu.au).
+3
+3
+1 2
+4
+5
+Fig. 1. An unmanned aerial vehicles (UAV) team tracking multiple vehicles
+with limited FoV sensors and unknown measurements-to-objects associations.
+simultaneously seek undetected objects and track detected ob-
+jects (see Fig. 1). Tracking involves estimating the trajectories
+of the objects and maintaining their provisional identities or
+labels [2]. Trajectories are important for capturing the be-
+haviour of the objects while their labels provide the means for
+distinguishing individual trajectories and for human/machine
+users to communicate information on the relevant trajectories.
+A single agent with an on-board sensor (e.g., a camera, a
+radar) invariably has a limited FoV [3], and hence, only
+observes part of the scene at any given time. As a result,
+a team of multiple agents is often implemented to improve
+coverage of the surveillance area [4]–[9]. However, MOT
+with multiple limited-FoV sensors still encountered several
+challenges, such as occlusions, missed detections, false alarms,
+identity switches and track fragmentation [10], [11].
+Discovering undetected objects and tracking detected ob-
+jects are two competing objectives due to the limited FoVs
+of the sensors and the random appearance/disappearance of
+objects. On one hand, following only detected objects to track
+them accurately means that many undetected objects could be
+missed. On the other hand, leaving detected objects to explore
+unseen regions for undetected objects will lead to track loss.
+Thus, the problem of seeking undetected objects and tracking
+detected objects is a multi-objective optimisation problem.
+Even for standard state-space models, where the system
+state is a finite-dimensional vector, multi-agent planning with
+multiple competing objectives is challenging due to complex
+interactions between agents resulting in combinatorial opti-
+misation problems [12]. In MOT, where the system state
+(and measurement) is a set of vectors, the problem is further
+complicated due to: i) the unknown and time-varying number
+of trajectories; ii) missing and false detections; and iii) un-
+known data association (measurement-to-object origins) [13].
+Most critically for real-world applications, multi-agent control
+actions must be computed online and in a timely manner.
+--- PAGE 3 ---
+2 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+Planning Framework:
+Multi-agent POMDP
+1
+Tracking Framework:
+Multi-sensor GLMB
+to track multiple
+2
+objects with unknown
+Multi-Objective
+Planning for
+Tracking and
+Discovering
+Planning
+for Tracking
+measurement origins Tracking multiple objects
+over time
+Discovering
+Planning
+for Discovering
+Framework:
+Unexplored
+areas
+Dynamic occupancy
+grid to discover
+Explored
+areas
+undetected mobile
+objects Dynamic grid occupancy
+Fig. 2. A schematic of the proposed planning approach.
+Model predictive control (MPC) is an effective approach
+to stochastic control and is widely used [14], compared to
+meta-heuristics (or bio-inspired) techniques such as genetic
+algorithms and particle swarm optimisation [15], which are
+expensive for real-time applications in dynamic environments
+such as MOT. The MPC problem can be cast as a par-
+tially observed Markov decision process (POMDP), which
+has been gaining significant interest as a real-time planning
+approach [16]. The cooperation problem amongst agents can
+be formulated as a decentralised POMDP (Dec-POMDP),
+whose exact solutions are NEXP-hard [17]. Moreover, for
+multi-agent Dec-POMDP, the action and observation space
+grows exponentially with the number of agents [17], and hence
+unsuitable for real-time applications. This intractability arises
+because the distributed agents do not necessarily have the same
+formation states, and computing the optimal action requires
+accounting for all possible observation histories and action
+sequences of the agents. In contrast, all agents in a centralised
+POMDP have the same information state (from the central
+node), which drastically reduces the complexity of action
+selection. Therefore, centralised Multi-agent POMDP [18]
+offers a more tractable alternative for coordinating multiple
+agents [19], [20], and is adopted in our work.
+Computing optimal actions for MOT in a POMDP requires
+a suitable framework that provides a multi-object density for
+the information state. Amongst various MOT algorithms, we
+adopt the labelled random finite set (RFS) framework because
+it provides a multi-object filtering density that contains all
+information about the current set of trajectories and accommo-
+dates its time-varying nature. Single-agent planning with RFS
+filters has been studied with an unlimited FoV [21], [22] and
+extended to multi-agent planning using distributed fusion [20].
+However, these multi-agent planning methods are only suitable
+when the agents have an unlimited detection range [10]. A
+multi-agent POMDP with an RFS filter was proposed in [19]
+for searching and localisation, but not tracking.
+To achieve competing discovery and tracking objectives, we
+propose a POMDP with a multi-objective value function con-
+sisting of information gains for both detected and undetected
+objects, as illustrated in Fig. 2. A simple solution for compet-
+ing objective functions is to weigh and add them together.
+However, meaningful weighting parameters are difficult to
+determine. A multi-objective optimisation approach naturally
+provides a meaningful trade-off between competing objectives.
+To the best of our knowledge, multi-agent planning for MOT
+with a multi-objective value function has not been investigated.
+The first multi-objective POMDP with a localisation RFS filter
+was proposed in [23] for a sensor selection problem.
+For MOT and the information state, we use the multi-sensor
+Generalised Labelled Multi-Bernoulli (MS-GLMB) filter [24],
+which exhibits linear computational complexity in the total
+number of measurements across the sensors. For path plan-
+ning, we use the centralised Multi-Agent POMDP (MPOMDP)
+framework [18] with the GLMB filter. Further, for the value
+function, we use the differential entropy [25, pp.243] of the
+Labelled Multi-Bernoulli (LMB) density [26] that matches the
+first moment of the information state. In particular, we derive
+an analytic expression for this differential entropy, which can
+be computed with linear complexity in the number of hypothe-
+sised objects, and show that the resulting multi-objective value
+function is monotone submodular. Consequently, this enables
+us to exploit low-cost greedy search to solve the optimal
+control problem with tight optimality bound. In summary, the
+main contributions are:
+i) A multi-objective POMDP formulation for multi-agent
+planning to search and track multiple objects with un-
+known object-to-measurement origins.
+ii) The concept of differential entropy and mutual infor-
+mation for RFS, and an analytic expression for the
+differential entropy of LMBs with linear complexity in
+the number of objects.
+iii) An efficient multi-agent path planning algorithm with
+linear complexity in the number of objects and quadratic
+in the number of agents, using differential-entropy-based
+and occupancy-grid-based value functions.
+The proposed method is evaluated using the CRAWDAD
+taxi dataset [27] on multi-UAVs control for searching and
+tracking an unknown and time-varying number of taxis in
+downtown San Francisco. For performance benchmarking, our
+preliminary work in [28] is used as the ideal or best-case
+scenario where data association is known.
+The remainder of this paper is organised as follows. Sec-
+tion II provides relevant background for our MOT and plan-
+ning framework. Section III presents our proposed multi-
+objective value function for the control of the multi-agent to
+simultaneously track and discover objects. Section IV evalu-
+ates our proposed method on a real-world dataset. Section V
+summarises our contributions and discusses future directions.
+II. BACKGROUND
+This section presents the problem statement and necessary
+background on MPOMDP and MS-GLMB filtering. We use
+notation in accordance with [29]. Lowercase letters (e.g., x,x)
+denote vectors, uppercase letters (e.g., X,X) denote finite sets,
+while spaces are denoted by blackboard uppercase letters (e.g.,
+X,L). Vectors augmented with labels, finite sets of labelled
+vectors, and the corresponding spaces are bolded (e.g., x,X,
+XXX,UUU) to distinguish them from unlabelled ones. For a given
+set S, |S|,1S(·), δS[·] denote, respectively, the cardinality,
+indicator function, and (generalised) Kronecker delta function,
+of S (δS[X] = 1, if X= S, and zero otherwise). For
+a function f, its multi-object exponential fX is defined as
+x∈X f(x), with f∅= 0. The inner product f(x)g(x)dxis
+written as ⟨f,g⟩, while the superscript †denotes the transpose
+of a vector/matrix. For compactness, the subscript for time kis
+--- PAGE 4 ---
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS 3
+TABLE I
+LIST OF SYMBOLS
+Symbols Description
+N finite set of agent labels
+G Gaussian distribution
+H look-ahead horizon
+X unlabelled single-object state space
+L label space
+XXX ≜X ×L labelled single-object state space
+XXX X ∈XXX U(n) u(n) ∈U(n) partition matroid of XXX
+labelled multi-object state
+state space of agent n
+state of agent n
+Z(n) ZZZ ≜⊎n∈N(Z(n) ×{n}) ZZZ Z ∈ZZZ observation space of agent n
+common observation space
+class of finite subsets of ZZZ
+multi-agent multi-object observation
+A(n) A= A(1) ×...×A(|N|) AAA ≜⊎n∈N(A(n) ×{n}) AAA a= (a(1),...,a(|N|)) control action space of agent n
+multi-agent action space
+common action space
+partition matroid of AAA
+multi-agent action
+ϱ immediate reward function
+h differential entropy function
+V1 V2 Vmo tracking value function
+discovery value function
+multi-objective value function
+κ(i) O(i) Y(i) occupancy grid cell i
+Bernoulli random variable of cell i
+binary observation of cell i
+omitted, and subscripts for times k−1 and k+1 are abbreviated
+‘
+−’ and ‘+’. A list of symbols is provided in Table I.
+A. Problem statement
+Consider a team of agents, equipped with limited-FoV
+sensors that record detections with unknown data association
+(measurement-to-object origins), monitoring an unknown and
+time-varying number of objects. The agents can self-localise
+and communicate (e.g., sending observations) to a central node
+that determines/issues control actions [19]. For each agent
+n∈N= {1,...,|N|}, its state space1, (discrete) control
+action space, and observation space, are denoted respectively
+by U(n)
+, A(n), and Z(n). We define the common observation
+space for all agents as ZZZ ≜⊎n∈N Z(n) ×{n}.
+Each object is described by a labelled state x = (x,ℓ) ∈
+XXX ≜X ×L, consisting of a time-varying attribute x ∈X,
+and a time-invariant discrete label ℓ∈L. To capture the time-
+varying number of trajectories, the multi-object state at any
+given time is represented by the set X of distinctly labelled
+states of the objects [29], [30]. Thus, the multi-object state
+space XXXis the partition matroid of XXX. A partition matroid of
+a space SSS= S ×I, with I a discrete set, is the class of subsets
+of SSS, defined by [31]:
+SSS≜{S⊆SSS : |S∩(S ×{i})|≤1, ∀i∈I}.
+Each member of the partition matroid SSShas distinct indices.
+1The measurement errors of agents’ internal actuator-sensor are assumed
+negligible, thus the agent state is known.
+Our goal is to coordinate the team of agents to search
+and track a time-varying and unknown number of moving
+objects. The main challenges are: i) misdetection of objects
+due to the limited FoVs; ii) lack of prior information about the
+changing number of objects and their locations; iii) unknown
+data association; and iv) the computational resources required
+to determine multi-agent control actions in a timely manner.
+B. MPOMDP for Multi-Object Tracking
+A random finite set (RFS) model [32], [33] succinctly
+captures the random nature of the multi-object states and offers
+a suitable concept of multi-object density for the POMDP’s
+information state, encapsulating all current knowledge about
+the system based on the observation history. Specifically, an
+RFS of a space X is a random variable taking values in the
+class of finite subsets of X, and is commonly characterised by
+Mahler’s multi-object density [32] (see also subsection III-A).
+Since the elements of a multi-object state are distinctly la-
+belled, we model the multi-object state as a labelled RFS–an
+RFS of XXX such that instantiations have distinct labels [29], i.e.,
+a random variable taking values in the partition matroid XXX.
+Conceptually, an MPOMDP is similar to a single-agent
+POMDP, but incorporates joint models of all agents and com-
+munications for sharing observations and/or information [18].
+This work explores a centralised approach2 where agents send
+observations to a central node responsible for coordinating
+the team via the control actions. The multi-object MPOMDP
+considered in this work can be characterised by the tuple
+(N,H,XXX,ZZZ,A,f,g,ϱ), where
+• Nis the finite set of agent labels;
+• H is the look-ahead time horizon;
+• XXXis the multi-object state space (partition matroid of XXX);
+• ZZZ is the multi-object observation space (class of finite
+subsets of ZZZ);
+• A= A(1) ×...×A(|N|) is multi-agent action space;
+• f(X|X−,a−) is the transition density for X,X−∈XXX,
+and action a−∈A has been taken;
+• g(Z|X,a−) is the likelihood of observation Z ∈ ZZZ
+given X∈XXX, and action a−∈A has been taken;
+• ϱ(Z,X,a−) is the immediate reward for observing Z∈
+ZZZfrom X∈XXX, after action a−∈A has been taken.
+The agents are coordinated at each time k via the multi-agent
+action a= (a(1),...,a(|N|)) ∈A, which prescribes a state for
+each agent n at time k+ 1, where it collects the multi-object
+observation Z(n)
++ ⊂Z(n) from the multi-object state X+ that
+evolved from X according to the multi-object transition den-
+sity f+(X+|X,a). The multi-agent multi-object observation
+Z+ ∈ZZZis given by ⊎n∈N Z(n)
++ ×{n}, or equivalently the
+|N|-tuple (Z(1)
++ ×{1},...,Z(|N|)
++ ×{|N|}), and has likelihood
+g+(Z+|X+,a). Note that, by convention Z(n)
++ ×{n}= ∅
+when agent n is inactive (broken down), which is different
+from Z(n)
++ ×{n}= ∅×{n}when n is active but collects the
+empty observation (e.g., because there is nothing in its FoV).
+The specifics of f+ and g+ are detailed in Subsection (II-C).
+2The communication traffic between agents and a central node is minimal
+if employing detection-based observations.
+--- PAGE 5 ---
+4 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+The information state of the MPOMDP at time j >1 is the
+(labelled) multi-object filtering density πaj−1,j(·|Zj), which
+contains all information about the multi-object state given
+the observation history [29]. For notational convenience, we
+indicate dependence only on the latest control action and ob-
+servation. Starting with the initial prior πa0,1, the information
+state πaj−1,j(·|Zj) is propagated via Bayes recursion:
+πaj−1,j(Xj) = fj(Xj|X,aj−1)πaj−2,j−1(X) δX, (1)
+πaj−1,j(Xj|Zj) = gj(Zj|Xj,aj−1)πaj−1,j(Xj)
+gj(Zj|aj−1), (2)
+where gj(Zj|aj−1) = gj(Zj|Xj,aj−1)πaj−1,j(Xj)δXj is
+the predictive likelihood under action aj−1, and the integral is
+Mahler’s set integral (see also Subsection III-A for details).
+A POMDP seeks the control action sequence ak:k+H−1 that
+maximises a value function V ak:k+H−1 constructed from
+the information states and immediate rewards over horizon
+H, e.g., the expected sum of immediate rewards
+V ak:k+H−1 = (3)
+k+H
+j=k+1
+ϱj(Z,X,aj−1) πaj−1,j(X|Z)gj(Z|aj−1)δXδZ.
+In general, the value function (3) cannot be evaluated analyt-
+ically, while numerical evaluations are intractable [34]. Espe-
+cially for the general case, the control action aj can be changed
+at each time step. Consequently, the action space grows
+exponentially over the horizon, leading to the intractability
+of computing the value function (3). An approximate strategy
+is to assume aj= afor j= k: k+ H−1, and determine the
+action a that optimises the resulting value function, but only
+apply this action for M <H time steps. The process is then
+repeated at time M+1. For single-angle planning for tracking
+problems, this approximate search strategy has shown to be
+effective in solving practical problems [1], [35]. However, for
+multi-object multi-agent problems, this approximation strategy
+is still too computationally intensive [36].
+In this work, we consider a computationally tractable value
+function based on the notion of Predicted Ideal Measurement
+Set (PIMS) [13]. Using the information state πak−1,k(·|Zk) at
+time k, we first compute the multi-object prediction density
+πa,j(Xj) =
+j
+fi(Xi|Xi−1,a)πak−1,k(Xk) δXk:j−1,
+i=k+1
+from which the predicted multi-object state Xa,j is determined
+via some multi-object estimator. The PIMS Za,j is the multi-
+object observation of Xa,j without noise nor false posi-
+tives/negatives and known (object-to-measurement) origins,
+after action a has been applied at times k to k+ j−1 [13].
+The PIMS-based value function is defined as
+V(a) =
+k+H
+j=k+1
+ϱj Za,j,Xj,a T(πa,j(Xj|Za,j))δXj, (4)
+where T is some transformation of the information state, e.g.,
+a distribution constructed from its moments. The ideal mea-
+surements are the most informative measurements possible.
+Real sensor observations (with noise, false positives/negatives
+and unknown origins) “close” to the ideal measurements are
+more informative than those further away. Hence optimising
+the PIMS value function would yield actions that result in the
+agents collecting informative observations.
+Remark 1: The exclusion of noise and false posi-
+tives/negatives (present in real sensors) from the ideal mea-
+surements does not mean the PIMS approach neglects the
+limitations of real sensors. Rather, the rationale is to reward
+actions that result in (real) observations with less noise and
+false positives/negatives.
+C. MS-GLMB Filtering
+1) Multi-Object Dynamic Model: The multi-object transi-
+tion density f+ captures the motions and births/deaths of
+objects. At time k, an object with state x= (x,ℓ) ∈X either
+survives to the next time with probability rS,+(x) or dies with
+probability 1−rS,+(x) [29]. Conditional on survival it takes
+on the state x+ = (x+,ℓ+) according to the transition density
+f+(x+|x,ℓ)δℓ[ℓ+], where δℓ[ℓ+] ensures the label remains the
+same. In addition, an object with state x+ = (x+,ℓ+) is born
+at time k+ 1 with probability rB,+(ℓ+), and its unlabelled
+state x+ is distributed according to the probability density
+pB,+(·,ℓ). It is standard practice to assume that, conditional
+on the current multi-object state, objects are born or displaced
+at the next time, independently of one another [13]. For
+the search and track problem considered here, the objects
+themselves are not influenced by the multi-agent actions (i.e.,
+the objects are not intelligent), and hence the multi-object
+transition density f+(X+|X) is independent of a. This also
+implies the independence of agent n’s observation from other
+agents’ actions. An explicit expression for f+(X+|X) based
+on the described model can be found in [29], though this is
+not required in this work.
+2) Multi-Object Observation Model: The multi-object ob-
+servation likelihood g captures detections/misdections, false
+alarms (or clutter), and data association uncertainty. Given
+a multi-object state X, each x ∈ X has probability
+P(n)
+D (x,u(n)) of being detected by agent nwith state u(n), and
+generates an observation z= (z,n′) ∈ZZZ with likelihood [36]:
+g(n)(z|x,u(n)) = δn[n′]g(n)(z|x,u(n)),
+or missed with probability 1−P(n)
+D (x,u(n)). The term δn[n′]
+ensures that detections recorded by agent n are tagged with
+label n. The observation set collected by this agent is formed
+by the superposition of the (object-originated) detections and
+Poisson clutter with intensity
+κ(n)(z|u(n)) = δn[n′]κ(n)(z|u(n)).
+It is standard practice to assume that conditional on X,
+detections are independent of each other and clutter [32],
+and that the observations obtained by individual agents are
+independent [37].
+Remark 2: Since the multi-agent state is determined
+by the control action a = (a(1),...,a(|N|)), we indicate
+this dependence by writing P(n)
+D (x,a(n)) ≜ P(n)
+D (x,u(n)),
+--- PAGE 6 ---
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS 5
+κ(n)(z|a(n)) ≜ κ(n)(z|u(n)), and g(n)(z|x,a(n)) ≜
+g(n)(z|x,u(n)), unless otherwise stated.
+Due to the unknown data association, it is necessary to
+consider all multi-agent association maps, i.e., combinations of
+measurement-to-object origins. More concisely, a multi-agent
+association map γ is an |N|-tuple of positive 1-1 maps3
+γ(n) : L →{−1:|Z(n)|},n= 1,...,|N|,
+where γ(1)(ℓ) =...
+= γ(|N|)(ℓ) =−1 if label ℓ is
+dead/unborn, γ(n)(ℓ) = 0 if object ℓ is not detected by
+agent n, and γ(n)(ℓ) > 0 if object ℓ generates observation
+zγ(n)(ℓ) at agent n[24]. The positive 1-1 property ensures each
+observation from agent n originates from at most one object.
+The space of all such multi-agent associations is denoted as
+Γ, and the set L(γ) ≜{ℓ ∈L : γ(1)(ℓ),...,γ(|N|)(ℓ) ≥0}
+is called the live labels of γ. It is assumed that conditional
+on the multi-object state, the measurements from individual
+agents are independent (i.e., there is no interference among
+agents in the observation process) [37]. An explicit expression
+for g(Z|X,a) based on the described model can be found in
+[24], though this expression is not needed in this work.
+3) MS-GLMB Filter: The Bayes recursion (1)-(2) admits
+an analytical information state (multi-object filtering density)
+in the form of a GLMB [29]
+π(X) =
+I,ξ
+w(I,ξ)δI[L(X)] p(ξ) X
+, (5)
+where: L(X) denotes the labels of X; each I is a finite subset
+of L; each ξ is a history γ1:k of multi-agent association maps
+up to the current time; each w(I,ξ) is non-negative such that
+I,ξw(I,ξ) = 1; and each p(ξ) (·,ℓ) is a probability density
+on the attribute space X. Note that the traditional GLMB form
+involves the distinct label indicator δ|X|[|L(X)|], which is not
+needed here since the multi-object state space is the partition
+matroid XXX. For convenience, we abbreviate the GLMB in (5)
+by the set of components, i.e., π≜ w(I,ξ),p(ξ)
+.
+Under the standard multi-object system model [32] de-
+scribed above, the Bayes recursion propagates a GLMB in-
+formation state π to the next GLMB information state
+πa,+ = Ω(π; Z+,a), (6)
+where Ω denotes the MS-GLMB recursion operator (which
+depends on the multi-object model parameters rB,pB, rS,
+f+, κ(n)
+, P(n)
+D , and g(n)
+, n ∈ N, see Appendix A for
+the actual mathematical expression). Thus, starting with an
+initial GLMB, all subsequent information states are GLMBs.
+In practice, the number of GLMB components grows with time
+and truncation is needed to curb this growth [24].
+III. PATH PLANNING FOR MULTI-OBJECT TRACKING
+This section presents our approach to multi-agent planning,
+with limited FoV sensors, for searching and tracking an un-
+known and time-varying number of objects, as conceptualised
+in Fig. 2. Subsection III-A extends the notion of differential
+3Maps in which no two distinct arguments are mapped to the same positive
+value so that distinct objects cannot share the same measurement.
+entropy and mutual information to RFS. Subsection III-B
+discusses labelled multi-Bernoulli as the labelled first moment
+of labelled RFS and derives its differential entropy. Building
+on this, Subsections III-C and III-D formulate the tracking
+and discovery value functions. The proposed multi-agent path
+planning algorithm is presented in Subsections III-E and III-F.
+A. Differential Entropy
+Differential entropy quantifies the uncertainty of a random
+variable, with lower values indicating lower uncertainty [25,
+pp.6]. Further, in probabilistic planning, differential entropy
+can be used to assess the information gained from new
+observations [38]. Consequently, an extension of this concept
+to RFS is needed to formulate the information-based planning
+objectives for our MPOMDP, and to derive tractable solutions.
+To define meaningful differential entropy for RFS, we need
+to revisit the notion of probability density. The probability
+density of an RFS is taken with respect to (w.r.t.) the reference
+measure µdefined for each (measurable) T ⊆X(the class of
+finite subsets of X) by
+µ(T) ≜
+∞
+1
+i!Ki 1T({y1,...,yi})d(y1,...,yi),
+i=0
+where K is the unit of hyper-volume on X, 1T(·) is the
+indicator function for T, and by convention the integral for
+i= 0 is 1T(∅) [39]. The role of µis analogous to the Lebesgue
+measure on Euclidean space, and the integral of a function
+f : X→(−∞,∞) w.r.t. µ is given by
+f(Y)µ(dY) =
+∞
+1
+i!Ki f({y1,...,yi})d(y1,...,yi).
+i=0
+Note that f and µ are both dimensionless/unitless. The prob-
+ability density fX : X →[0,∞) of an RFS X satisfies
+Pr(X∈T) = 1T(Y)fX(Y)µ(dY) for each T ⊆X.
+The integral above is equivalent to Mahler’s set integral (see
+Proposition 1 in [39]), defined for a function π by [32]
+π(Y)δY ≜
+∞
+1
+i! π({y1,...,yi})d(y1,...,yi),
+i=0
+in the sense that K−|Y|f(Y)δY= f(Y)µ(dY). This
+equivalence means that Mahler’s multi-object density of the
+RFS X is given by πX(Y) ≜K−|Y|fX(Y).
+Equipped with the above construct of density/integration,
+the notion of differential entropy (and mutual information)
+naturally extends to RFS as follows.
+Definition 1: The differential entropy h(X) of an RFS X,
+with probability density fX, is defined as
+h(X) =−EX [ln fX] =− ln fX(Y) fX(Y)µ(dY). (7)
+Remark 3: Differential entropy can be extended to a se-
+quence of RFS X1,...,Xm, with joint probability density
+fX1,...,Xm
+as h(X1,...,Xm) =−EX1,...,Xm [ln fX1,...,Xm ],
+and to conditional differential entropy of X on Z, with
+conditional probability density fX|Z as
+h(X|Z) =−EX,Z ln fX|Z. (8)
+--- PAGE 7 ---
+6 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+This notion of differential entropy means that the mutual
+information between the RFSs X and Z is
+I(X; Z) = h(X)−h(X|Z). (9)
+Remark 4: Using Mahler’s set integral, differential entropy
+can be written in terms of the multi-object density πX as
+h(X) =− ln K|Y|πX(Y) πX(Y)δY. (10)
+A low differential entropy h(X) translates to low uncertainty
+in the RFS X [25, pp.6]. Moreover, given knowledge of
+another RFS Z, high mutual information I(X; Z) means
+that observing Z would provide more information (or reduce
+uncertainty) on X, because I(X; Z) quantifies the "amount
+of information" obtained about X by observing Z [25, pp.6].
+Hence, from a state estimation context, it is prudent to min-
+imise the differential entropy of X, or maximise its mutual
+information with the observation Z.
+B. Differential Entropy for Labelled Multi-Bernoulli
+While differential entropy for labelled RFSs is computa-
+tionally intractable in general, for the special case of labelled
+multi-Bernoulli (LMB), this can be computed analytically.
+An LMB, with parameters {r(ℓ),p(ℓ)(·)}ℓ∈L, has multi-object
+density of the form
+π(X) = rL(X)˜
+rL\L(X)pX
+, (11)
+where r(ℓ) is the existence probability of object ℓ,˜
+r(ℓ) =
+1−r(ℓ), and p(x,ℓ) = p(ℓ)(x) is the probability density
+of its attribute conditional on existence. Like the Poisson,
+an LMB is completely characterised by the first-moment
+density, commonly known as the Probability Hypothesis Den-
+sity (PHD), given by v(x,ℓ) = r(ℓ)p(ℓ)(x), specifically,
+π(X) = π(∅) [v/˜
+r]X , i.e., a multi-object exponential of the
+PHD (assuming r(ℓ) <1).
+Analogous to the Poisson, the LMB that matches the PHD
+of a labelled RFS is treated as its labelled first moment, e.g.,
+the labelled first moment of the GLMB π≜ w(I,ξ),p(ξ)
+is the LMB with [26]
+r(ℓ) =
+1I(ℓ)w(I,ξ)
+, (12)
+I,ξ
+p(ℓ)(x) =
+1I(ℓ)w(I,ξ)p(ξ)(x,ℓ)
+r(ℓ) (13)
+I,ξ
+The key benefits of the LMB over the Poisson (unlabeled
+first moment) are the trajectory information and a cardinality
+variance that does not grow with the mean.
+The following Proposition establishes an analytic expression
+for the differential entropy of the LMB, which can be evaluated
+with O(|L|) complexity, i.e., linear in the number of labels.
+The proof is given in Appendix B.
+Proposition 1: The differential entropy of an LMB X, with
+parameter set {r(ℓ),p(ℓ)(·)}ℓ∈L is
+h(X) =−
+ℓ∈L
+r(ℓ)ln r(ℓ) + ˜r(ℓ)ln ˜r(ℓ) + r(ℓ)⟨p(ℓ)
+,ln(Kp(ℓ))⟩.
+(14)
+Remark 5: A special case of Proposition 1 is the differential
+entropy of a Bernoulli RFS, i.e., an LMB with only one
+component, parameterised by (r,p):
+h(X) =−rln(r) + ˜rln ˜r+ r⟨p,ln(Kp)⟩.
+C. Tracking Value Function
+This subsection presents the information-based value func-
+tion for the tracking task. Choosing the action that minimises
+the mutual information between the multi-object state and the
+observation (resulting from the action) reduces uncertainty on
+the multi-object state and, hence, improves tracking accuracy.
+Note from (9) that the mutual information between the RFSs
+X and Z is I(X; Z) = h(X)−h(X|Z). Since h(X) is
+independent of the control action a, maximising the mutual
+information I(X; Z) is equivalent to minimising h(X|Z), the
+differential entropy of X conditioned on Z.
+For computational tractability, we adopt the PIMS ap-
+proach [32]. Specifically, we use a tracking value function
+V1(·) of the form (4), with immediate reward, at time j,
+given by ϱj Za,j,Xj,a = ln K|X|πa,j(Xj|Za,j) , and
+T(πa,j(Xj|Za,j)) = πa,j(Xj|Za,j), where πa,j(·|Za,j)
+denotes the labelled first moment of the information state
+πa,j(·|Za,j), i.e., πa,j(·|Za,j) is the LMB matching the first
+moment of πa,j(·|Za,j). This results in
+V1(a) =−
+k+H
+j=k+1
+h(Xj|Za,j), (15)
+i.e., the cumulative differential entropy of the multi-object state
+given the PIMS, over the horizon.
+It is important to note that, in addition to being a mean-
+ingful tracking value function, V1(·) can be evaluated an-
+alytically and efficiently. Since the information state is a
+GLMB (see Subsection II-C), the labelled first moment is the
+LMB πa,j(Xj|Za,j) whose parameters are given by (12)-
+(13). Moreover, the differential entropy of this LMB can be
+evaluated in closed form, as given in (14), with a complexity
+that is linear in the number of labels, i.e., O(|L|). This linear
+complexity is achieved because each LMB component can be
+updated individually as the ideal measurement has a known
+origin and no false positives/negatives. The complexity of
+this step is O(1). In addition, due to Proposition 1, the
+complexity of computing the differential entropy is O(|L|).
+Hence, the total complexity of computing V1 is O(|L|).
+This is a significant improvement in complexity compared to
+employing other multi-object filters.
+Remark 6: Using the expected value function (3) with
+ϱj(Z,X,aj−1) = ln K|X|πaj−1,j(X|Z)
+−ln K|X|πaj−1,j(X|Y)gj(Z|aj−1)δY,
+yields the cumulative mutual information between the multi-
+object state and its observations over the horizon. However, as
+discussed earlier, this value function is intractable to evaluate.
+--- PAGE 8 ---
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS 7
+D. Occupancy-based Discovery Value Function
+This subsection presents the entropy-based value function
+for the discovery task via an occupancy grid. Intuitively, the
+knowledge of unexplored regions can be incorporated into
+the planning to increase the likelihood of discovering new
+objects. While objects of interest outside the sensor’s FoVs
+are undetected, this knowledge has not been exploited for
+discovery. To this end, we develop a dynamic occupancy
+grid to capture knowledge of undetected objects outside the
+sensor’s FoVs.
+We partition the search area G⊂Rdκ into a grid {κ(i)}N
+i=1,
+such that κ(i) ∩κ(j) = ∅,i̸= j, and G= κ(1) ∪···∪κ(N)
+.
+At time k, the occupancy of grid cell κ(i) is modelled as a
+Bernoulli random variable O(i), i.e., O(i) = 1 means cell κ(i)
+is occupied, and O(i) = 0 otherwise. Further, let Za− (κ(i))
+denotes the set of multi-agent measurements originating from
+cell κ(i) after action a− was taken at the previous time, and
+Y(i)
+a−
+= δ∅[Za− (κ(i))] denotes the binary observation, which
+equals 1 if no measurements originate from cell κ(i), and 0
+otherwise. We define the discovery value function V2, for the
+PIMS approach, as the cumulative differential entropy (which
+is also the Shannon entropy when the random variable is
+discrete) of the occupancy grid over the horizon
+V2(a) =−
+k+H
+j=k+1
+N
+i=1
+h(O(i)
+j |Y(i)
+a,j). (16)
+Intuitively, for discovery, we are only interested in the oc-
+cupancy of cells in which objects are undetected, because
+cells with detected objects have already been explored. The
+following result shows that the entropy h(O(i)
+j |Y(i)
+a,j) only
+depends on ω(i)
+j (a) ≜ Pr(O(i)
+j = 1|Y(i)
+a,j = 1), i.e., the
+probability that κ(i) is occupied by undetected objects. More-
+over, the discovery value function (16) can be computed
+analytically by propagating an initial ω(i)
+k (ak−1) from k to
+j= k + 1,...,k + H, for each cell. The proof is given in
+Appendix C.
+Proposition 2: Let P(i)
+S,+ be the probability that at least one
+undetected object in κ(i) is still there at the next time, P(i)
+B,+
+be the probability of at least one undetected object entering
+the cell at the next time, and Q(i)
+D,+(a) be the probability that
+objects in cell κ(i) will not be detected by any agent at the
+next time if action a is taken at the current time. Then,
+h(O(i)
+j |Y(i)
+a,j) =− 1−ω(i)
+j−1(a) + ω(i)
+j−1(a)Q(i)
+D,j(a)
+×(1−ω(i)
+j (a))ln(1−ω(i)
+j (a)) + ω(i)
+j (a) ln ω(i)
+j (a). (17)
+where Q(i)
+D,j(a) = n∈N(1−P(i)
+D,j(a(n))), and P(i)
+D,j(a(n))
+is the probability that agent n detects objects in cell κ(i) at
+time j when control action a(n) is taken. In other words, the
+probability of objects in cell κ(i) are not detected by any
+agents depends on detection probabilities of cell κ(i) from all
+agents for a given control action. Moreover, given ω(i)
+j (aj−1),
+the next ω(i)
+j+1(aj) is given by
+ω(i)
+j+1(aj−1) = ((1−ω(i)
+j (aj−1))P(i)
+B,+ + ω(i)
+j (aj−1)P(i)
+S,+,(18)
+ω(i)
+ω(i)
+j+1(aj−1)Q(i)
+D,+(aj)
+j+1(aj) =
+.(19)
+1−ω(i)
+j+1(aj−1) + ω(i)
+j+1(aj−1)Q(i)
+D,+(aj)
+Selecting the action(s) that minimises the differential en-
+tropy of the occupancy grid (i.e., maximise V2) improves
+the likelihood of discovering previously undetected objects.
+Recently explored cells would have low entropy due to ob-
+servations made by the agents. In contrast, the entropy of
+unexplored cells would be higher because of the lack of
+observations. Hence, actions that minimise the differential
+entropy of the occupancy grid tend to drive the agents to the
+unexplored cells.
+E. Multi-Objective Planning
+Multi-agent path planning with the competing objectives
+of discovery and tracking can be naturally fulfilled by multi-
+objective optimisation via the multi-objective value function
+V(a) = [V1(a),V2(a)]†
+, (20)
+where a ∈ A, V1 and V2 are respectively the tracking
+and discovery value functions described in (15) and (16).
+Multi-objective optimisation identifies meaningful trade-offs
+amongst objectives via the Pareto-set, wherein no solutions
+can improve one objective without degrading the remaining
+ones.
+Since online planning requires finding a solution in a timely
+manner, we adopt the global criterion method (GCM) [40].
+This is one of the standard computational techniques in multi-
+objective optimisation, which computes a trade-off solution
+based on the distance of the value functions from an ideal
+solution. In particular, GCM combines the two value functions
+into one by first normalising them, and then combining the
+normalised versions without weighting. Hence, GCM avoids
+pre-defining specific weights for each value function, which
+simplifies the decision-making process, leading to faster solu-
+tions. In scenarios without human intervention or preference
+information, GCM’s equal weighting provides a neutral trade-
+off solution, avoiding bias towards any specific value function.
+Importantly, if the underlying value functions are submodular,
+GCM preserves the submodularity property. The resulting
+value function for GCM, given by
+Vmo(a) =
+2
+Vi(a)−min
+Vi(a)
+a∈A
+max
+Vi(a)−min
+Vi(a), (21)
+i=1
+a∈A
+a∈A
+yields a unique solution [41], and turns the multi-objective
+optimisation problem into
+max
+Vmo(a). (22)
+a∈A
+In principle, solving problem (22) is NP-hard [18]. Nonethe-
+less, when Vmo is monotone submodular (this holds when V1
+and V2 are monotone submodular), sub-optimal solutions with
+guaranteed optimality bound can be computed using a greedy
+algorithm with drastically lower complexity [42], [43]. An
+--- PAGE 9 ---
+8 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+Algorithm 1 Greedy Search
+1: Input: AAA, Vmo 2: Output: Ag ∈AAA 3: Ag := ∅ 4: P := ∅ 5: U := N 6: while U ̸= ∅do
+7: for each n∈U do
+8: [a(n)
+g ,V(n)] := arg max
+a(n)∈A(n)
+▷ action space and value function.
+▷ greedy control action.
+▷ initialise empty greedy control action.
+▷ initialise empty planned agent’s list.
+▷ initialise planning agent’s list.
+Vmo(Ag ⊎a(n))
+9: end for
+10: n∗:= arg max
+V(n) ▷ n∗that yields the best value function.
+n∈U
+11: Ag := Ag ⊎a(n
+∗)
+g ▷ store action with agent n∗
+.
+12: P := P ∪{n∗} ▷ add n∗into planned agent’s list.
+13: U := U\{n∗} ▷ delete n∗from planning agents’ list.
+14: end while
+37.81
+37.80
+Latitude [deg]
+37.79
+37.78
+37.77
+37.76
+alternative to GCM is to seek a robust solution against the
+worst possible objective [44]. However, this robust submod-
+ular observation selection (RSOS) usually results in a non-
+submodular value function. Another alternative is a weighted
+sum of the value functions, which preserves submodularity,
+but choosing a meaningful set of weights is an open problem.
+F. Greedy Search Algorithm
+Greedy search can provide suboptimal solutions to the
+MPOMDP in polynomial-time with guaranteed optimality
+bound if the objective is monotone submodular [42], [43].
+Definition 2: A set function q is said to be monotone if
+A ⊆B ⇒q(A) ≤q(B), and submodular if A ⊆B and
+a /∈B ⇒q(B∪{a})−q(B) ≤q(A∪{a})−q(A) [45].
+To show monotone submodularity of the proposed value
+functions, we recast them as set functions on the partition
+matroid AAAof the common action space AAA ≜⊎n∈NA(n) ×{n}.
+For each n∈N, recall that Vj((a(1),...,a(n))), j = 1,2,mo,
+are the relevant value functions on the multi-agent action space
+A(1) ×...×A(n), we define corresponding value functions
+Vj(·) on AAAby
+Vj({(a(m),m)}n
+m=1) ≜Vj((a(1),...,a(n))).
+Note that the subset AAA(n) = {A ∈ AAA : |A|= n} of
+AAA is equivalent to A(1) ×... ×A(n) because any multi-
+agent action (a(1),...,a(n)) has a 1-1 correspondence with
+{(a(m),m)}n
+m=1 ∈ AAA(n). Thus, problem (22) is equivalent
+to maximising Vmo(A) over the partition matroid AAAsubject
+to the cardinality constraint |A|= |N|. Here, using a set
+function facilitates the analysis of the greedy search algorithm
+(Algorithm 1) that iteratively appends one single agent at each
+step (line 11).
+Proposition 3: The mutual information I X; ZA between
+the multi-object state X and multi-agent measurement ZA
+collected by the agents under action A∈AAA, is a monotone
+submodular set function on AAA(see Appendix D for proof ).
+The above Proposition implies that the conditional differen-
+tial entropy−h(X|ZA) is also a monotone submodular set
+function, because I X; ZA = h(X)−h(X|ZA) and h(X)
+is independent of A. Moreover, since V1(A) is a positive
+linear combination of−h(X|ZA), using [45, pp.272], we
+have the following result.
+-122.45 -122.44 -122.43 -122.42 -122.41 -122.4 -122.39 -122.38
+Longitude [deg]
+Fig. 3. CRAWDAD taxi dataset: 10 taxis travelling over a 1000 s period,
+within an area of 6150 m×6080 m. The symbols ⃝/□indicate the Start/Stop
+positions of each taxi, the different colours representing different taxis.
+Proposition 4: The tracking value function V1 is a mono-
+tone submodular set function.
+In addition, the same result also holds for the discovery
+value function (see Appendix D for proof ).
+Proposition 5: The discovery value function V2 is a mono-
+tone submodular set function.
+It follows from the above propositions that the objective
+Vmo is also a monotone submodular function on AAA, because
+it is a positive linear combination of V1 and V2 [45, pp.272].
+This means that the inexpensive Greedy Search (see Algo-
+rithm 1) can be used to compute a suboptimal solution, with
+the following optimality bound [46].
+Proposition 6: Let˚
+Vmo = maxA∈AAA,|A|=|N|Vmo(A),
+and A∗ denote a solution computed via the Greedy Search
+Algorithm 1. Then
+˚
+(1−e−1)
+Vmo ≤Vmo(A∗) ≤˚
+Vmo. (23)
+Remark 7: Computing the optimal multi-agent control ac-
+tion via exhaustive search incurs an O(|A||N||N|(|L|+N)H)
+complexity. The above Proposition enables suboptimal solu-
+tions to be computed via greedy search with a tight optimality
+bound, but at a reduced O |A||N|2(|L|+ N)H complexity.
+This is a drastic reduction from exponential complexity to
+linear in the number of control actions, and quadratic in the
+number of agents.
+IV. PERFORMANCE EVALUATIONS
+This section demonstrates the performance of our proposed
+multi-agent solution via numerical experiments. Subsections
+IV-A and IV-B present the results and discussions of simulated
+experiments on the CRAWDAD dataset of taxi trajectories in
+the San Francisco Bay Area [27]. Further tests on simple yet
+challenging hypothetical scenarios are presented in Subsection
+IV-C. Simulations were run on a workstation with two AMD
+EPYC 7702 processors (each with 64 cores @ 2.0 GHz), 1
+TB of RAM, and MATLAB 2022a.
+--- PAGE 10 ---
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS 9
+A. CRAWDAD Dataset Experiment Settings
+The CRAWDAD dataset’s real-world taxi trajectories, cou-
+pled with synthetic measurements, allow us to control vari-
+ous experimental parameters, especially with the time-varying
+number of agents and objects. In particular, we randomly
+selected 10 taxi tracks over 1000 s (from 18-May-2008 4:43:20
+PM to 18-May-2008 5:00:00 PM), as shown in Fig. 3. Fol-
+lowing [19], the 6150 m ×6080 m search area is scaled down
+by a factor of 5, while the time is sped up by 5 so that the
+taxi’s speed remains the same as in the real world. Thus, the
+simulated environment has an area of 1230 m ×1216 m and
+a total search time of 200 s.
+Since taxis can turn into different streets, we employ a
+constant turn (CT) model with an unknown turn rate to account
+for this. In particular, let x= (x,ℓ) denote the single object
+state comprising the label ℓand kinematics x= [˜x†,θ]†where
+˜
+x = [ρx,˙
+ρx,ρy,˙
+ρy]† is its position and velocity in Cartesian
+coordinates, and θ is the turn rate. Each object follows the
+constant turn model given by
+˜
+xk+1|k = FCT(θk)˜xk + GCTηk, θk+1|k = θk + T0qk (24)
+(25)
+where
+FCT(θ) =
+
+1 sin(θT0)
+1−cos(θT0)
+θ 0−
+θ
+0 cos(θT0) 0−sin(θT0)
+1−cos(θT0)
+0
+θ 1 sin(θT0)
+θ
+0 sin(θT0) 0 cos(θT0),
+, (26)
+GCT
+=
+T2
+0 /2 T0 0 0
+0 0 T2
+0 /2 T0
+†
+, (27)
+T0 = 1 s is the sampling interval, ηk ∼G(·; 0,0.152I2) is
+Gaussian noise with I2 denoting the 2×2 identity matrix, and
+qk ∼G(·; 0,(π/60)2).
+The sensor on each agent n is range-limited to rD and its
+detection probability follows:
+P(n)
+D (x,u(n)) = Pmax
+D d(x,u(n)) ≤rD,
+max(0,Pmax
+D−(d(x,u(n))−rD)ℏ) otherwise,
+(28)
+where d(x,u(n)) is the distance between the object x and
+agent u(n). A position sensor is considered in our experi-
+ments wherein a detected object x yields a noisy position
+measurement z = ρx,ρy]†+ v , with v ∼ G(·; 0,R) and
+R = diag([σ2
+x,σ2
+y]). The parameters for our experiments are
+selected according to real-world settings in [47]. The detection
+range rD = 126 m and ℏ = 0.008, while the false-alarm per
+scan λc is 0.0223, and the maximum detection probability
+Pmax
+D = 0.8825 (see Table VIII in [48]). The minimum
+altitude of the UAVs is 126 m, and to ensure no collisions, each
+operates at a different height with a 5 m vertical separation. We
+observe that the estimation error from a UAV flying at 60 m
+altitude using a standard visual sensor is around 0.55 m [47].
+Since our UAVs fly at higher, and the measurement noise is
+proportional to the UAV’s altitude, we set the measurement
+noise σx = σy = 0.55 ×126/60 = 1.115 m.
+50
+40
+OSPA(2) Dist (m)
+30
+20
+10
+0
+*
+V
+mo
+V1
+V2
+V
+mo
+V
+rsos
+2 3 4 5 6 7 8 9 10
+Number of agents
+Fig. 4. Tracking performance of multi-objective planning with Vmo versus
+baseline methods in 100 Monte Carlo runs as |N|increases from 2 to 10. V∗
+mo
+represents the optimal performance under ideal conditions where measurement
+origins are known.
+A maximum number of 10 UAVs (e.g., quad-copters) is
+considered in this experiment. These UAVs depart from the
+centre of the search area, i.e., [615,608,126]†. The control
+action space A(n) is {←,↖,↑,↗,→,↘,↓,↙,◦}, ∀n∈N,
+which represents the prescribed headings of the drone while
+moving with a maximum speed of 20 m/s or staying stationary
+(◦) at the current position. Since there is no prior knowl-
+edge of each object’s state, we model initial births at time
+k = 0 by an LMB density with parameters {(r(i)
+B,0,p(i)
+B )}NB
+i=1,
+where NB = 100 is the number of possible new births,
+p(i)
+B = G(·; m(i)
+B ,ΣB), with m(i)
+B = [m(i)
+B,x,0,m(i)
+B,y,0]†
+,
+and ΣB = diag([∆x/2,1,∆y/2,1])2. In this experiment
+we use m(i)
+B,x= ∆x/2+((i−1)mod 10)∆x, m(i)
+B,y=
+∆y/2+⌊i/10⌋∆y, ∆x = 123 m, and ∆y = 121.6 m, with
+“mod" denoting the modulo operator and ⌊·⌋ denoting the
+floor operator. For the next time step, we use an adaptive
+birth procedure that incorporates the current grid occupancy
+information at time k into the birth probability at the next
+time k+ 1. Note that, since the number of occupancy grid
+cells N can be significantly large (10,000 in this case),
+which increases the filtering time if there are too many birth
+components, we propose resizing the grid resolution from N
+cells with occupancy probability {ω(i)(a)}N
+i=1 to NB cells
+with occupancy probability {¯
+ω(i)}NB
+i=1 where NB ≪N, using
+bicubic interpolation (e.g., with the imresize command in
+MATLAB) to efficiently improve the filtering time. The birth
+existence probability is then updated by:
+r(i)
+B,+ =
+1 + ¯ω(i)/max(¯ω(i)) NB
+i=1 r(i)
+B,0
+NB
+i=1 1 + ¯ω(i)/max(¯ω(i)), (29)
+to ensure that the number of births remains stable over
+time, i.e., maintaining a constant expected number of births
+NB
+i=1 r(i)
+B,+.
+To evaluate tracking performance, we use the optimal sub-
+pattern assignment (OSPA(2)) metric from [49] with a cut-off
+value of c= 50 m and order p= 1 over a window spanning
+the entire experimental duration. All results are averaged over
+100 Monte Carlo runs. A smaller OSPA(2) Dist (m) indicates
+a better tracking performance, covering localisation accuracy,
+cardinality, track fragmentation, and track switching errors.
+--- PAGE 11 ---
+10 *
+V
+mo
+V1
+V2
+V
+mo
+V
+rsos
+30
+Planning Time Per Core (s)
+25
+20
+15
+10
+5
+0
+2 3 4 5 6 7 8 9 10
+Number of agents
+Fig. 5. Average planning time of multi-objective planning with Vmo versus
+baseline methods in 100 Monte Carlo runs as |N|increases from 2 to 10.
+Track estimates at k = 50
+Track estimates at k = 100
+3
+2
+10
+10
+2
+4
+3
+9
+1
+8
+7
+6
+5
+5
+8
+6
+9
+4
+1
+7
+3
+2
+Color bar:
+Track estimates at k = 150
+8
+1
+4
+7
+6
+0.02 0.06 0.1 0.14 0.18
+10
+Track estimates at k = 200
+10
+3 4
+8 9
+6
+1 2
+7
+5
+9
+5
+1216
+y-coordinate (m)
+608
+0
+1216
+y-coordinate (m)
+608
+0
+0 615 1230
+0 615 1230
+x-coordinate (m)
+x-coordinate (m)
+Fig. 6. A sample run for multi-objective planning with Vmo. Background:
+grid occupancy probability. Foreground: estimated and true positions of 10
+taxis. Black lines show the ground truth trajectories, while the coloured
+dots denote the estimated positions. Circles (⃝) and squares (□) mark taxi
+start/stop points, with different colours representing different taxi identities.
+The drone symbol indicates the positions of the 10 UAVs.
+B. Results and Discussions
+We first examine how the performance varies when the
+number of agents increases, specifically, for the following
+three planning strategies: (i) tracking only objective function
+V1 (conventional approach); (ii) discovering only objective
+function V2 (a special case of our approach); and (iii) multi-
+objective value function Vmo that optimises trade-offs between
+tracking and discovering tasks (our approach). Note that, the
+value function V1 is a conventional information-based method
+used in several previous works [19], [50]–[54], and hence,
+considered as a baseline for comparisons. Additionally, we
+benchmark the planning algorithms against the ideal case
+when data association is known [28], i.e., the best possible
+tracking performance. Furthermore, we compare Vmo versus
+Vrsos = min(V1,V2), i.e., the robust submodular observation
+608
+PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+1216
+3500
+3000
+y-coordinate (m)
+2500
+2000
+1500
+1000
+500
+0
+0
+0 615 1230
+x-coordinate (m)
+Fig. 7. Heatmap (16 ×16 grids) showing the positions of 10 UAVs and
+taxi trajectories in multi-objective planning with Vmo, over 100 MC runs.
+Circles (⃝) and squares (□) indicate taxi start/stop positions. The colour
+legend represents UAV position frequency.
+TABLE II
+PERFORMANCE COMPARISON FOR DIFFERENT DETECTION PROBABILITIES
+AND CLUTTER RATES WHEN |N|= 10
+OSPA(2)Dist [m]
+Pmax
+D λc V1 V2 Vmo V∗
+mo
+10 26.7 23.6 18.1 10.1
+0.9
+20 28.7 25.6 19.6 11.3
+30 29.5 27.3 21.9 12.0
+10 29.3 29.9 20.0 12.4
+0.8
+20 31.8 31.3 22.1 13.8
+30 32.3 31.8 24.5 15.1
+10 31.7 31.3 23.4 15.4
+0.7
+20 33.8 31.4 24.7 17.4
+30 35.6 33.2 27.5 18.8
+selection (RSOS) method [44] (ironically the RSOS method
+yields a non-submodular value function).
+Fig. 4 shows the OSPA(2) tracking error, over 100 Monte
+Carlo (MC) runs, for 10 taxis in the CRAWDAD taxi dataset
+when the number of agents is increased from 2 to 10. On
+the one hand, when the number of agents is large (more
+than four), our proposed (multi-objective planning with) Vmo
+constantly outperforms (single-objective planning with) V1 and
+V2, since there are enough agents to perform both tracking and
+discovering tasks simultaneously. On the other hand, when
+the number of agents is small (less than four), Vmo achieves
+similar accuracy as V1 since there are not enough agents to
+cover the area, the multi-agent focused on tracking instead
+of exploring. As expected, V1 does not improve tracking
+performance when the number of agents increases since it
+only focuses on tracking detected objects and misses objects
+outside of the team’s FoVs. Overall, multi-objective planning
+with Vmo outperforms single-objective planning that either
+focuses on tracking, i.e., V1, or discovering, i.e., V2. We also
+observe that Vmo significantly outperforms Vrsos. Moreover,
+since Vrsos is not sub-modular, there is no performance bound
+for optimising Vrsos using the greedy algorithm. As a result,
+we will exclude Vrsos from other experimental results.
+Fig. 5 presents the averaged planning time using a single-
+core over 100 MC runs for different value functions as the
+number of agents increases from 2 to 10. As expected, V2
+exhibits the fastest planning time because it solely focuses
+--- PAGE 12 ---
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS 11
+on discovering new objects via the occupancy grid. In con-
+trast, Vmo incurs the longest planning time as it requires the
+computation of both V1 and V2. The result further supports
+the efficacy of our proposed method, with planning time
+increasing proportionately to the square of the number of
+agents.
+Table II presents the tracking performance for various
+detection probabilities and clutter rates when the number
+of agents is fixed at 10, across 100 Monte Carlo (MC)
+simulations. The results substantiate the robustness of our
+proposed method (Vmo), which performs consistently better
+across various detection probabilities and clutter rates. Further
+results for the 10-agent case demonstrate the effectiveness of
+multi-objective planning. Fig. 6 depicts the estimated versus
+true trajectories of the 10 taxis (from the CRAWDAD taxi
+dataset), and the occupancy probability, at various times, for a
+particular run of the proposed (multi-objective planning with)
+Vmo. The results demonstrate the correct search and tracking
+of all taxis. The heat map over 100 MC runs in Fig. 7, indicates
+that the 10 agents concentrate on the western region of the
+search area where there are more taxis around, while also
+slightly covering the eastern region to successfully track the
+remaining taxis. It is expected that as time increases, the agents
+start to spread out from the centre to cover more areas for
+better discovery and tracking.
+The mean and standard deviation (over 100 MC runs) of
+the OSPA(2) and cardinality errors for the different planning
+methods in Fig. 8, shows that the proposed Vmo consistently
+outperforms V1 (tracking-only) or V2 (discovering-only) in
+terms of the overall tracking performance (i.e., OSPA(2) Dist).
+1000
+(a)
+1000 (b)
+Further, for localisation (i.e., OSPA(2) Loc), the performance
+of Vmo approaches that of the ideal case V∗
+B
+that most of the planning methods (in correctly estimate the number of taxis (i.e., Cardinality), except
+V1, which only focuses on tracking and areas outside the team’s FoVs. In terms of OSPA(2) Card,
+y-coordinate (m)
+mo. We observe
+A
+the experiment) can
+500
+500
+A
+does not explore the
+Agents
+since the cardinality is estimated correctly, most OSPA(2)
+B
+D
+Card errors come from the track label switching and track
+0
+0
+0 500 1000
+0 500
+fragmentation, which is expected given the limited FoVs, and
+x-coordinate (m)
+x-coordinate (m)
+the motion model mismatch between the CT model and the
+taxi’s occasional turns.
+50 100 150 200
+50 100 150 200
+OSPA(2) Dist (m)
+40
+20
+0
+OSPA(2) Loc (m)
+40
+20
+0
+OSPA(2) Card (m)
+40
+20
+0
+10
+Cardinality
+5
+0
+50 100 150 200
+Time (s)
+*
+Truth V
+V1 V2 V
+mo
+mo
+Fig. 8. Overall tracking performance of the 10 agents versus time over 100
+MC runs (mean ±0.2 standard deviation), for different planning methods.
+1000 (a)
+2000 (b)
+B
+50 100 150 200
+A
+C
+500
+1000
+A
+D
+C
+B
+C. Challenging Hypothetical Scenarios
+To highlight the differences between the value functions,
+we test them on two challenging hypothetical scenarios from
+[28], illustrated in Fig. 9.
+Similar to the previous experiment, the objects move inde-
+pendently in a 2D plane, but according to a constant velocity
+model xk+1|k = FCVxk+qCV
+k , where FCV = [1,T0; 0,T0]⊗
+I2, T0 = 1 s is the sampling interval, ⊗is the Kronecker prod-
+uct, I2 is the 2×2 identity matrix, qCV
+k ∼G(·; 0,ΣCV) is a 4D
+vector of zero-mean Gaussian process noise, with covariance
+ΣCV = σ2
+CV[T3
+0 /3,T2
+0 /2; T2
+0 /2,T0] ⊗I2. We also use the
+same adaptive birth model as the previous experiment, with a
+constant initial birth probability r(i)
+B,0 = 0.01, i= 1 : 100, and
+∆x = ∆y = 100 m for Scenario 1, and ∆x = ∆y = 200 m
+for Scenario 2. A 100×100 occupancy grid (totalling 10,000)
+0
+0
+500 1000
+0 1000 2000
+x-coordinate (m)
+x-coordinate (m)
+Fig. 9. Experimental settings for two simulated scenarios. The red ⋆symbol
+denotes the agents’ initial positions, while the symbols ⃝/□ denote the
+Start/Stop positions of each object. (a) Scenario 1: two groups, each containing
+2 objects, in a 1000 m ×1000 m region, moving outwards in opposite
+directions. Due to the sensor’s limited detection range, locating group B,
+positioned beyond the detection range, solely relies on exploration. (b)
+Scenario 2: Four groups, each containing 5 objects, in a 2000 m ×2000 m
+region, moving outwards rapidly in opposite directions.
+cells) is used for both scenarios. Scenario 1 has a finer grid
+resolution with 10 m×10 m cells, while Scenario 2 has a
+coarser grid with 20 m×20 m cells.
+Similar to the previous experiment, to avoid collisions, the
+agents operate at varying heights, with a minimum elevation of
+30 m and a 5 m vertical separation between drones. Each agent
+has an on-board position sensor with a limited detection range
+of rD = 200 m. The probability of detecting an object depends
+on its distance to the agent, and follows (28) with Pmax
+D = 0.9,
+ℏ = 0.008 m−1. When an object x is detected, the sensor
+registers a noisy position measurement z = ρx,ρy]†+ v,
+--- PAGE 13 ---
+12 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+TABLE III
+AVERAGED TRACKING PERFORMANCE OVER 100 MC RUNS
+Scenario 1 Scenario 2
+Agents Value
+Func.
+OSPA(2)
+Dist (m)
+Entropy
+(nats)
+OSPA(2)
+Dist (m)
+Entropy
+(nats)
+V1 V2 |N|= 3
+Vmo 29.0 29.3 26.5 0.22 0.06 0.12 34.1 35.5 30.1 0.27
+0.20
+0.23
+V∗
+mo 8.2 0.08 17.2 0.21
+V1 V2 |N|= 5
+Vmo 28.3 26.9 26.3 0.21 0.03 0.06 32.6 36.6 26.9 0.25
+0.15
+0.19
+V∗
+mo 6.0 0.03 11.4 0.16
+10k
+10k
+8k
+8k
+6k
+6k
+4k
+4k
+2k
+2k
+0
+0
+2.5k
+1.5k
+2k
+1k
+1.5k
+1k
+500
+500
+0
+0
+6k
+2k
+5k
+1.5k
+4k
+3k
+1k
+2k
+500
+1k
+0
+0
+0 500 1000
+0 1000 2000
+x-coordinate (m)
+x-coordinate (m)
+Fig. 10. Heatmap (16 ×16 grids) showing the positions of 5 UAVs and
+objects trajectories over 100 MC runs for Scenario 1 and Scenario 2. Circles
+(⃝) and squares (□) indicate object start/stop positions. The colour legend
+represents UAV position frequency.
+where v∼G(·; 0,R) is a 2D zero-mean Gaussian noise vector
+with covariance matrix R = diag([σ2
+x,σ2
+y]), σx = σy = 5 +
+0.01d(x,u(n)), to model a distance-dependent uncertainty that
+increases as the object moves away from the agent. In addition
+to the detected measurements, the sensor also registers Poisson
+false alarms with rate λc = 15. The total simulation time is
+set to 200 s. All reported results are averaged over 100 Monte
+Carlo runs.
+Table III summarises performance comparison for different
+value functions. The results indicate that the proposed multi-
+objective value function, Vmo, consistently outperforms the
+others in OSPA(2) tracking errors. This is because Vmo strate-
+gically balances between tracking already-detected objects and
+actively searching for new ones. The average grid occupancy
+entropy (measured in nats) sheds further insights into the
+coverage of the multi-agent team. A lower entropy value
+indicates a lower level of uncertainty in discovering new
+objects. As expected, V2 exhibits the lowest entropy since it
+focuses solely on discovering, while Vmo balances between
+tracking and discovery, achieving an entropy higher than that
+of V2 but lower than V1.
+Fig. 10 shows the trajectory heatmaps of five UAVs for
+both scenarios with different value functions. These results fur-
+ther substantiate the efficacy of our proposed multi-objective
+planning method. Specifically, for V1 (tracking only; see Fig.
+10(a) & (d)), the agents prioritise solely tracking detected
+objects and neglect any exploration tasks by only staying
+close to the detected objects in the northwestern region of
+Fig. 10(a), or in the southern region of Fig. 10(d). Conversely,
+V2 (discovery only; see Fig. 10(b) & (e)) drives the agents to
+focus exclusively on exploration by circling the search area,
+disregarding tracking duties. In contrast, Vmo (joint search and
+track; see Fig. 10(c) & (f)) encourages the agents to track
+discovered objects and at the same time explore other parts
+of the surveillance area to discover new objects. For instance,
+in Fig. 10(c), the agents move from the northwestern region
+to the southeastern region to detect and track the two initially
+undetected objects. Similarly, in Fig. 10(f), the agents not only
+operate in the southern region but also venture north to track
+the five initially undetected objects.
+V. CONCLUSIONS
+We have developed a multi-objective planning method for
+a limited-FoV multi-agent team to discover and track multiple
+mobile objects with unknown data association. The problem
+is formulated as a multi-agent POMDP with the multi-object
+filtering density as the information state. An entropy-based
+multi-objective value function is developed and shown to be
+monotone and submodular, thereby enabling low-cost imple-
+mentation via greedy search with tight optimality bound. A
+series of experiments on a real-world taxi dataset confirm our
+method’s capability and efficiency. It also validates the robust-
+ness of our proposed multi-objective formulation, wherein its
+overall performance shows a decreasing trend over time similar
+to that of the best possible performance. So far, we have
+considered a centralised architecture for multi-agent planning
+where scalability can be a limitation. A scalable approach
+should be a distributed POMDP for MOT, where each agent
+runs its local filter to track multi-objects and coordinates with
+other agents to achieve a global objective. However, planning
+for multi-agents to reach a global goal under a distributed
+POMDP framework is an NEXP-complete problem [17].
+REFERENCES
+[1] H. V. Nguyen, M. Chesser, L. P. Koh, H. Rezatofighi, and D. C.
+Ranasinghe, “TrackerBots: Autonomous unmanned aerial vehicle for
+real-time localization and tracking of multiple radio-tagged animals,”
+Journal of Field Robotics, vol. 36, no. 3, 2019.
+[2] S. Blackman and R. Popoli, Design and analysis of modern tracking
+systems. Artech House, 1999.
+[3] N. Farmani, L. Sun, and D. Pack, “Optimal UAV sensor management and
+path planning for tracking multiple mobile targets,” in Proc. of DSCC,
+vol. 2. American Society of Mechanical Engineers, 2014, pp. 1–8.
+[4] S. Li, W. Yi, R. Hoseinnezhad, G. Battistelli, B. Wang, and L. Kong,
+“Robust distributed fusion with labeled random finite sets,” IEEE Trans.
+on Sig. Proc., vol. 66, no. 2, pp. 278–293, 2018.
+--- PAGE 14 ---
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS [5] S. Li, G. Battistelli, L. Chisci, W. Yi, B. Wang, and L. Kong, “Computa-
+tionally efficient multi-agent multi-object tracking with labeled random
+finite sets,” IEEE Trans. on Sig. Proc., vol. 67, no. 1, pp. 260–275, 2019.
+[6] A. K. Gostar, T. Rathnayake, R. Tennakoon, A. Bab-Hadiashar, G. Bat-
+tistelli, L. Chisci, and R. Hoseinnezhad, “Centralized cooperative sensor
+fusion for dynamic sensor network with limited field-of-view via labeled
+multi-Bernoulli filter,” IEEE Trans. on Sig. Proc., vol. 69, pp. 878–891,
+2020.
+[7] J. Ong, B.-T. Vo, B.-N. Vo, D. Y. Kim, and S. Nordholm, “A Bayesian
+filter for multi-view 3D multi-object tracking with occlusion handling,”
+IEEE Trans. on Pattern Analysis and Machine Intelligence, vol. 44,
+no. 5, pp. 2246–2263, 2020.
+[8] B. Wang, S. Li, G. Battistelli, L. Chisci, and W. Yi, “Multi-agent fusion
+with different limited fields-of-view,” IEEE Trans. on Sig. Proc., vol. 70,
+pp. 1560–1575, 2022.
+[9] S. Panicker, A. K. Gostar, A. Bab-Hadiashar, and R. Hoseinnezhad,
+“Tracking of targets of interest using labeled multi-Bernoulli filter with
+multi-sensor control,” Signal Processing, vol. 171, p. 107451, 2020.
+[10] H. V. Nguyen, H. Rezatofighi, B.-N. Vo, and D. C. Ranasinghe,
+“Distributed multi-object tracking under limited field of view sensors,”
+IEEE Trans. on Sig. Proc., vol. 69, pp. 5329–5344, 2021.
+[11] B. Wang, Y. Xu, S. Li, G. Battistelli, and L. Chisci, “Centralized multi-
+sensor labeled multi-Bernoulli filter with partially overlapping fields of
+view,” Signal Processing, vol. 213, p. 109180, 2023.
+[12] S. Welikala, C. G. Cassandras, H. Lin, and P. J. Antsaklis, “A new
+performance bound for submodular maximization problems and its
+application to multi-agent optimal coverage problems,” Automatica, vol.
+144, p. 110493, 2022.
+[13] R. P. Mahler, Advances in statistical multisource-multitarget information
+fusion. Artech House, 2014.
+[14] C. E. Garcia, D. M. Prett, and M. Morari, “Model predictive control:
+Theory and practice—A survey,” Automatica, vol. 25, no. 3, pp. 335–
+348, 1989.
+[15] V. Roberge, M. Tarbouchi, and G. Labonté, “Comparison of parallel
+genetic algorithm and particle swarm optimization for real-time UAV
+path planning,” Trans. on Indus. Info., vol. 9, no. 1, pp. 132–141, 2012.
+[16] J. B. Clempner and A. S. Poznyak, “Observer and control design in
+partially observable finite Markov chains,” Automatica, vol. 110, p.
+108587, 2019.
+[17] D. S. Bernstein, R. Givan, N. Immerman, and S. Zilberstein, “The
+complexity of decentralized control of Markov decision processes,”
+Math. of Op. Research, vol. 27, no. 4, pp. 819–840, 2002.
+[18] J. V. Messias, M. Spaan, and P. U. Lima, “Efficient offline commu-
+nication policies for factored multiagent POMDPs,” in Proc. of 24th
+NeurIPS, 2011, pp. 1917–1925.
+[19] P. Dames, P. Tokekar, and V. Kumar, “Detecting, localizing, and tracking
+an unknown number of moving targets using a team of mobile robots,”
+The Inter. J. of Robotics Res., vol. 36, no. 13-14, pp. 1540–1553, 2017.
+[20] X. Wang, R. Hoseinnezhad, A. K. Gostar, T. Rathnayake, B. Xu, and
+A. Bab-Hadiashar, “Multi-sensor control for multi-object Bayes filters,”
+Signal Processing, vol. 142, pp. 260–270, 2018.
+[21] B. Ristic and B.-N. Vo, “Sensor control for multi-object state-space
+estimation using random finite sets,” Automatica, vol. 46, no. 11, pp.
+1812–1818, 2010.
+[22] H. G. Hoang and B. T. Vo, “Sensor management for multi-target tracking
+via multi-Bernoulli filtering,” Automatica, vol. 50, pp. 1135–1142, 2014.
+[23] Y. Zhu, J. Wang, and S. Liang, “Multi-objective optimization based
+multi-Bernoulli sensor selection for multi-target tracking,” Sensors,
+vol. 19, no. 4, pp. 980 – 997, 2019.
+[24] B. Vo, B. Vo, and M. Beard, “Multi-sensor multi-object tracking with the
+generalized labeled multi-Bernoulli filter,” IEEE Trans. on Sig. Proc.,
+vol. 67, no. 23, pp. 5952–5967, Dec 2019.
+[25] T. M. Cover and J. A. Thomas, Elements of information theory. John
+Wiley & Sons, 2012.
+[26] S. Reuter, B.-T. Vo, B.-N. Vo, and K. Dietmayer, “The labeled multi-
+Bernoulli filter,” IEEE Trans. on Sig. Proc., vol. 62, no. 12, pp. 3246–
+3260, 2014.
+[27] [dataset] M. Piorkowski, N. Sarafijanovic-Djukic, and M. Grossglauser,
+“CRAWDAD dataset epfl/mobility (v. 2009-02-24),” Downloaded from
+https://crawdad.org/epfl/mobility/20090224, Feb. 2009.
+[28] H. V. Nguyen, H. Rezatofighi, B.-N. Vo, and D. C. Ranasinghe, “Multi-
+objective multi-agent planning for jointly discovering and tracking
+mobile objects,” in Proc. of 34th AAAI, Feb 2020, pp. 7227–7235.
+[29] B.-T. Vo and B.-N. Vo, “Labeled random finite sets and multi-object
+conjugate priors,” IEEE Trans. on Sig. Proc., vol. 61, no. 13, pp. 3460–
+3475, 2013.
+13
+[30] B.-N. Vo and B.-T. Vo, “A multi-scan labeled random finite set model
+for multi-object state estimation,” IEEE Trans. on Sig. Proc., vol. 67,
+no. 19, pp. 4948–4963, 2019.
+[31] M. Corah and N. Michael, “Distributed submodular maximization on
+partition matroids for planning on large sensor networks,” in Proc. of
+CDC. IEEE, 2018, pp. 6792–6799.
+[32] R. P. Mahler, Statistical multisource-multitarget information fusion.
+Artech House, 2007.
+[33] W. Liu, S. Zhu, C. Wen, and Y. Yu, “Structure modeling and estimation
+of multiple resolvable group targets via graph theory and multi-Bernoulli
+filter,” Automatica, vol. 89, 2018.
+[34] M. Hauskrecht, “Value-function approximations for partially observable
+Markov decision processes,” Journal of Artificial Intelligence Research,
+vol. 13, pp. 33–94, 2000.
+[35] F. Chen, H. V. Nguyen, D. A. Taggart, K. Falkner, S. H. Rezatofighi, and
+D. C. Ranasinghe, “ConservationBots: Autonomous aerial robot for fast
+robust wildlife tracking in complex terrains,” Journal of Field Robotics,
+vol. 41, no. 2, pp. 443–469, 2024.
+[36] R. Mahler, “A GLMB filter for unified multitarget multisensor manage-
+ment,” in Proc of SPIE, vol. 11018, 2019, p. 110180D.
+[37] S. Thrun, W. Burgard, and D. Fox, Probabilistic robotics. MIT Press,
+2005.
+[38] D. Driess, D. Hennes, and M. Toussaint, “Active multi-contact contin-
+uous tactile exploration with Gaussian process differential entropy,” in
+Proc. of ICRA. IEEE, 2019, pp. 7844–7850.
+[39] B.-N. Vo, S. Singh, and A. Doucet, “Sequential Monte Carlo methods
+for multitarget filtering with random finite sets,” IEEE Trans. on Aero.
+and Elect. Sys., vol. 41, no. 4, pp. 1224–1245, 2005.
+[40] J. Koski, “Multicriterion structural optimization,” in Optimization of
+Large Structural Systems. Springer Netherlands, 1993, pp. 793–809.
+[41] C. A. C. Coello, G. B. Lamont, and D. A. Van Veldhuizen, Evolutionary
+algorithms for solving multi-objective problems. Springer, 2007.
+[42] G. Qu, D. Brown, and N. Li, “Distributed greedy algorithm for multi-
+agent task assignment problem with submodular utility functions,”
+Automatica, vol. 105, pp. 206–215, 2019.
+[43] S. T. Jawaid and S. L. Smith, “Submodularity and greedy algorithms in
+sensor scheduling for linear dynamical systems,” Automatica, vol. 61,
+pp. 282–288, 2015.
+[44] A. Krause, H. B. McMahan, C. Guestrin, and A. Gupta, “Robust sub-
+modular observation selection,” Journal of Machine Learning Research,
+vol. 9, no. 93, pp. 2761–2801, 2008.
+[45] G. L. Nemhauser, L. A. Wolsey, and M. L. Fisher, “An analysis of
+approximations for maximizing submodular set functions—I,” Math.
+Prog., vol. 14, no. 1, pp. 265–294, 1978.
+[46] M. L. Fisher, G. L. Nemhauser, and L. A. Wolsey, “An analysis of
+approximations for maximizing submodular set functions—II,” in Poly.
+Comb. Springer, 1978, pp. 73–87.
+[47] G. Guido, V. Gallelli, D. Rogano, and A. Vitale, “Evaluating the accu-
+racy of vehicle tracking data obtained from unmanned aerial vehicles,”
+Inter. J. of Transport. Sci. and Tech., vol. 5, no. 3, pp. 136–151, 2016.
+[48] J. Zhu, K. Sun, S. Jia, Q. Li, X. Hou, W. Lin, B. Liu, and G. Qiu, “Urban
+traffic density estimation based on ultrahigh-resolution UAV video and
+deep neural network,” IEEE Journal of Selected Topics in Applied Earth
+Observations and Remote Sensing, vol. 11, no. 12, pp. 4968–4981, 2018.
+[49] M. Beard, B. T. Vo, and B.-N. Vo, “A solution for large-scale multi-
+object tracking,” IEEE Trans. on Sig. Proc., vol. 68, pp. 2754–2769,
+2020.
+[50] J. Binney, A. Krause, and G. S. Sukhatme, “Informative path planning
+for an autonomous underwater vehicle,” in Proc. of ICRA. IEEE, 2010,
+pp. 4791–4796.
+[51] O. M. Cliff, R. Fitch, S. Sukkarieh, D. L. Saunders, and R. Heinsohn,
+“Online localization of radio-tagged wildlife with an autonomous aerial
+robot system,” in Proc. of RSS, 2015.
+[52] G. M. Hoffmann and C. J. Tomlin, “Mobile sensor network control
+using mutual information methods and particle filters,” IEEE Trans. on
+Automatic Control, vol. 55, no. 1, pp. 32–47, 2009.
+[53] R. A. MacDonald and S. L. Smith, “Active sensing for motion planning
+in uncertain environments via mutual information policies,” The Int.
+Journal of Robotics Research, vol. 38, no. 2-3, pp. 146–161, 2019.
+[54] L. Paull, S. Saeedi, M. Seto, and H. Li, “Sensor-driven online coverage
+planning for autonomous underwater vehicles,” IEEE/ASME Trans. on
+Mechatronics, vol. 18, no. 6, pp. 1827–1838, 2012.
+[55] K. Shen, C. Zhang, P. Dong, Z. Jing, and H. Leung, “Consensus-
+based labeled multi-Bernoulli filter with event-triggered communica-
+tion,” IEEE Trans. on Sig. Proc., vol. 70, pp. 1185–1196, 2022.
+--- PAGE 15 ---
+14 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+APPENDIX
+A. MS-GLMB Recursion
+Within the conventional multi-object framework, the MS-
+GLMB recursion, denoted by Ω, propagates the GLMB pa-
+rameter set:
+π≜ w(ξ,I),p(ξ) : (ξ,I) ∈Ξ×F(L),
+to the parameter set [24]
+π+ = w(ξ+,I+)
++ ,p(ξ+)
++ : (ξ+,I+) ∈Ξ+ ×F(L+),
+where:
+I+ = I⊎B+, ξ+ = (ξ,γ+), (30)
+w(I+,ξ+)
++ = 1F(B+⊎I)(L(γ+))w(I,ξ) ω(ξ,γ+) B+⊎I
+, (31)
+p(ξ+)
++ (x+,ℓ) ∝
+⟨p(ξ)(·,ℓ),Υ(γ+)
+S (x+|·,ℓ)⟩, ℓ∈L(γ+) \B+
+Υ(γ+)
+, (32)
+B (x+,ℓ), ℓ∈L(γ+) ∩B+
+ω(ξ,γ+)(ℓ) =
+
+1−
+¯
+r(ξ)
+S (ℓ) , ℓ∈L(γ+) \B+
+Υ(ξ,γ+)
+S (ℓ), ℓ∈L(γ+) \B+
+, (33)
+1−rB,+(ℓ), ℓ∈L(γ+) ∩B+
+Υ(γ+)
+B (ℓ), ℓ∈L(γ+) ∩B+
+¯
+r(ξ)
+S (ℓ) =⟨p(ξ)(·,ℓ),rS(·,ℓ)⟩, (34)
+Υ(γ+)
+B (x+,ℓ) =pB,+(x+,ℓ)rB,+(ℓ)ψ(γ+)(x+,ℓ), (35)
+Υ(γ+)
+S (x+|y,ℓ) =f+(x+|y,ℓ)rS(y,ℓ)ψ(γ+)(x+,ℓ), (36)
+Υ(γ+)
+B (ℓ) = Υ(γ+)
+B (x,ℓ)dx, (37)
+Υ(ξ,γ+)
+S (ℓ) = ⟨p(ξ)(·,ℓ),Υ(γ+)
+S (x|·,ℓ)⟩dx, (38)
+ψ(γ) (x) ≜
+n∈N
+ψ(γ(n),n) (x), (39)
+
+1−P(n)
+D (x), γ(n)(L(x))=0
+P(n)
+D (x)g(n)(z(n)
+j |x)
+κ(a)(z(n)
+j ) ,γ(n)(L(x))=j>0.
+B. Analytical Form of Tracking Value Function
+To prove Proposition 1, we first require the three following
+Lemmas.
+Lemma 1: For f : F(L) →R, and g: L →R,:
+f(L)
+g(ℓ) =
+g(ℓ)
+f(L∪{ℓ}) (40)
+L⊆L
+ℓ∈L
+ℓ∈L
+L⊆L\{ℓ}
+Proof: Notably, a specific case (f(L) = [1−r(ℓ)
+1 ]L\L[r(ℓ)
+1 ]L
+and g(ℓ) = ln (r(ℓ)
+1 /r(ℓ)
+2 )) of this result was first used in
+Proposition 1 of [55] without proof. This lemma presents a
+more general result and is proven via induction.
+ψ(γ(n),n)(x)=
+It is trivial to confirm that (40) holds for L= ∅ and
+L= {ℓ}. Suppose (40) holds for L= {ℓ1,...,ℓn}. It
+remains to show that (40) also holds for L ∪{ˆ
+ℓ}, i.e.,
+f(L)
+g(ℓ) =
+g(ℓ)
+f(L∪{ℓ}). (41)
+L⊆L∪ˆ
+ℓ
+ℓ∈L
+ℓ∈L∪ˆ
+ℓ
+L⊆L∪ˆ
+ℓ\{ℓ}
+Note that for any function f : F(L) → R,
+f(L) =
+f(L) +
+f(L∪{ˆ
+ℓ}) (42)
+L⊆L∪ˆ
+ℓ
+L⊆L
+L⊆L
+since F(L ∪ˆ
+ℓ) = F(L) ∪{(L ∪{ℓ}) : L ∈ F(L)}
+where F(·) denotes the class of finite subsets. Hence,
+f(L)
+g(ℓ)
+L⊆L∪ˆ
+ℓ
+ℓ∈L
+=
+f(L)
+g(ℓ) +
+f(L∪{ˆ
+ℓ})
+g(ℓ) (43)
+L⊆L
+ℓ∈L
+L⊆L
+ℓ∈L∪{ˆ
+ℓ}
+ˆ
+Substituting (40) into (43), and noting that
+ℓ∈L∪{ˆ
+ℓ}g(ℓ) = ℓ∈Lg(ℓ) + g(
+ℓ), we have:
+f(L)
+g(ℓ)
+L⊆L∪ˆ
+ℓ
+ℓ∈L
+=
+g(ℓ)
+f(L∪{ℓ}) +
+ℓ∈L
+L⊆L\{ℓ}
+L⊆L
+f(L∪{ˆ
+ℓ})
+ℓ∈L
+g(ℓ)
++
+f(L∪{ˆ
+ˆ
+ℓ})g(
+ℓ)
+L⊆L
+=
+g(ℓ)
+f(L∪{ℓ})
+ℓ∈L
+L⊆L\{ℓ}
++
+g(ℓ)
+ℓ∈L
+L⊆L\{ℓ}
+=
+g(ℓ)
+f(L∪{ˆ
+ˆ
+ℓ}∪{ℓ}) + g(
+ℓ)
+L⊆L
+f(L∪{ˆ
+ℓ})
+f(L∪{ˆ
+ℓ})
+ℓ∈L
+L⊆L∪ˆ
+ℓ\{ℓ}
+ˆ
+f(L∪{ℓ}) + g(
+ℓ)
+L⊆L
+=
+g(ℓ)
+f(L∪{ℓ}) □.
+ℓ∈L∪ˆ
+ℓ
+L⊆L∪ˆ
+ℓ\{ℓ}
+Lemma 2: For f : F(L) →R, and g: L →R, we have:
+f(L)
+g(ℓ) =
+g(ℓ)
+f(L). (44)
+L⊆L
+ℓ∈L\L
+ℓ∈L
+L⊆L\{ℓ}
+Proof: We prove this Lemma via induction. It is clear that
+(44) holds for L= ∅and L= {ℓ}. Now, assuming (44) for
+L= {ℓ1,...,ℓn}, we demonstrate its validity for L ∪ˆ
+ℓ, i.e.,:
+f(L)
+g(ℓ) =
+g(ℓ)
+f(L). (45)
+L⊆L∪ˆ
+ℓ
+ℓ∈L∪ˆ
+ℓ\L
+ℓ∈L∪ˆ
+ℓ
+L⊆L∪ˆ
+ℓ\{ℓ}
+Using (42) and noting that ℓ∈L∪{ˆ
+ℓ}\Lg(ℓ) = ℓ∈L\Lg(ℓ)
+ˆ
++ g(
+ℓ), we have:
+f(L)
+g(ℓ)
+L⊆L∪ˆ
+ℓ
+ℓ∈L∪ˆ
+ℓ\L
+=
+f(L)
+L⊆L
+ℓ∈L∪ˆ
+ℓ\L
+=
+f(L)
+L⊆L
+ℓ∈L\L
+g(ℓ) +
+L⊆L
+g(ℓ) +
+L⊆L
+f(L∪ˆ
+ℓ)
+ℓ∈L\L
+ˆ
+f(L)g(
+ℓ) +
+L⊆L
+g(ℓ)
+f(L∪ˆ
+ℓ)
+ℓ∈L\L
+(46)
+g(ℓ).
+Substituting (44) into (46), we have:
+--- PAGE 16 ---
+⟨p⟩(ℓ).
+NGUYEN et. al.: MULTI-OBJECTIVE MULTI-AGENT PLANNING FOR DISCOVERING AND TRACKING MULTIPLE MOBILE OBJECTS 15
+f(L)
+g(ℓ)
+L⊆L∪ˆ
+ℓ
+ℓ∈L∪ˆ
+ℓ\L
+=
+g(ℓ)
+ˆ
+f(L) + g(
+ℓ)
+f(L) +
+g(ℓ)
+f(L∪ˆ
+ℓ)
+The first term on the right-hand side (RHS) of (52) is:
+∆(X)˜rL\L(X)rL(X)pX ln ˜
+rL\L(X)rL(X) δX (53)
+ℓ∈L
+L⊆L\{ℓ}
+L⊆L
+ℓ∈L
+L⊆L\{ℓ}
+=
+g(ℓ)
+ˆ
+f(L) + g(
+ℓ)
+f(L)
+=
+˜
+rL\LrLln ˜
+rL\LrL p(x,·)dx
+L
+(54)
+ℓ∈L
+L⊆L∪ˆ
+ℓ\{ℓ}
+L⊆L∪ˆ
+ℓ\{ℓ}
+L⊆L
+=
+g(ℓ)
+f(L) □.
+=
+˜
+rL\LrL
+ln ˜r(ℓ) +
+˜
+rL\LrL
+ln r(ℓ) (55)
+ℓ∈L∪ˆ
+ℓ
+L⊆L∪ˆ
+ℓ\{ℓ}
+L⊆L
+ℓ∈L\L
+L⊆L
+ℓ∈L
+=
+ln ˜r(ℓ)
+˜
+rL\LrL
+Lemma 3: For f : F(L) →R, p: X ×L →R, q: X ×L →
+ℓ∈L
+L⊆L\{ℓ}
+R with q is a unitless function, we have:
++
+ln r(ℓ)
+˜
+rL\(L∪{ℓ})rL∪{ℓ} (56)
+∆(X)f(L(X))pX ln qX δX=
+f(L) ⟨p⟩L
+⟨pln q⟩(ℓ)
+ℓ∈L
+L⊆L\{ℓ}
+L⊆L
+ℓ∈L
+=
+ℓ∈L
+˜
+r(ℓ) ln ˜r(ℓ)
+˜
+r(L\{ℓ})\LrL
+Proof: We first note that
+L⊆L\{ℓ}
++ r(ℓ) ln r(ℓ)
+˜
+r(L\{ℓ})\LrL (57)
+I ≜
+i
+j=1
+p(xj,ℓj) ln
+i
+n=1
+q(xn,ℓn) dx1:i
+L⊆L\{ℓ}
+=
+ℓ∈L
+r(ℓ) ln r(ℓ) + ˜r(ℓ) ln ˜r(ℓ)
+. (58)
+=
+i
+p(xj,ℓj)
+i
+ln q(xn,ℓn)dx1:i
+j=1
+n=1
+Here, (54) follows from Lemma 3 in [29]; (55) follows from
+p(x,·)dx = 1; each term in (56) follows from Lemma 2
+=
+i
+n=1
+p(x,ℓn) ln q(x,ℓn)dx
+j∈{1,...,i}\{n}
+and Lemma 1, respectively; while (58) follows from the
+p(x,ℓj)dx
+Binomial Theorem, i.e., L⊆L fL\LgL = (f + g)L. Hence,
+L⊆L\{ℓ}˜
+r(L\{ℓ})\LrL = (˜r+ r)L\{ℓ}= 1.
+=
+⟨pln q⟩(ℓ) ⟨p⟩{ℓ1:i}−{ℓ}
+. (47)
+ℓ∈{ℓ1:i}
+Now
+∆(X)f(L(X))pX ln qX δX
+The second term of the RHS of (52) is:
+∆(X)˜rL\L(X)rL(X)pX ln pX K|X| δX (59)
+=
+˜
+rL\LrL
+∞
+1
+L⊆L
+ℓ∈L
+p(ℓ) ln(Kp(ℓ)) (60)
+= f(∅)p∅ln q∅+
+i!
+δi[|{ℓ1:i}|]f({ℓ1,...,ℓi}) ×I,
+i=1
+ℓ1:i
+=
+ℓ∈L
+p(ℓ) ln(Kp(ℓ))
+˜
+rL\(L∪{ℓ})rL∪{ℓ} (61)
+=
+∞
+1
+L⊆L\{ℓ}
+i!
+δi[|{ℓ1:i}|]f({ℓ1,...,ℓi}) ×I, (48)
+i=1
+=
+ℓ1:i
+r(ℓ) p(ℓ) ln(Kp(ℓ))
+˜
+r(L\{ℓ})\LrL (62)
+ℓ∈L
+L⊆L\{ℓ}
+=
+∞
+1
+i!i!
+i=1
+L:|L|=i
+f(L)
+ℓ∈L
+⟨p⟩L−{ℓ}⟨pln q⟩(ℓ) (49)
+=
+r(ℓ) p(ℓ) ln(Kp(ℓ)). (63)
+ℓ∈L
+=
+f(L) ⟨p⟩L
+⟨pln q⟩(ℓ)
+Here, (60) follows from Lemma 3; (61) follows from
+⟨p⟩(ℓ) (50)
+Lemma 1; while (63) follows from the Binomial Theorem,
+L⊆L
+ℓ∈L
+i.e., L⊆L\{ℓ}˜
+r(L\{ℓ})\LrL = (˜r+ r)L\{ℓ}= 1.
+where (49) follows by substituting (47) into (48), and the last
+Substituting (58) and (63) into (52), we have:
+step follows from Lemma 12 in [29], and noting that
+⟨pln q⟩(ℓ)
+h(X) =−
+⟨p⟩(ℓ) = 0 □. (51)
+ℓ∈L
+r(ℓ) ln r(ℓ) + ˜r(ℓ) ln ˜r(ℓ) + r(ℓ) p(ℓ) ln(Kp(ℓ)) □.
+f(∅) ⟨p⟩∅
+ℓ∈∅
+Proof of Proposition 1: For the LMB density, we have
+π(X) = ∆(X)˜rL\L(X)rL(X)pX ; hence:
+C. Analytical Form of Discovery Value Function
+Proof of Proposition 2: The predicted occupancy proba-
+bility in (18) is straight forward. To establish (19), note that
+−h(X) = π(X) ln K|X|π(X) δX
+= ∆(X)˜rL\L(X)rL(X)pX ln ∆(X)˜rL\L(X)rL(X)pX K|X| δX
+= ∆(X)˜rL\L(X)rL(X)pX ln ˜
+rL\L(X)rL(X) δX
++ ∆(X)˜rL\L(X)rL(X)pX ln pX K|X| δX. (52)
+Pr(O(i)
+j+1 = 1,Y(i)
+aj ,j+1 = 1) = ω(i)
+j+1(aj−1)Q(i)
+D,+(aj),
+Pr(O(i)
+j+1 = 0,Y(i)
+aj ,j+1 = 1) = 1−ω(i)
+j+1(aj−1).
+Therefore, Pr(Y(i)
+aj ,j+1 = 1) = 1−ω(i)
+j+1(aj−1)+
+ω(i)
+j+1(aj−1)Q(i)
+D,+(aj), and using Bayes’ rule yields (19).
+--- PAGE 17 ---
+16 PREPRINT: IEEE TRANS ON SIGNAL PROCESSING - DOI:10.1109/TSP.2024.3423755
+Note that if κ(i) generates measurements (i.e., Y(i)
+a,j = 0),
+then it is occupied (i.e., O(i)
+j = 1), which means
+Pr(O(i)
+j = 0|Y(i)
+a,j = 0) = 0.
+Pr(O(i)
+j = 1|Y(i)
+a,j = 0) = 1.
+Hence, h(O(i)
+j |Y(i)
+a,j = 0) = 0 ln 0 + 1 ln 1 = 0, and
+h(O(i)
+j |Y(i)
+a,j) = Pr(Y(i)
+a,j = 1)h(O(i)
+j |Y(i)
+a,j = 1). (64)
+Substituting for Pr(O(i)
+j = 1|Y(i)
+a,j = 1) and Pr(Y(i)
+a,j = 1)
+yields (17) □.
+D. Monotone Submodularity
+To prove Proposition 3, we first require the following result.
+Lemma 4: ∀R⊆Z∈ZZZand ∀Y ∈ZZZ\Z:
+I(X; Z,Y)−I(X; Z) ≤I(X; R,Y)−I(X; R).
+Proof : Since R ⊆Z ∈ZZZ, using the mutual information
+inequalities [25, p.50], we have:
+I(Z; Y) ≥I(R; Y)
+⇔ h(Y)−h(Y|Z) ≥h(Y)−h(Y|R) (65)
+⇔ h(Y|R) ≥h(Y|Z),
+⇔ h(R,Y)−h(R) ≥h(Z,Y)−h(Z). (66)
+Further, nothing that I(Z; Y|X) = I(R; Y|X) = 0 because
+Y is independent of Rand Z, given X, we have,
+h(Y|X) = h(Y|X,Z) + I(Z; Y|X) = h(Y|X,Z)
+= h(X,Z,Y)−h(X,Z),
+= h(Y|X,R) + I(R; Y|X)
+= h(X,R,Y)−h(X,R).
+and hence,
+h(X,Z,Y)−h(X,Z) = h(X,R,Y)−h(X,R). (67)
+Subtracting (66) from (67), we have:
+[h(X,Z,Y)−h(X,Z)]−[h(Z,Y)−h(Z)]
+≥[h(X,R,Y)−h(X,R)]−[h(R,Y)−h(R)]
+Note from the differential entropy chain rules [25, p.253]
+that h(X|Z,Y) = h(X,Z,Y)−h(Z,Y) and h(X|Z) =
+h(X,Z)−h(Z). Substituting these into the above gives
+h(X|Z,Y)−h(X|Z) ≥h(X|R,Y)−h(X|R)
+⇔[h(X)−h(X|Z,Y)]−[h(X)−h(X|Z)]
+≤[h(X)−h(X|R,Y]−[h(X)−h(X|R)],
+⇔I(X; Z,Y)−I(X; Z) ≤I(X; R,Y)−I(X; R).□.
+Proof of Proposition 3: Denote˘
+π(Z1 ∪Z2) ≡π(Z1,Z2),
+then according to (3.53) and (25.36) in [13]:˘
+π(Z1 ∪
+Z2)δ(Z1 ∪Z2) = π(Z1,Z2)δZ1δZ2. Further, noting that
+I(X; Z) = π(X,Z) ln π(X,Z)
+π(X)π(Z) δXδZ
+I(X; Z1,Z2) = π(X,Z1,Z2) ln π(X,Z1,Z2)
+π(X)π(Z1,Z2) δXδZ1δZ2.
+we have I(X; Z1 ∪Z2) = I(X; Z1,Z2).
+Due to the mutual exclusiveness of the multi-object mea-
+surements between the agents, and the independence of an
+agent’s measurement from the other agent’s actions, ZA,j=
+⊎a∈AZa,j, where Z(a(m),m),j is the measurement set received
+by agent m at time j after it has taken action a(m). Hence,
+for A ⊆B ⊂AAA, a ∈AAA \B, we have: ZA ⊆ZB and
+Za ∈ZZZ\ZB. Thus, it follows from Lemma 4 that
+I(X; ZB,Za)−I(X; ZB) ≤I(X; ZA,Za)−I(X; ZA),
+which is equivalent to
+I(X; ZB∪{a})−I(X; ZB) ≤I(X; ZA∪{a}−I(X; ZA).
+i.e., I(X; ZA) is a submodular set function. Further, using
+the chain rule we have:
+I(X; ZA,Za)−I(X; ZA) = I(X; ZA|Za) ≥0
+i.e., I(X; ZA) is a monotone submodular set function □.
+Proof of Proposition 5: Let Y(i)
+A = ⊎a∈AY(i)
+a , where
+Y(i)
+(a(m),m) = (Y(i)
+(a(m),m),m), and Y(i)
+(a(m),m) is the binary
+measurement δ∅[Z(a(m),m)(κ(i))] received by agent m from
+cell κ(i), after it has taken action (a(m),m). Note that the
+binary measurement Y(i)
+A = δ∅[ZA(κ(i))] received from cell
+κ(i) can be written as a∈A Y(i)
+a , due to the independence of
+the agent’s measurement from the other agent’s actions. We
+first show by induction that
+h(O(i)|Y(i)
+A ) = h(O(i)|Y(i)
+A ) (68)
+It is trivial to confirm that (68) holds for {a}. Suppose that
+(68) holds for a non-empty A, then
+h(O(i)|Y(i)
+A ) = h(O(i)|Y(i)
+A ) = Pr(Y(i)
+A = 1)h(O(i)|Y(i)
+A = 1).
+(69)
+Decomposing Y(i)
+A∪{a}, we have
+h(O(i)|Y(i)
+A∪{a}) = h(O(i)|Y(i)
+A ,Y(i)
+a )
+= Pr(Y(i)
+a = 0)h(O(i)|Y(i)
+A ,Y(i)
+a = 0)
++ Pr(Y(i)
+a = 1)h(O(i)|Y(i)
+A ,Y(i)
+a = 1) (70)
+= Pr(Y(i)
+a = 1)h(O(i)|Y(i)
+A ,Y(i)
+a = 1) (71)
+since h(O(i)|Y(i)
+A ,Y(i)
+a = 0) = h(O(i)|Y(i)
+A∪{a} = 0) = 0.
+Substitute (69) into (71), we have:
+h(O(i)|Y(i)
+A∪{a})
+= Pr(Y(i)
+a = 1)Pr(Y(i)
+A = 1)h(O(i)|Y(i)
+A = 1,Y(i)
+a = 1)
+= Pr(Y(i)
+A∪{a}= 1)h(O(i)|Y(i)
+A∪{a}= 1)
+= h(O(i)|Y(i)
+A∪{a}).
+From Proposition 3,−h(O(i)|Y(i)
+A ), and hence
+−h(O(i)|Y(i)
+A ), are monotone submodular. Consequently,
+it follows from [45, pp.272] that V2(A) is monotone
+submodular because it is a positive linear combination
+−h(O(i)|Y(i)
+A ) □.

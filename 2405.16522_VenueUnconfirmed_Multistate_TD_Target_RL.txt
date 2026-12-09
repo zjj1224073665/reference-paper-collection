@@ -1,0 +1,1095 @@
+1
+Multi-State TD Target for Model-Free
+Reinforcement Learning
+Wuhao Wang, Zhiyong Chen, and Lepeng Zhang
+Abstract—Temporal difference (TD) learning is a fundamental
+technique in reinforcement learning that updates value esti-
+mates for states or state-action pairs using a TD target. This
+target represents an improved estimate of the true value by
+incorporating both immediate rewards and the estimated value
+of subsequent states. Traditionally, TD learning relies on the
+value of a single subsequent state. We propose an enhanced
+multi-state TD (MSTD) target that utilizes the estimated values
+of multiple subsequent states. Building on this new MSTD
+concept, we develop complete actor-critic algorithms that include
+management of replay buffers in two modes, and integrate with
+deep deterministic policy optimization (DDPG) and soft actor-
+critic (SAC). Experimental results demonstrate that algorithms
+employing the MSTD target significantly improve learning per-
+formance compared to traditional methods.The source code used
+for our experiments can be found on GitHub1
+Index Terms—Reinforcement learning, temporal difference,
+actor-critic learning, state-action value, Q-value
+I. INTRODUCTION
+D
+EEP reinforcement learning consistently grapples with
+various challenges, notably inaccurate Q-function esti-
+mation and delayed rewards. These obstacles often result in
+suboptimal policies and sluggish convergence rates, posing
+significant hurdles to the efficacy of reinforcement learn-
+ing algorithms. To address the former challenge, researchers
+have proposed diverse techniques within existing algorithmic
+frameworks. For instance, off-policy algorithms like deep
+deterministic policy gradient (DDPG) employ target networks
+to stabilize value estimations during training. Similarly, soft
+actor-critic (SAC) integrates entropy regularization to foster
+exploration and prevent premature convergence, while twin
+delayed DDPG (TD3) introduces twin critics and policy
+smoothing to enhance stability and sample efficiency. As for
+the latter challenge, researchers have advocated for multi-step
+reinforcement learning, which accounts for returns over mul-
+tiple time steps. This approach better accommodates delayed
+rewards, thereby enhancing the agent’s performance within the
+environment.
+In model-based reinforcement learning, multi-step greedy
+reinforcement learning is widely employed, leveraging the
+environment model to predict future states and inform action
+selection [1]. Conversely, in model-free reinforcement learn-
+ing, numerous multi-step methods compute Q-values by con-
+sidering rewards and final actions across extended trajectories.
+W. Wang and Z. Chen are with the School of Engineering, The University of
+Newcastle, Callaghan, NSW 2308, Australia. L. Zhang is with the Department
+of Computer and Information Science, The Link¨oping University, 581 83
+Link¨oping, Sweden.
+1https://github.com/WuhaoStatistic
+These approaches are applied in various domains, including
+image processing and energy management, showcasing their
+versatility and effectiveness in improving learning efficiency
+and performance [2], [3], [4], [5].
+Existing multi-step reinforcement learning algorithms typ-
+ically focus on processing reward signals while considering
+the Q-function of a single subsequent state. To overcome
+this limitation, we introduce a novel approach, multi-state TD
+target (MSTD), which enables the agent to simultaneously
+integrate multi-step reward signals and Q-values from various
+states, thereby enhancing performance. To facilitate updates
+based on MSTD, we propose two modes for managing the
+replay buffer: action-loaded and action-generated. The former
+emphasizes past experiences, aiding Q-value accuracy in fitting
+the data within the replay buffer, while the latter permits the
+agent to reselect actions from past experiences, ensuring Q-
+value estimation aligns more closely with the current policy.
+We integrated MSTD into DDPG and SAC and conducted
+experiments in virtual environments, including Walker-v4 and
+HalfCheetah-v4 [6]. The results demonstrate a significant
+improvement in learning performance. Our contributions can
+be summarized as follows:
+1) Introduction of the MSTD framework, incorporating the
+multi-state replay buffer and multi-state objective func-
+tions. We proved the convergence of MSTD framework,
+this work also shows the convergence of multi-step
+reinforcement learning, to our knowledge, this is the first
+work that proves the multi-step reinforcement learning
+can not converge to the optimal Q-function.
+2) Theoretical and experimental analysis of alignment with
+actor-critic algorithms and the maximum entropy frame-
+work.
+3) Introduction of two modes: action-loaded and action-
+generated,
+with
+experimental
+comparisons
+between
+them.
+II. RELATED WORK
+Kristopher [7] introduced a method by incorporating Qϕ(σ)
+into function approximation to sample varying degrees be-
+tween Sarsa and Expected Sarsa. Experimental results demon-
+strate that intermediate values of σ yield better results com-
+pared to both algorithms. However, the experiments in this
+study are limited to on-policy prediction and control problems.
+Rainbow [8] integrates existing advancements in reinforce-
+ment learning, including multi-step settings, arguing that
+multi-step learning not only enhances final rewards but also
+accelerates learning in the early stages. However, their research
+arXiv:2405.16522v4  [cs.LG]  2 Aug 2024
+
+2
+primarily focuses on discrete action spaces, whereas our work
+investigates continuous control tasks.
+Lingheng [4] explores multi-step reinforcement learning
+in continuous control tasks by combining multi-step settings
+with DDPG. However, their algorithm only aggregates rewards
+from multiple steps, neglecting intermediate information from
+middle state-action pairs, thus adhering to conventional multi-
+step reinforcement learning.
+Yuan and Yu [9] propose averaging n standard return func-
+tions, each representing a sum of discounted reward signals
+from different time intervals. Their method mitigates reward
+hacking by emphasizing further rewards to the agent. Their
+experiments focus on grid worlds with simple discrete actions
+and states, and their model’s horizon is constrained to a single
+state.
+Multi-step settings are also applied to model-based algo-
+rithms. Model-based value expansion (MVE) [1] is a multi-
+step method that applies multi-step learning on a learned
+environment model. Although the algorithm is model-free, the
+environment model requires additional calculations, and accu-
+rately modeling a realistic environment can be challenging.
+Enhanced algorithms like stochastic ensemble value expan-
+sion (STEVE) [10] extend various multi-step Q-value func-
+tions to achieve better performance in complex environments.
+However, using ensemble environment models, which include
+transition dynamics and reward functions, involves extra com-
+putation. Model-based planning policy learning with multi-
+step plan value estimation (MPPVE) [11] collects k-step model
+rollouts, where the start state is real and others are generated
+by the model. However, only the gradient on the start state
+is computed, reducing computation pressure and alleviating
+model error. This approach, however, cannot be applied to
+model-free algorithms as they require an environment model.
+III. PRELIMINARIES
+We consider a standard RL setup according to [12]. At
+each timestep t, the agent receives an observation st from the
+environment, takes an action at, and obtains a scalar reward
+rt+1 together with the next observation st+1. For an infinite
+Markov decision process (MDP) defined by (S, A, P, R, γ),
+S, A, and R are the sets of st, at, and rt+1 respectively.
+P : S × A × S →R is the transition probability function.
+γ ∈(0, 1] is the discount factor that balances the future and
+current reward.
+The accumulated expected reward GT :
+GT =
+T
+X
+t=0
+γtrt,
+(1)
+where T is the final time step in an episodic task and T = ∞
+when a task is continuous. An agent’s behavior is defined by
+a policy π, which maps the observation st to action at. The
+state-action value function Qπ(s, a) defined below:
+Qπ(s, a) =
+E
+st∼P,at∼π[rt+1 + γrt+2 + · · · | s = st, a = at].
+(2)
+According to the algorithms, the behavior policy can be
+deterministic or stochastic. An RL agent aims to find the
+optimal policy π∗to maximize Qπ(s, a).
+Under policy gradient and actor-critic style, the behavior
+policy is defined as actor πθ, parameterized by θ. Normally, a
+deterministic actor will output a scalar for each dimension of
+action, whereas a stochastic actor will generate the parameters
+of a certain distribution to sample an action. The critic,
+parameterized by ϕ and denoted by Qπ
+ϕ(s, a), estimates the
+state-action value function Qπ(s, a).
+In the following text, we will use Qπ
+ϕ(st, at) to indicate
+the state-action value function at time t. The temporal dif-
+ference (TD) method, which allows the gradient update to
+happen when a task is not finished, is applied to accelerate
+convergence and reduce variance, the corresponding TD target
+is:
+TD = rt+1 + γQπ
+ϕ(st+1, at+1).
+(3)
+This target determines the state-action function by considering
+its value at the subsequent one-step and the intermediate
+reward. It implies a TD error, TD −Qπ
+ϕ(st, at), to update the
+value function as follows:
+Qπ
+ϕ(st, at) ←(1 −α)Qπ
+ϕ(st, at) + α TD .
+(4)
+for a learning rate α.
+Recent literature extends this one-step TD target into a
+multi-step rule, as shown below:
+TD =
+L
+X
+i=1
+γi−1rt+i + γLQπ
+ϕ(st+L, at+L),
+(5)
+where L is the step size. When L = 1, the multi-step method
+degrades to single-step reinforcement learning. For an episodic
+task or task with limited steps, where the maximum step T
+exists, the multi-step update rule for time interval T −L <
+t ≤T is different. If t > T −L, a truncated return function
+is applied:
+TD = rt+1 + γrt+2 + · · · + γT −t−1rT −1.
+(6)
+This could be done by setting the element in (5) whose time
+index is greater than L to zero. Meanwhile, this update can not
+happen when the length of the collected trajectory is shorter
+than L. It is noted that in some literature such as [9], the multi-
+step intermediate reward PL
+i=1 γi−1rt+i in the definition of
+(5) takes different weighted summation form.
+IV. MULTI-STATE TEMPORAL DIFFERENCE
+In both the single-step TD (3) and the multi-step version (5),
+the TD target is calculated based on the Q-value at one state,
+either st+1 or st+L, and the corresponding action. Therefore,
+they are referred to as single-state TD methods. The proposed
+TD target is based on the Q-value at multiple states. The idea
+is motivated by averaging the TD targets defined for various
+step sizes, that is,
+TD = 1
+L
+L
+X
+l=1
+(
+l
+X
+i=1
+γi−1rt+i + γlQπ
+ϕ(st+l, at+l)
+)
+
+3
+= 1
+L
+L
+X
+l=1
+l
+X
+i=1
+γi−1rt+i + 1
+L
+L
+X
+l=1
+γlQπ
+ϕ(st+l, at+l).
+(7)
+This multi-state TD (MSTD) target requires the Q-values at
+multiple states st+l, l = 1, · · · , L, and the corresponding
+actions. We aim to study how this new MSTD can be used for
+value function update as in (4) and its advantages compared
+with the conventional (3) or (5).
+The objective for training the neural network is defined as:
+min
+ϕ J(ϕ) = 1
+N
+N
+X
+i=1
+
+Qπ
+ϕ(si
+t, ai
+t) −TDi2 ,
+(8)
+where each pair (si
+t, ai
+t) is a sample from the replay buffer,
+TDi is the corresponding TD target, i indicates the sample
+index, and N is the batch size. Since the convergence of
+conventional n-step reinforcement learning is guaranteed, our
+method based on the multi-state TD target can also converge
+to the optimal policy, noting that the gradient in this case is
+the average of the gradients in conventional multi-step TD, as
+derived from (7).
+Using the conventional multi-step (single-state) TD target
+defined in (5), we require (st, at, rt+1, · · · , rt+L, st+L, at+L)
+for each sample i to complete the calculation (8). Since at+L
+is generated by the actor according to the current policy,
+the sample data in the replay buffer takes the tuple structure
+(S, A, R1, R2, · · · , RL, Snext), where Snext indicates the next
+state that involves in TD calculation (if S is recorded at
+time step t, then Snext will be recorded at time step t + L).
+The design of a replay buffer and the corresponding training
+algorithms for the new MSTD in (7) becomes more complex as
+it requires more state/action pairs to complete the calculation
+in (8). These aspects will be discussed in the subsequent
+section.
+V. ALGORITHMS
+In this section, we investigate the design of a replay
+buffer and a training scheme for MSTD within actor-critic
+settings. We introduce two types of modes: action-loaded and
+action-generated. To illustrate these algorithms, we provide
+pseudocode based on DDPG with MSTD as a case study.
+Additionally, we discuss the integration of the soft actor-critic
+algorithm with MSTD.
+A. Maintenance of a Replay Buffer
+The MSTD method, as described in (7), takes into account
+the Q-values of state-action pairs over an extended trajectory.
+To efficiently compute (8) using MSTD, we need to store the
+sequences
+(st, at, rt+1, · · · , st+L−1, at+L−1, rt+L, st+L, at+L)
+(9)
+for each sample i in the replay buffer. This storage is necessary
+to capture the detailed interaction information between the
+agent and the environment over the trajectory.
+Since at+L is generated by the actor according to the current
+policy, the sample data in the replay buffer follows the struc-
+ture (S0, A0, R1, · · · , SL−1, AL−1, RL, SL). To maintain and
+update samples in this fixed-length structure, we continuously
+collect tuples (S, A, R, Snext) during training. Each time a
+new tuple is collected, we delete the oldest triplet (S0, A0, R1)
+from the sample and append the new tuple to the end with
+S = SL. This process ensures that the sample is continuously
+updated. Figure 1 illustrates this process.
+It is noteworthy that when the agent’s episode terminates
+at time T, no more tuples are collected. In this scenario, we
+repeatedly append the last tuple, known as the termination
+tuple, to the sample using the same updating process. This
+repetition continues for L updates until the termination tuple
+fills the sample. These repetitive tuples are marked with a
+termination flag, indicating that they do not contribute to the
+gradient computation. This operation helps the agent learn
+from the final states of the episode, as mentioned in (6).
+Fig. 1. Management of sample structure in a replay buffer.
+B. Action-loaded and Action-generated Modes
+In the sequences (9), it is observed that the action at+L is
+generated by the actor according to the current policy, while
+the intermediate actions at+1, · · · , at+L−1 are saved in the
+buffer and loaded for the calculation of (8). This operation is
+called an action-loaded mode. Therefore, the average of the
+Q-values in (7) is specifically expressed as:
+1
+L
+(L−1
+X
+l=1
+γlQπ
+ϕ(st+l, at+l) + γLQπ
+ϕ(st+L, πA(st+L))
+)
+(10)
+where πA(st+L) indicates that this action is generated by the
+actor according to the policy πA.
+Alternatively, similar to the action at+L, the other actions
+at+1, · · · , at+L−1 can also be generated by the actor, rather
+than being saved in the buffer. This operation is called an
+action-generated mode, and the average of the Q-values in (7)
+is specifically expressed as:
+1
+L
+L
+X
+l=1
+γlQπ
+ϕ(st+l, πA(st+l)).
+(11)
+Figure 2 illustrates the structures of these two modes.
+Fig. 2. Two modes of sample structure in a replay buffer.
+
+4
+These two modes of operation exhibit different emphases
+on empiricism and rationalism in multi-state reinforcement
+learning. The action-loaded mode emphasizes the use of col-
+lected data, with the computed results fully reflecting the ac-
+cumulated experience. On the other hand, the action-generated
+mode allows the most recent policies to participate in gradient
+updating. We hypothesize that the policy network will make
+more accurate decisions as it is trained further. Consequently,
+this mode leads to the acquisition of Q-functions that are more
+closely aligned with the true values.
+C. Action-loaded DDPG with MSTD
+In this section, we present a DDPG algorithm with action-
+loaded MSTD as a case study. The algorithm is abbreviated
+as MSDDPG. The objective for the actor in this algorithm is
+the same as DDPG:
+Jπ(θ) = −Qπ
+ϕ(st, π(st)),
+(12)
+where Q and π are the Q-network and policy-network. The
+details can be found in Algorithm 1
+Algorithm 1 Action-Loaded MSDDPG
+Input: Environment with state space S and action space A
+Output: Learned policy π and Q-value function Q
+1: Initialize policy network π(s|θ) and Q networks Q(s, a|ϕ)
+with random weights
+2: Initialize target networks π′ and Q′ with weights θ′ ←θ,
+ϕ′ ←ϕ
+3: Initialize multi-state replay buffer B
+4: Set hyperparameters: discount factor γ, target smoothing
+parameter τ, exploration noise N, step size L, number of
+total training episodes M, batch size B
+5: for episode = 1 to M do
+6:
+Receive random initial observation state s0
+7:
+while Not Terminated do
+8:
+Select action at = π(st|θ) + Nt according to the
+current policy and exploration noise;
+9:
+Execute at in the environment and observe next state
+st+1 and reward rt+1;
+10:
+Append (st, at, rt, st+1) to B as illustrated in Figure
+1;
+11:
+if Len(B) ≥B then
+12:
+Sample a minibatch of N transitions from B;
+13:
+Calculate TD target and objective for Q network
+according to (7) and (8);
+14:
+Calculate the objective for the policy network
+according to (12);
+15:
+update the policy network and the Q network;
+16:
+Update the target networks: θ′; ←θ, ϕ′ ←ϕ
+17:
+end if
+18:
+end while
+19:
+Adding final-states-samples to replay buffer as illus-
+trated in SectionV-A;
+20: end for
+D. Integration with Maximum Entropy
+The MSTD method can also be integrated with the soft
+actor-critic (SAC) algorithm. In SAC, the Q-function includes
+an additional entropy term to encourage exploration, defined
+as follows:
+Qsπ
+ϕ (st, at) = Qπ
+ϕ (st, at) −α log π (at | st) .
+(13)
+By incorporating this Q-function into MSTD (7), we can
+derive a soft MSTD target.
+The SAC algorithm integrated with MSTD, abbreviated
+as MSSAC, can be implemented in both action-loaded and
+action-generated modes. In the action-loaded mode, to main-
+tain the consistency of the replay buffer, we do not store the
+action entropy in the replay buffer. Thus, in practice, action-
+loaded MSSAC only introduces the entropy term in the last
+Q-value function. Consequently, the average of the Q-values
+in (7) is modified to:
+1
+L
+(L−1
+X
+l=1
+γlQπ
+ϕ(st+l, at+l) + γLQsπ
+ϕ (st+L, πA(st+L))
+)
+.
+(14)
+In the action-generated mode, the entropy term is included in
+all the Q-value functions in (7), and the average of the Q-
+values is modified to:
+1
+L
+L
+X
+l=1
+γlQπ
+sϕ(st+l, πA(st+l)).
+(15)
+VI. EXPERIMENTS
+We conducted experiments in the Gymnasium virtual envi-
+ronment [6] HalfCheetah-v4 and Walker-v4, using vectorized
+observations as state inputs. The environment HalfCheetah-v4
+involves a two-legged robot moving forward in a 2D plane
+to maximize speed while keeping stable. The state space is a
+17-dimensional vector including the robot’s position, velocity,
+and joint angles. Walker-v4 features a bipedal robot tasked
+with walking forward in a 2D plane to achieve maximum
+forward speed. The state space has a 17-dimensional vector
+that captures the robot’s position, velocities, and joint angles.
+The results are averaged over 15 random seeds. In this section,
+we aim to illustrate three points:
+1) The effectiveness of the multi-state setting compared
+to original algorithms and conventional multi-step al-
+gorithms (5).
+2) The comparison between action-loaded and action-
+generated settings.
+3) The comparison between different step sizes.
+The experiment results and the hyperparameter for each
+experiment can be visited below.
+”Hidden width” indicates the number of neurons in the hid-
+den layers. τ is the proportion in the soft target policy update.
+”lr” represents the learning rates. α is the entropy regularizer
+for SAC algorithms while µ, θ, andσ is the hyperparameter
+controlling the random process in DDPG.
+We employed the default hyperparameters outlined in the
+respective papers for DDPG and SAC, maintaining consistency
+for MSDDPG and MSSAC across both action-generated and
+
+5
+hyperparameters
+value
+hidden width
+256
+τ
+0.005
+lr
+0.0004
+γ
+0.99
+batch size
+128
+α
+0.12
+TABLE 1
+HYPERPARAMETERS.
+hyperparameters
+value
+hidden width
+256
+τ
+0.005
+lr
+0.0003
+γ
+0.99
+batch size
+128
+µ
+0
+θ
+0.2
+σ
+0.3
+TABLE 2
+HYPERPARAMETERS.
+action-loaded settings. Additionally, we compared the results
+with conventional multi-step algorithms based on the TD target
+(5), denoted as MPDDPG and MPSAC, respectively. To ensure
+a fair comparison, each model underwent training on the same
+device for an equal number of training steps.
+The empirical results demonstrate that both action-generated
+and action-loaded MSDDPG, as well as MSSAC, exhibit
+superior performance compared to both conventional multi-
+step and original algorithms in the HalfCheetah-v4 environ-
+ment, as shown in Table 3. Specifically, in the Walker-v4
+environment, the multi-step method outperforms the action-
+generated multi-state method but is inferior to the action-
+loaded multi-state method, as illustrated in Figures 3 and 4.
+In the HalfCheetah-v4 environment, both action-generated
+and action-loaded multi-state methods outperform traditional
+multi-step methods, with the action-generated method achiev-
+ing the highest performance, as shown in Figures 5 and 6.
+We also observed that the benefits of using action-loaded
+and action-generated settings are environment-specific. In the
+Walker-v4 environment, the action-loaded setting consistently
+outperforms the action-generated setting in terms of both
+convergence speed and the reward returned, as shown in
+Figures 3 and 4. Conversely, Figures 5 and 6 clearly show
+that the action-generated setting outperforms the action-loaded
+setting in the HalfCheetah-v4 environment.
+VII. CONCLUSION
+We propose a multi-state TD target and reinforcement
+learning algorithms based on this target in two modes: action-
+loaded and action-generated. Empirical results demonstrate
+that both modes offer distinct advantages. Future work could
+explore how different environmental factors influence the
+performance of these action-loaded and action-generated ap-
+proaches.
+APPENDIX: CONVERGENCE PROOF FOR Q-LEARNING WITH
+MSTD
+In this section, we demonstrate that Q-learning with the
+MSTD target converges under commonly used conditions. The
+convergence proof relies on two fundamental lemmas listed
+below. The proof of Lemma 1 and the main concept of the
+proof of Lemma 2 are detailed in [13] and [14], respectively.
+Lemma 1. A random process
+∆t+1(x) = (1 −αt(x)) ∆t(x) + αt(x)Ft(x)
+(16)
+converges to zero w.p.1 under the following assumptions:
+1) The state space is finite;
+2) 0 ≤αt(x) ≤1, P
+t αt(x) = ∞, and P
+t α2
+t(x) < ∞;
+3) ∥E [Ft(x)|Pt]∥∞≤γ ∥∆t∥∞for γ ∈[0, 1); and
+4) var[Ft(x)|Pt] ≤C(1 + ∥∆t∥∞)2 for C > 0,
+where Pt stands for the past at step t, at and Ft are allowed
+to depend on the past insofar as the above conditions remain
+valid. The notation ∥· ∥∞indicates the maximum norm and
+∥∆t∥∞= maxx |∆t(x)|.
+Lemma 2. In the context of multi-state reinforcement learning
+under a given policy, we consider the Q-function q : S ×
+A →R. We define an operator Hl, for a positive integer l,
+as follows:
+(Hlq)(s, a) =
+X
+y∈S
+pl(y|s, a)
+
+¯rl + γl max
+b∈A q(y, b)
+
+,
+(17)
+where pl(y|s, a) represents the probability of the transition
+to state y in l steps given state-action pair (s, a), and ¯rl is
+the accumulated reward. This operator is a contraction in the
+sense that
+∥Hlq1 −Hlq2∥∞≤γl∥q1 −q2∥∞
+(18)
+for any two Q-functions q1 and q2.
+Proof. Based on the definition (17) and the maximum norm,
+we have
+∥Hlq1 −Hlq2∥∞
+=
+max
+s∈S,a∈A
+
+X
+y∈S
+pl(y|s, a)
+
+¯rl + γl max
+b∈A q2(y, b) −¯rl
+−γl max
+b∈A q1(y, b)
+
+
+=
+max
+s∈S,a∈A γl
+
+X
+y∈S
+pl(y|s, a)
+
+max
+b∈A q1(y, b) −max
+b∈A q2(y, b)
+
+.
+Additionally, we have
+γl∥q1 −q2∥∞
+=
+max
+s∈S,a∈A γl X
+y∈S
+pl(y|s, a)∥q1 −q2∥∞
+=
+max
+s∈S,a∈A γl X
+y∈S
+pl(y|s, a)
+max
+z∈S,b∈A |q1(z, b) −q2(z, b)|
+≥
+max
+s∈S,a∈A γl X
+y∈S
+pl(y|s, a)
+ max
+b∈A q1(y, b) −max
+b∈A q2(y, b)
+.
+Comparing these two expressions implies (18).
+In practice, a finite number of training steps and a finite-
+sized replay buffer are typically used. This results in the sets S
+and A being finite, making (q, ∥·∥∞) a complete metric space.
+Furthermore, Lemma 2 demonstrates that the operator Hl is a
+contraction mapping. Consequently, by Banach’s Fixed Point
+Theorem, the operator Hl has a fixed point. Suppose there
+exists Qf such that
+(HlQf)(s, a) = Qf(s, a).
+(19)
+
+6
+TABLE 3
+EXPERIMENT RESULTS. AL AND AG INDICATE ACTION-LOADED AND ACTION-GENERATED METHODS RESPECTIVELY.
+Walker-v4
+HalfCheetah-v4
+SAC
+4476.2 ± 707.2
+9003.5 ± 2846.2
+MPSAC
+4371.1 ± 350.2
+4506.8 ± 564.3
+4227.1 ± 556.3
+8459.9 ± 856.7
+6478.6 ± 875.9
+5869.2 ± 942.7
+MSSAC(AL)
+4938.4 ± 341.5
+4953.2 ± 503.4
+4504.15 ± 1226.3
+11447.4 ± 1729.9
+10574.8 ± 1516.2
+9349.4 ± 2494.9
+MSSAC(AG)
+4456.6 ± 844.9
+4530.7 ± 826.5
+4778.4 ± 1098.2
+13088.8 ± 1134.4
+12168.1 ± 1166.2
+11073.3 ± 1309.1
+2 STEP
+3 STEP
+4 STEP
+2 STEP
+3 STEP
+4 STEP
+DDPG
+406.0 ± 280.5
+5634.5 ± 919.0
+MPDDPG
+1971.0 ± 870.3
+2853.9 ± 908.2
+3611.1 ± 944.3
+5247.9 ± 1049.3
+4184.6 ± 802.4
+3759.4 ± 475.4
+MSDDPG(AL)
+2756.1 ± 1107.5
+4089.2 ± 981.1
+4726.0 ± 906.0
+6623.2 ± 1476.4
+6085.0 ± 1316.1
+5338.3 ± 1285.6
+MSDDPG(AG)
+1473.8 ± 615.1
+2011.6 ± 797.6
+2424.7 ± 1153.3
+7717.8 ± 624.3
+7069.2 ± 1402.1
+7108.33 ± 548.0
+Let Qt(s, a) represent the critic output Qπ
+ϕ(s, a) with the
+inputs s and a at gradient step t. The action a is either
+action-loaded or action-generated in the algorithms, which is
+related to the actor. We separate the actor’s behavior from the
+convergence analysis of the Q-network. Hence, the TD-error
+corresponding to the MSTD target (7) becomes
+TDerror = 1
+L
+L
+X
+l=1
+ 
+l
+X
+i=1
+γi−1rt+i + max
+b∈A γlQt(st+l, b)
+−Qt(st, at)
+!
+.
+(20)
+For such a Q-learning process with the MSTD error (20), the
+operator Hl is specifically defined as
+(HlQt)(st, at) =
+X
+y∈S
+pl(y|st, at)
+
+¯rt,l + γl max
+b∈A Qt(y, b)
+
+(21)
+where ¯rt,l = Pl
+i=1 γi−1rt+i for simpler notation. The con-
+vergence of Q-learning with the MSTD error is stated in the
+following theorem.
+Theorem 1. For a finite MDP defined by (S, A, P, R, γ)
+where the Q-function Qt(s, a) is updated by the rule:
+Qt+1 (st, at) = Qt (st, at) + αt TDerror,
+(22)
+where TDerror is defined in (20). Then, Qt(s, a) converges to
+Qf(s, a) w.p.1 under the following assumptions:
+1) S and A are finite;
+2) αt ∈[0, 1], P
+t αt = ∞, P
+t α2
+t < ∞;
+3) rt is bounded; and
+4) γ ∈[0, 1).
+Proof. With TDerror defined in (20), the equation (22) can be
+rewritten as:
+Qt+1 (st, at) =(1 −αt)Qt (st, at) + αt
+1
+L×
+L
+X
+l=1
+
+¯rt,l + max
+b∈A γlQt(st+l, b)
+
+.
+(23)
+By subtracting Qf(st, at) from both side in (23), we can
+obtain
+Qt+1 (st, at) −Qf(st, at)
+=(1 −αt)(Qt (st, at) −Qf(st, at)) + αt
+1
+L×
+L
+X
+l=1
+
+¯rt,l + max
+b∈A γlQt(st+l, b) −Qf(st, at)
+
+.
+(24)
+Next, we define a function
+∆t(s, a) = Qt(s, a) −Qf(s, a).
+(25)
+As a result, (24) becomes
+∆t+1(st, at) =(1 −αt)∆t(st, at) + αtFt(st, at),
+(26)
+where Ft(st, at) is defined as
+Ft(st, at) = 1
+L
+L
+X
+l=1
+
+¯rt,l + max
+b∈A γlQt(st+l, b) −Qf(st, at)
+
+.
+We will apply Lemma 1 to (26) with x = (st, at) to prove that
+the process converges to zero w.p.1, thereby completing the
+proof of the theorem. The first two assumptions of Lemma 1
+are ensured by the corresponding assumptions in the theorem.
+What remains is to prove assumptions 3) and 4) of Lemma 1.
+To prove assumption 3), we calculate
+E
+
+Ft(st, at)
+
+= 1
+L
+L
+X
+l=1
+ X
+y∈S
+pl(y|st, at)
+
+¯rt,l
++ γl max
+b∈A Qt(y, b) −Qf(st, at)
+!
+= 1
+L
+L
+X
+l=1
+
+(HlQt)(st, at) −(HlQf)(st, at)
+
+,
+where the second equality follows from (19) and (21). Next,
+using the definition of the maximum norm and the property
+(18), we have
+∥E
+
+Ft(st, at)
+
+∥∞≤1
+L
+L
+X
+i=1
+∥HlQt −HlQf∥∞
+≤1
+L
+L
+X
+l=1
+γl∥Qt −Qf∥∞
+(27)
+where γl < γ < 1. This simplifies to
+∥E
+
+Ft(st, at)
+
+∥∞≤1
+L
+L
+X
+l=1
+γ∥Qt −Qf∥∞
+= γ∥Qt −Qf∥∞= ∥∆t∥∞.
+(28)
+This verifies assumption 3) of Lemma 1.
+
+7
+To prove assumption 4), we calculate the variance of
+Ft(st, at) as follows:
+var[Ft(st, at)]
+=E
+" 1
+L
+L
+X
+l=1
+ ¯rt,l + γl max
+b∈A Qt(st+l, b) −Qf(st, at)
+
+−1
+L
+L
+X
+l=1
+(HlQt)(st, at) + Qf(st, at)
+2#
+= 1
+L2 E
+"
+L
+X
+l=1
+(¯rt,l + γl max
+b∈A Qt(st+l, b))
+−
+L
+X
+l=1
+(HlQt)(st, at)
+2#
+.
+Using the definition in (21), we have
+(HlQt)(st, at) = E
+
+¯rt,l + γl max
+b∈A Qt(st+l, b)
+
+,
+which can simplify the variance expression as follows:
+var[Ft(st, at)]
+= 1
+L2 E
+"
+L
+X
+l=1
+(¯rt,l + γl max
+b∈A Qt(st+l, b))
+−E
+
+L
+X
+l=1
+(¯rt,l + γl max
+b∈A Qt(st+l, b))
+2#
+= 1
+L2 var
+
+L
+X
+l=1
+γl(¯rt,l + max
+b∈A Qt(st+l, b))
+
+.
+Applying the variance property yields
+var[Ft(st, at)]
+≤1
+L2 E
+
+L
+X
+l=1
+γl(¯rt,l + max
+b∈A Qt(st+l, b))
+2
+≤γ2
+L2 E
+
+L
+X
+l=1
+(|¯rt,l| + max
+b∈A |Qf(st+l, b)|
++ max
+b∈A |∆t(st+l, b)|)
+2
+≤γ2
+
+¯rmax +
+max
+s∈A,b∈A |Qf(s, b)| +
+max
+s∈A,b∈A |∆t(s, b)|
+2
+=γ2
+
+C0 + ∥∆t∥∞
+2
+where
+¯rmax
+is the maximum value of ¯rt,l, which is
+bounded because rt
+is bounded, and C0
+=
+¯rmax +
+maxs∈A,b∈A |Qf(s, b)|.
+If C0 ≤1, then
+var[Ft(st, at)] ≤γ2
+
+1 + ∥∆t∥∞
+2
+.
+On the other hand, if C0 > 1, we have
+var[Ft(st, at)] ≤C2
+0γ2
+
+1 + ∥∆t∥∞
+2
+.
+In both cases, assumption 4) of Lemma 1 is satisfied with C =
+γ2 or C = C2
+0γ2, respectively. Thus, the proof is complete.
+REFERENCES
+[1] V. Feinberg, A. Wan, I. Stoica, M. I. Jordan, J. E. Gonzalez, and
+S. Levine, “Model-based value estimation for efficient model-free re-
+inforcement learning,” CoRR, vol. abs/1803.00101, 2018.
+[2] T. Y. Ryosuke Furuta, Naoto Inoue, “Fully convolutional network with
+multi-step reinforcement learning for image processing,” in Proceedings
+of the 19th AAAI Conference on Artificial Intelligence, vol. 33(01),
+pp. 3598–3605, AAAI Press, 2019.
+[3] Z. Quan, L. Ji, S. Bin, W. Huw, H. Yinglong, L. Ziyang, X. Hongming,
+and F. Yan, “Multi-step reinforcement learning for model-free predictive
+energy management of an electrified off-highway vehicle,” Applied
+Energy, vol. 255, no. 113755, 2019.
+[4] L. Meng, R. Gorbet, and D. Kuli´c, “The effect of multi-step methods on
+overestimation in deep reinforcement learning,” in 2020 25th Interna-
+tional Conference on Pattern Recognition (ICPR), pp. 347–353, 2021.
+[5] S. Han, Y. Chen, G. Chen, J. Yin, H. Wang, and J. Cao, “Multi-step
+reinforcement learning-based offloading for vehicle edge computing,”
+in 2023 15th International Conference on Advanced Computational
+Intelligence (ICACI), pp. 1–8, 2023.
+[6] M. Towers, J. K. Terry, A. Kwiatkowski, J. U. Balis, G. d. Cola,
+T. Deleu, M. Goul˜ao, A. Kallinteris, A. KG, M. Krimmel, R. Perez-
+Vicente, A. Pierr´e, S. Schulhoff, J. J. Tai, A. T. J. Shen, and O. G.
+Younis, “Gymnasium,” Mar. 2023.
+[7] K. De Asis, J. F. Hernandez-Garcia, G. Z. Holland, and R. S. Sutton,
+“Multi-step reinforcement learning: a unifying algorithm,” in Proceed-
+ings of the Thirty-Second AAAI Conference on Artificial Intelligence and
+Thirtieth Innovative Applications of Artificial Intelligence Conference
+and Eighth AAAI Symposium on Educational Advances in Artificial
+Intelligence, AAAI’18/IAAI’18/EAAI’18, AAAI Press, 2018.
+[8] M. Hessel, J. Modayil, H. Van Hasselt, T. Schaul, G. Ostrovski,
+W. Dabney, D. Horgan, B. Piot, M. Azar, and D. Silver, “Rainbow:
+Combining improvements in deep reinforcement learning,” Proceedings
+of the AAAI Conference on Artificial Intelligence, vol. 32, 10 2017.
+[9] Y. Yuan, Z.-L. Yu, and Z. Gu, “A novel multi-step reinforcement learning
+method for solving reward hacking,” Applied Intelligence, vol. 49, no. 8,
+pp. 2874–2888, 2019. Published online: 09 February 2019, Issue Date:
+15 August 2019.
+[10] J. Buckman, D. Hafner, G. Tucker, E. Brevdo, and H. Lee, “Sample-
+efficient reinforcement learning with stochastic ensemble value expan-
+sion,” in Proceedings of the 32nd International Conference on Neural
+Information Processing Systems, NIPS’18, (Red Hook, NY, USA),
+p. 8234–8244, Curran Associates Inc., 2018.
+[11] H. Lin, Y. Sun, J. Zhang, and Y. Yu, Model-Based Reinforcement
+Learning with Multi-Step Plan Value Estimation, vol. 372, pp. 1481–
+1488. 09 2023.
+[12] R. S. Sutton and A. G. Barto, Reinforcement learning: An introduction.
+MIT press, 2018.
+[13] T. Jaakkola, M. I. Jordan, and S. P. Singh, “On the convergence of
+stochastic iterative dynamic programming algorithms,” Neural Compu-
+tation, vol. 6, no. 6, pp. 1185–1201, 1994.
+[14] F. S. Melo, “Convergence of Q-learning: A simple proof,” Institute Of
+Systems and Robotics, Tech. Rep, pp. 1–4, 2001.
+
+8
+Fig. 3. Performance comparison of various DDPG algorithms in Walker-v4 environment.
+Fig. 4. Performance comparison of various SAC algorithms in Walker-v4 environment.
+Fig. 5. Performance comparison of various DDPG algorithms in HalfCheetah-v4 environment.
+Fig. 6. Performance comparison of various SAC algorithms in HalfCheetah-v4 environment.

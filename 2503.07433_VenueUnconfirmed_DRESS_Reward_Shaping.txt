@@ -1,0 +1,2349 @@
+Network Intelligence and Computing Ecosystem Lab
+N i CE
+DRESS: Diffusion Reasoning-based Reward
+Shaping Scheme For Intelligent Networks
+Feiran You, Hongyang Du∗, Xiangwang Hou, Yong Ren, Senior Member, IEEE, and Kaibin Huang, Fellow, IEEE
+Abstract—Network optimization remains fundamental in wire-
+less communications, with Artificial Intelligence (AI)-based so-
+lutions gaining widespread adoption. As Sixth-Generation (6G)
+communication networks pursue full-scenario coverage, opti-
+mization in complex extreme environments presents unprece-
+dented challenges. The dynamic nature of these environments,
+combined with physical constraints, makes it difficult for AI
+solutions such as Deep Reinforcement Learning (DRL) to obtain
+effective reward feedback for the training process. However,
+many existing DRL-based network optimization studies overlook
+this challenge through idealized environment settings. Inspired
+by the powerful capabilities of Generative AI (GenAI), especially
+diffusion models, in capturing complex latent distributions, we
+introduce a novel Diffusion Reasoning-based Reward Shaping
+Scheme (DRESS) to achieve robust network optimization. By
+conditioning on observed environmental states and executed
+actions, DRESS leverages diffusion models’ multi-step denoising
+process as a form of deep reasoning, progressively refining latent
+representations to generate meaningful auxiliary reward signals
+that capture patterns of network systems. Moreover, DRESS is
+designed for seamless integration with any DRL framework,
+allowing DRESS-aided DRL (DRESSed-DRL) to enable stable
+and efficient DRL training even under extreme network envi-
+ronments. Experimental results demonstrate that DRESSed-DRL
+achieves about 1.5x times faster convergence than its original
+version in sparse-reward wireless environments and significant
+performance improvements in multiple general DRL benchmark
+environments compared to baseline methods. The code of DRESS
+is available at https://github.com/NICE-HKU/DRESS.
+Index Terms—Diffusion model, reinforcement learning, wire-
+less networks, reward reshaping, and optimization
+I. INTRODUCTION
+The deployment of Sixth-Generation (6G) wireless com-
+munications is pushing communication networks into ex-
+treme scenarios, e.g., underwater industrial monitoring, high-
+mobility unmanned aerial vehicle swarms, and disaster re-
+sponse scenarios, introducing significant demands on advanced
+network optimization [1]–[3]. However, unlike terrestrial net-
+works, these environments exhibit unique challenges. For
+example, underwater acoustic channels suffer from severe
+multipath fading and propagation delays, while aerial net-
+works face rapid topology changes and intermittent line-of-
+sight conditions. Modeling for these wireless environments
+typically relies on abstract mathematical fading models, e.g.,
+Rayleigh fading, that inadequately capture the actual channel
+F. You, H. Du, and K. Huang are with the Department of Electrical and
+Electronic Engineering, University of Hong Kong, Hong Kong SAR, China
+(email: fryou@eee.hku.hk, duhy@eee.hku.hk, huangkb@hku.hk).
+X. Hou and Y. Ren are with the Department of Electronic Engineering,
+Tsinghua University. Y. Ren is also with the State Key laboratory of Space
+Network and Communications, Tsinghua University, Beijing 100084, China
+(e-mail: xiangwanghou@163.com, reny@tsinghua.edu.cn).
+6G full-scenario coverage communications
+Unmanned Aerial Vehicles (UAVs)
+Autonomous Underwater Vehicles (AUVs) 
+BS
+RL-based network optimization
+Reward from the 
+communication environment
+Design of strategies
+AI model training 
+Low quality
+Air
+Land
+Sea
+BS
+Mobile devices
+Fig. 1. Motivation: the limitation of the RL applied in the 6G full-scenario
+coverage communication system with low-quality reward feedback in varying
+environments.
+behaviors. Consequently, conventional optimization methods,
+which depend on these inaccurate models, are ill-equipped to
+handle the inherent system dynamics [4], [5].
+Deep Reinforcement Learning (DRL) has gained attention
+as a candidate solution for extreme 6G scenarios due to its
+ability to self-adapt to environmental changes, handle high-
+dimensional state spaces, and optimize multiple performance
+objectives simultaneously [6]. However, the effectiveness of
+conventional DRL approaches is fundamentally limited in
+6G complex communications system environments, where
+reward signals are often sparse, delayed, or even unavail-
+able [7], as shown in Fig. 1. For instance, highly dynamic
+channel conditions and frequent link disruptions can result
+in infrequent or unreliable feedback, creating a significant
+mismatch with DRL’s reliance on dense and instantaneous
+reward signals. Furthermore, the complex coupling between
+multiple system parameters exacerbates the challenge, as it
+expands the optimization space and makes optimal solutions
+increasingly rare [8]. The sparse reward problem represents a
+critical bottleneck in applying DRL to extreme communication
+environments, where performance feedback is often delayed
+or incomplete, making it difficult to associate specific actions
+with system improvements. This scarcity of positive feedback,
+combined with the extensive parameter space in wireless net-
+work optimization, significantly reduces the learning efficiency
+of conventional DRL algorithms.
+Several methods have been proposed to improve reward
+signals’ quality in DRL, such as curiosity-driven exploration
+modules [9], reward shaping [10], and curriculum learn-
+ing [11]. These approaches have also seen preliminary ap-
+plications in communication networks. For example, tailored
+reward functions in 6G network slicing [12] and hierarchical
+architectures in UAV swarm coordination [13] have been
+arXiv:2503.07433v2  [cs.NI]  22 Apr 2025
+
+2
+proposed to guide DRL policies. While these methods help
+mitigate the challenge of training DRL in 6G communication
+networks, they face critical limitations. Specifically, existing
+approaches often rely on task-specific reward engineering or
+require complex environmental interactions, which can be
+resource-intensive and difficult to scale. Additionally, their
+reward mechanisms are tightly coupled with specific network
+architectures, limiting their adaptability across diverse sce-
+narios. For instance, a reward function optimized for aerial
+networks may not generalize well to underwater communica-
+tion systems. This lack of cross-scenario flexibility highlights
+a fundamental drawback in current solutions. Furthermore,
+methods like reward shaping depend on prior knowledge or
+expert demonstrations, which are often limited, expensive to
+acquire, and may introduce human biases. To overcome these
+limitations, we advocate for a universal solution with the
+following requirements:
+• R1. Architecture-agnostic compatibility: Seamless inte-
+gration with existing DRL frameworks (e.g., DQN, SAC,
+GNN hybrids) without structural modifications
+• R2. Extreme-environment robustness: Reliable pseudo-
+reward generation under sparse/delayed feedback through
+implicit modeling of state-action relationships
+To address the two aforementioned requirements, we pro-
+pose the Diffusion Reasoning-based Reward Shaping Scheme
+(DRESS). Inspired by the powerful modeling capabilities of
+diffusion models in the era of Generative AI (GenAI) [14].
+DRESS trains a diffusion model-based agent to automatically
+learn a dense auxiliary reward signal without requiring external
+human knowledge or introducing additional objectives. The
+multi-step denoising process inherent in diffusion models
+serves as a form of deep reasoning, progressively refining the
+latent representation of the current environmental state and the
+executed action to infer meaningful reward signals even when
+environmental feedback is limited. This generated auxiliary
+reward can then be combined with the environment’s original
+reward to form the total reward signal for the training process
+of DRESS-aided DRL (DRESSed-DRL).
+Unlike traditional reward shaping methods, DRESS intro-
+duces a separate diffusion model to generate reward signals
+without interfering with the DRL architecture and training
+process or imposing any additional architectural requirements
+on the DRL framework. Therefore, DRESS satisfies R1
+architecture-agnostic compatibility and can be used together
+with nearly all DRL algorithms. Furthermore, compared to
+the very recent reward agent-based method for reward shap-
+ing [15], the outperforming distribution modeling capabilities
+of the diffusion model-based reasoning processes are expected
+to generate higher-quality auxiliary reward signals. During the
+early stages of training, when environmental reward signals
+are sparse or of low quality, DRESS is expected to effectively
+assist the action network in exploration, thereby accelerating
+training convergence. In the later stages, when action quality
+improves, DRESS could help stabilize the training process and
+further enhance the final system performance. This approach
+addresses R2 extreme environment robustness and provides a
+universal and efficient solution for applying DRL in complex
+communication networks.
+The main contributions of this paper are as follows:
+• We propose DRESS, a general-purpose architecture-
+agnostic reward shaping framework that integrates seam-
+lessly with diverse DRL algorithms without requiring
+structural modifications, enabling deployment across het-
+erogeneous network scenarios.
+• We
+leverage
+diffusion
+model-based
+reasoning
+as
+DRESS’s core component to address reward sparsity
+challenges
+in
+dynamic
+wireless
+environments,
+autonomously generating high-fidelity auxiliary reward
+signals without human priors.
+• We validate DRESS through various experiments on
+a general wireless network optimization scenario and
+several DRL benchmark environments. The results show
+that DRESSed-DRL enhances exploration in the early
+training phases by inferring the quality of latent action
+from partial observations, achieving convergence about
+1.5x times faster compared to the baseline DRL. In
+later stages, DRESS stabilizes DRL training through
+adaptive reward calibration, showing 33% performance
+gains compared to the advanced reward shaping method.
+The remainder of this paper is organized as follows: Section II
+discusses related work in DRL for wireless networks, reward
+shaping, and generative diffusion models. Section III presents
+the wireless network optimization benchmark environment.
+Section IV details the design of DRESS and DRESSed-DRL
+algorithms. Section V presents comprehensive experimental
+results and analysis. Finally, Section VI concludes the paper
+with a summary of our key findings.
+II. RELATED WORK
+In this section, we discuss related works, including DRL for
+wireless networks, reward shaping, and generative diffusion
+models.
+A. DRL for Wireless Networks
+DRL has emerged as a powerful tool for optimizing wireless
+networks, offering data-driven solutions to complex challenges
+in resource allocation, network slicing, and dynamic control.
+Its ability to learn adaptive policies through environment
+interactions makes it particularly suited for stochastic wireless
+environments [16], [17]. Recent advances demonstrate DRL’s
+versatility across diverse applications, such as multi-agent
+coordination for decentralized resource allocation in UAV-
+assisted RANs [18], privacy-aware computation offloading
+in Mobile Edge Computing (MEC) networks using Multi-
+agent Deep Deterministic Policy Gradient (MADDPG) [19],
+and cross-layer optimization through the integration of diffu-
+sion models with DRL for joint ASP selection and resource
+allocation in AI-generated content (AIGC) networks [20].
+Additionally, survey works like [21] systematically apply DRL
+to specialized environments such as underwater networks, ad-
+dressing unique challenges in spectrum allocation and energy
+efficiency. However, these methods fundamentally assume
+the availability of high-quality reward signals during policy
+learning—an assumption rarely valid in operational networks,
+
+3
+especially in extreme conditions. Real-world wireless envi-
+ronments exhibit reward sparsity (e.g., delayed throughput
+feedback), reward ambiguity (e.g., correlated QoS metrics),
+and reward non-stationarity (e.g., user mobility patterns). This
+discrepancy creates a critical reality gap: policies trained
+on idealized reward models often degrade when deployed
+in practical systems. Recent efforts partially address these
+challenges through scenario-specific adaptations, such as em-
+ploying diffusion models to enhance ASP selection rewards
+in AIGC networks [20] or designing custom reward functions
+for MEC privacy constraints [19]. However, these solutions
+remain tightly coupled with specific DRL architectures or
+application domains, failing to address the compounded chal-
+lenges of delayed feedback, partial observability, and non-
+stationary interference. This gap motivates a general method
+that enhances the robustness of DRL optimization in complex
+and extreme wireless environments.
+B. Reward Shaping
+Reward shaping provides a systematic approach to enhance
+DRL training by supplementing sparse environmental feed-
+back with auxiliary signals, yet its application in wireless
+networks remains underexplored. While foundational studies
+like [22] proved its ability to accelerate DRL convergence,
+recent approaches follow divergent paths: imitation-based
+methods infer rewards from expert trajectories [23], rule-
+driven strategies embed domain knowledge via policy entropy
+[24] or safety constraints [25], and hybrid architectures such
+as [26] integrate shaped rewards with actor-critic frameworks
+for energy management. Despite these advancements, several
+main challenges remain in wireless network optimization.
+First, existing methods often depend on task-specific DRL
+architectural modifications (e.g., customized critic networks)
+or human-crafted heuristics, limiting their adaptability to vari-
+ous DRL algorithms and heterogeneous network topologies.
+Second, while intrinsic reward agents reduce the need for
+manual tuning, they struggle to model complex state-action
+relationships in highly dynamic and interference-heavy wire-
+less environments. This often leads to sensitivity to hyperpa-
+rameters and poor generalization, especially when feedback is
+delayed or observations are incomplete. These issues highlight
+the need for a universal reward shaping framework that can
+automatically generate accurate rewards without requiring
+specific architectures or prior knowledge.
+C. Diffusion Models
+Diffusion models, exemplified by pioneering architectures
+like GLIDE [27], DALL·E-2 [28], and Stable Diffusion [29],
+have revolutionized Generative Artificial Intelligence (GenAI)
+by synthesizing photorealistic outputs through iterative de-
+noising. Unlike traditional methods such as Generative Ad-
+versarial Networks (GANs) and Variational Autoencoders
+(VAEs), which often struggle with mode collapse or blurred
+outputs, diffusion frameworks—including Denoising Diffusion
+Probabilistic Models (DDPM) [30] and Denoising Diffusion
+Implicit Models (DDIM) [31]—progressively refine noisy in-
+puts into high-fidelity results by reversing a predefined noise
+Base Station
+MEC Server
+Computation resource
+Communication resource
+Resource request
+Allocation result
+……
+𝐵𝐵max, 𝑃𝑃max, 𝐶𝐶max
+Decision an = 𝑏𝑏𝑛𝑛, 𝜌𝜌𝑛𝑛, 𝑐𝑐𝑛𝑛
+……
+User 1
+𝐐𝐐1, 𝐝𝐝1, 𝐋𝐋1, 𝜌𝜌1, 𝐱𝐱1
+User 2
+𝐐𝐐2, 𝐝𝐝2, 𝐋𝐋2, 𝜌𝜌2, 𝐱𝐱2
+User n
+𝐐𝐐n, 𝐝𝐝n, 𝐋𝐋n, 𝜌𝜌n, 𝐱𝐱n
+User N
+𝐐𝐐𝑁𝑁, 𝐝𝐝𝑁𝑁, 𝐋𝐋𝑁𝑁, 𝜌𝜌𝑁𝑁, 𝐱𝐱𝑁𝑁
+Fig. 2. MECLatency: one centralized BS in management of the communica-
+tion and computation resources and N users proposing resource requests.
+injection process. This unique mechanism enables precise
+control over generation dynamics, making them particularly
+adept at capturing complex data distributions. This capability
+has driven their adoption in wireless networks for two key
+roles: (1) network design, where they act as semantic de-
+coders in 6G semantic communication systems to reconstruct
+bandwidth-efficient multimedia data, e.g., medical imaging
+under low signal-to-noise ratios [32], and (2) network opti-
+mization, where diffusion-enhanced DRL algorithms model
+dynamic environments for tasks like multi-cell interference
+management. However, despite their success in these roles, dif-
+fusion models remain unexplored for a critical task: leveraging
+their latent distribution modeling power to generate auxiliary
+rewards that universally enhance the convergence speed and
+robustness of any DRL architecture—especially in extreme
+wireless scenarios with delayed feedback, partial observability,
+or unpredictable interference.
+III. WIRELESS BENCHMARK ENVIRONMENT
+In this section, we design a multi-resource allocation prob-
+lem in wireless networks as the benchmark environment to
+evaluate DRL algorithms and the proposed DRESS frame-
+work. To demonstrate extreme wireless conditions, we use the
+complexity of MEC problems and their stringent latency re-
+quirements to simulate scenarios with missing reward signals.
+A. Wireless Environment
+We consider a MEC scenario where a Base Station (BS)
+serves N mobile users, as shown in Fig. 2. Specifically, the BS
+manages three types of resources: bandwidth B ∈[0, Bmax],
+transmit power P ∈[0, Pmax], and computational capacity C ∈
+[0, Cmax]. Each user n ∈{1, . . . , N} requests service with
+specific requirements defined by computational demand dn (in
+CPU cycles), maximum tolerable latency Ln, and minimum
+throughput threshold Tn. The position of the nth user evolves
+according to a bounded random walk model with velocity vn
+and direction θn. At each time step t, the position update as
+xn(t + 1) = min(max(xn(t) + ∆xn(t), 0), 1),
+(1)
+where ∆xn(t) represents random displacement drawn from
+a uniform distribution U(−∆xmax, ∆xmax). The min-max op-
+
+4
+erations constrain user positions within the normalized BS
+coverage radius, where 0 represents the BS location and 1
+represents the cell edge. Each user has a patience threshold ρn,
+and if service requirements are not met within this threshold,
+the user leaves the system, resulting in a significant decrease
+in the Quality of Service (QoS).
+The time-varying dynamic channel quality for each user is
+updated based on the new position and environmental factors,
+creating a challenging environment for resource allocation
+optimization. We consider the wireless channel to incorporate
+both large-scale path loss and small-scale Rayleigh fading. For
+the nth BS-user link with distance Dn, the received signal
+power can be expressed as
+rn = pnPmax
+p
+D−αn
+n
+Hnwnsn + nn
++
+X
+j̸=n
+pjPmax
+q
+D−αj
+j
+Hjwjsj,
+(2)
+where pn ∈[0, 1] is the power allocation fraction for the nth
+user, Pmax is the total transmit power, Hn ∈C1×M represents
+the Rayleigh fading channel matrix, wn = HH
+n/||Hn||F
+denotes the MRC weight vector, sn is the unit-energy trans-
+mitted symbol, and nn ∼CN(0, σ2I) models additive white
+Gaussian noise. The path loss component D−α
+n
+depends on
+transmission distance Dn and the path loss exponent α.
+In multi-user scenarios, the Signal-to-Interference-plus-
+Noise Ratio (SINR) for the nth user can be expressed as
+SINRn =
+pnPmaxD−α
+n
+PM
+m=1 |hn,m|2
+P
+j̸=n pjPmaxD−α
+j
+PM
+m=1 |hj,m|2 + σ2 ,
+(3)
+where hn,m denotes the complex channel coefficient for the
+jth path. Under Rayleigh fading assumptions, |hn,m|2 follows
+an exponential distribution, making the combined channel gain
+PM
+j=1 |hn,m|2 gamma-distributed with shape parameter M.
+Subsequently, in this wireless benchmark environment, sev-
+eral key performance indicators can be derived. For the nth
+user, the achievable throughput follows Shannon’s capacity
+formula as
+Tn = bnBmax log2(1 + SINRn),
+(4)
+where bn ∈[0, 1] is the bandwidth allocation fraction for
+the nth user. Considering the communications and computing
+delay, the service latency is
+Ln = dn
+Tn
++
+dn
+cnCmax
+,
+(5)
+where cn ∈[0, 1] is the computational resource allocation
+fraction for the nth user. The corresponding service rate is
+determined by
+Sn = 1
+Ln
+,
+(6)
+where dn represents the data demand in bits.
+B. Service-rate Oriented Optimization Problem
+We consider a service-rate oriented optimization problem,
+aiming to maximize PN
+n=1 Sn. However, the wireless network
+system operates under three key requirements that create
+optimization challenges:
+• Strict Latency Requirements: Each user n demands min-
+imum throughput T req
+n
+and maximum tolerable latency
+Ln for services like video streaming and edge comput-
+ing. The BS must maintain these metrics while serving
+multiple users with limited resources.
+• Dynamic Channel Conditions: The channel quality varies
+with user mobility and environmental factors, making
+resource allocation decisions time-sensitive. Poor alloca-
+tion decisions can lead to service interruptions and user
+departures when the patience threshold ρn is exceeded.
+• Resource Constraints: The BS must optimize the allo-
+cation of limited bandwidth Bmax, transmit power Pmax,
+and computational capacity Cmax across all users while
+maintaining system stability.
+From the AI-based solution perspective, PN
+n=1 Sn serves
+as the primary reward signal for optimization. However, in
+6G full-scenario coverage, obtaining reliable reward signals
+from the environment, i.e., r(E), becomes particularly chal-
+lenging due to the aforementioned challenges. For example,
+service performance measurement may become impossible
+in latency-critical scenarios like 6G-aided industrial control
+networks. Where robotic arms perform precision assembly,
+once latency surpasses 1 ms, emergency stops are triggered to
+prevent equipment damage, making performance measurement
+infeasible. The challenge is further amplified in dynamic
+environments where network conditions change rapidly. In
+underwater communication networks, signal propagation paths
+are constantly altered by ocean currents and marine activities.
+When acoustic channels experience severe multi-path fading,
+receivers cannot decode signals correctly, leading to complete
+communication blackouts.
+To simulate the phenomenon of reward signal loss in our
+wireless environment benchmark, we use latency as the trig-
+ger condition and thus name our environment MECLatency.
+Specifically, the environment reward signal rE has two cases:
+• Case 1 (No Feedback): When the current latency exceeds
+the critical latency threshold, i.e., Ln > Lth (∃n ∈N),
+we have
+r(E) = 0.
+(7)
+The system enters an outage state where no reliable
+performance metrics can be obtained. This represents
+practical scenarios such as connection timeouts or task
+failures, where the actual system performance becomes
+unmeasurable.
+• Case 2 (Degraded Feedback): When the latency is
+within the latency threshold, i.e., Ln ≤Lth, the system
+receives delayed and incomplete feedback. The reward is:
+r(E) =
+N
+X
+n=1
+Sn −λ
+N
+X
+n=1
+(Ln −Lth) −
+N
+X
+n=1
+µn,
+(8)
+where λ and µn are the penalty factors, and µn can be
+expressed as
+µn =
+ µ,
+if ρn ≤ρth
+0.
+(9)
+By considering the resource allocation for N users, where
+the decision variables include: bandwidth allocation vector
+
+5
+Environment
+DRL Algorithm
+Generation Agent
+(Diffusion Model)
+Evaluation Agent
+DRESS
+State,
+Next State
+Next State, 
+Environment 
+Reward
+Auxiliary Reward
+Environment Reward
+Action
+Any DRL
+DRESS
+DRESSed-DRL
++
+=
+Updated Reward
+(State, Action) as Condition
+Latent Space
+Gaussian 
+Noise
+Auxiliary Reward
+K
+z
+1
+K 
+z
+0z
+1z
+kz
+1
+k
+z
+…
+…
+(
+)
+0
+G
+r
+Denoising Neural Network
+Latent Representation
+Embedding
+K-Steps Reasoning
+Fig. 3.
+The proposed DRESS framework and its integration with various
+DRL architectures.
+b = {b1, . . . , bN}, transmit power allocation vector p =
+{p1, . . . , pN}, and computational resource allocation vector
+c = {c1, . . . , cN}, the optimization goal in MECLatency is
+to maximize the reward function as
+max
+{b,p,c}
+rE =
+(
+(7),
+(Case 1)
+(8),
+(Case 2)
+s.t.,
+N
+X
+n=1
+bn ≤1,
+N
+X
+n=1
+pn ≤1,
+N
+X
+n=1
+cn ≤1,
+bn, pn, cn ∈[0, 1], ∀n ∈N.
+(10)
+For this wireless benchmark environment, we can increase the
+optimization difficulty by tightening the latency requirement,
+i.e., reducing Lth. When Lth is set to a small value, many
+DRL-based resource allocation algorithms keep receiving zero
+rewards that provide no meaningful learning signals for the
+DRL agent training, making convergence difficult or impos-
+sible. We further examine this challenge and our proposed
+solution in Section V.
+IV. DIFFUSION REASONING-BASED REWARD SHAPING
+SCHEME
+In this section, we introduce DRESS, beginning with a for-
+mal definition of a DRL framework for our considered wireless
+benchmark environment, followed by the DRESS architecture
+and training methodology. Finally, we discuss the universal
+integration of DRESS with arbitrary DRL algorithms.
+A. Formal DRL Framework Definition
+DRL is a learning framework that enables sequential
+decision-making through direct interactions with an environ-
+ment E. At each timestep t, a state st ∈S is observed
+from the state space, based on which an action at ∈A is
+selected according to the learned strategy. The environment
+responds with a sparse reward signal rE
+t
+∈R and transi-
+tions to the next state st+1 through the transition dynamics
+T : S × A →S. Therefore, the wireless network optimization
+problem is formulated as a Markov Decision Process (MDP)
+(S, A, T , RE, γ) with:
+Environment dynamics E includes dynamics like user mo-
+bility, throughput calculation, and patience decrement. It also
+contains constraints on bandwidth, power, and computational
+capacity. The agent observes the following parameters from
+the environment at each time step t: the time-varying channel
+conditions and user mobility; resource constraints including
+bandwidth Btotal, power Pmax, and compute Cmax; and
+user behavior models incorporating throughput demands and
+patience decay.
+State Space S captures instantaneous network status at each
+time step t, denoted as st, as
+st = {Qt, dt, Lt, ρt, xt} ,
+(11)
+where Qt is the channel quality states that can be expressed
+as
+Qt =
+q
+D−α1,t
+1,t
+H1,tw1,t, . . . ,
+q
+D−αN,t
+N,t
+HN,twN,t
+
+,
+(12)
+dt = {d1, . . . , dN} represents the user demands, latency
+requirements are given by Lt = {L1, . . . , LN}, patience levels
+are denoted as ρt = {ρ1, . . . , ρN}, and spatial positions are
+expressed as xt = {x1, . . . , xN}.
+Action space A defines resource allocation decisions for N
+users:
+at = {a1, . . . , aN}
+= {{b1, p1, c1} , . . . , {bN, pN, cN}} .
+(13)
+where bi ∈[0, 1], pi ∈[0, 1], and ci ∈[0, 1] represent
+bandwidth, power, and compute allocations respectively.
+Environment reward r(E)
+t
+represents the feedback signal
+from the environment, i.e., (10), after executing action at in
+state st at time step t. For most DRL approaches, the objective
+is to maximize the expected cumulative discounted reward:
+J = E
+" ∞
+X
+t=0
+γtr(E)
+t
+#
+,
+(14)
+where γ
+∈
+[0, 1) is the discount factor. This objective
+manifests differently across DRL paradigms: in value-based
+methods like DQN, it is achieved by learning an optimal
+action-value function; in policy-based methods, a parame-
+terized policy πθ directly maximizes J; while actor-critic
+methods combine both approaches by simultaneously learning
+a policy and a value function.
+However, traditional DRL methods often struggle with
+sparse reward signals, particularly in complex network en-
+vironments where the immediate environmental reward r(E)
+t
+frequently returns zero values, providing limited information
+for learning. In our wireless network benchmark environment,
+we simulate this challenging scenario by imposing strict
+latency requirements in a dynamic setting. The sparsity of
+reward signals creates a credit assignment problem - meaning
+the agent has difficulty identifying which specific actions in
+a sequence contributed to eventual successes or failures -
+making it challenging for traditional DRL methods to connect
+individual actions with their long-term impacts.
+
+6
+B. DRESS based Auxiliary Reward Generation
+To address the inherent limitations of sparse environmental
+reward signals in complex network optimization, we propose
+DRESS, which generates complementary auxiliary signals.
+Traditional reward shaping methods struggle in dynamic wire-
+less environments where critical state transitions often occur
+without immediate reward feedback. DRESS overcomes this
+challenge by learning latent reward patterns through the joint
+analysis of network states and allocation actions. The core
+innovation lies in conditioning the diffusion process on state-
+action pairs (st, at) to generate auxiliary rewards r(G)
+t
+that
+capture system dynamics not encoded in r(E)
+t
+. By jointly
+considering network states and actions, DRESS learns to
+evaluate the potential long-term value of allocation decisions,
+distinguishing it from conventional diffusion models that re-
+quire clean target samples.
+1) Diffusion Model Training Process: The diffusion process
+consists of two phases, the forward diffusion phase and the
+reverse denoising phase [14]. First, we consider an idealized
+accurate assessment of state-action pairs (st, at) as auxiliary
+reward signals, denoted as r(G)
+t
+, which can enable DRL models
+to train effectively in environments with extremely sparse
+rewards. In the forward diffusion process, auxiliary reward
+signals are progressively corrupted by Gaussian noise over a
+series of K time steps. Let r(G)
+k,t denote the data at diffusion
+time-step k and DRL time-step t, where r(G)
+0,t ≡r(G)
+t
+repre-
+sents the actual data used at DRL time-step t. At each diffusion
+time-step, a Gaussian noise with a variance of βk is added to
+xk−1 to yield xk with the distribution q
+
+r(G)
+k,t |r(G)
+k−1,t
+
+. This
+process can be expressed mathematically as:
+q
+
+r(G)
+k,t
+ r(G)
+k−1,t
+
+= N
+
+r(G)
+k,t ; µk, Σk
+
+,
+(15)
+where q
+
+r(G)
+k,t
+ r(G)
+k−1,t
+
+is a normal distribution, characterized
+by the mean µk = √1 −βtr(G)
+k−1,t and the variance Σk = βkI,
+and I is the identity matrix indicating that each dimension has
+the same standard deviation βk.
+When K is large, r(G)
+K,t approximates an isotropic Gaus-
+sian distribution [30]. By learning the reverse distribution
+q
+
+r(G)
+k−1,t
+ r(G)
+k,t
+
+, we can sample r(G)
+K,t from N (0, I), exe-
+cute the reverse process with K denoising steps, and obtain
+q
+
+r(G)
+0,t
+
+as the auxiliary reward signal for the tth DRL time-
+step. Since directly computing q
+
+r(G)
+k−1,t
+ r(G)
+k,t
+
+is intractable,
+we approximate it with a parameterized model pθ as follows:
+pθ
+
+r(G)
+k−1,t|r(G)
+k,t
+
+=N
+
+r(G)
+k−1,t; µθ(r(G)
+k,t , k), Σθ(r(G)
+k,t , k)
+
+.
+(16)
+Subsequently, we obtain the trajectory from r(G)
+K,t to r(G)
+0,t as
+pθ
+
+r(G)
+0:K,t
+
+= pθ
+
+r(G)
+K,t
+ T
+Y
+t=1
+pθ
+
+r(G)
+k−1,t | r(G)
+k,t
+
+.
+(17)
+We define αt = 1 −βt and ¯αt =
+tQ
+j=0
+αj. After adding the
+condition information, e.g., state-action pairs (st, at), in the
+denoising process, pθ(r(G)
+k−1,t|r(G)
+k,t , st, at) can be modeled as a
+noise prediction model with the covariance matrix fixed as [30]
+Σθ
+
+r(G)
+k,t , st, at, t
+
+= βtI,
+(18)
+and the mean is constructed as
+µθ
+
+r(G)
+k,t , st, at, k
+
+=
+r(G)
+k,t −
+βk
+√1−¯αk ϵθ
+
+r(G)
+k,t , st, at, k
+
+√αk
+.
+(19)
+We first sample r(G)
+K,t ∼N(0, I) and then form the reverse
+diffusion chain parameterized by θ as
+r(G)
+k−1,t | r(G)
+k,t =
+r(G)
+k,t
+√αk
+−
+βkϵθ
+
+r(G)
+k,t , st, at, k
+
+p
+αk (1 −¯αk)
++
+p
+βkϵ, (20)
+where ϵ ∼N(0, I) and k = 1, . . . , K. Then, the loss function
+for the training process can be expressed as [30]
+L = Er(G)
+0,t ,k,ϵ
+ϵ −ϵθ
+√¯akr(G)
+0,t +
+√
+1 −¯akϵ, st, at, k
+
+2
+.
+(21)
+However, the training process described above relies on the
+availability of idealized auxiliary reward signals r(G)
+t
+. In
+practical settings, we cannot directly access the optimal r(G)
+t
+for arbitrary state-action pairs. A viable approach is to leverage
+the diffusion model’s implicit reasoning capabilities to actively
+learn and infer the most appropriate auxiliary reward for each
+state-action pair.
+2) Diffusion Reasoning: In each step of DRESS, we con-
+duct reasoning within a latent space for the generation process.
+Unlike conventional approaches that directly predict a scalar
+reward, our method generates a latent representation which
+is then transformed into a auxiliary reward signal using
+maximum entropy principles. Additionally, for the optimal
+latent space representation z(G)
+0,t corresponding to the auxiliary
+reward signal r(G)
+0,t , we directly predict z(G)
+0,t
+rather than
+predicting the noise in each denoising step as shown in (20).
+These design choices mitigate the instability often associated
+with direct prediction approaches, providing more consistent
+training dynamics [31]. They also align with our diffusion
+reasoning paradigm, where the quality of the predicted reward
+r(G)
+0,t will be evaluated and used as guidance for the diffusion
+model training [33].
+To formalize our approach, we start with the posterior
+distribution for the reverse diffusion process:
+q(zk−1,t|zk,t, z0,t) = N(zk−1,t; ˜µk(zk,t, z0,t), ˜βkI).
+(22)
+The mean of this posterior can be expressed as:
+˜µk(zk,t, z0,t) =
+√αk−1(1 −¯αk)
+1 −¯αk−1
+z0,t +
+√αkβk−1
+1 −¯αk−1
+zk,t. (23)
+By
+replacing
+the
+true
+z0,t
+with
+model’s
+prediction
+ˆz0,θ(zk,t, st, at, k), we obtain the sampling equation as
+zk−1,t|zk,t =
+√αk−1(1 −¯αk)
+1 −¯αk−1
+ˆz0,θ(zk,t, st, at, k)
++
+√αkβk−1
+1 −¯αk−1
+zk,t + σkϵ.
+(24)
+Each step in this reverse diffusion process can be interpreted
+
+7
+as a form of reasoning about the optimal latent representation
+for auxiliary rewards. As we iterate from k = K down to
+k = 1, the model progressively refines its understanding of
+the appropriate latent structure, effectively performing multi-
+step reasoning about the value of different state-action pairs.
+To transform the final latent representation z0,t into an ac-
+tual reward signal, we employ a maximum entropy approach.
+Following the principles from soft actor-critic algorithms, we
+model the auxiliary reward distribution to balance expected
+reward and exploration:
+κϕ = fµ(z0,t),
+(25)
+log σϕ = clip(fσ(z0,t), σmin, σmax),
+(26)
+where fµ and fσ are neural networks that map the latent
+representation z0,t to the parameters of a normal distribution,
+with κϕ representing the mean of the auxiliary reward distribu-
+tion and σϕ controlling its variance. The clipping operation,
+i.e., clip (·), limits the log standard deviation between σmin
+and σmax to ensure numerical stability and prevent entropy
+collapse. The auxiliary reward is then sampled using the
+reparameterization trick as
+r(G)
+t
+= tanh(κϕ + σϕ ⊙ϵ′) · es + eb,
+(27)
+where r(G)
+t
+≡r(G)
+0,t represents the generated auxiliary reward
+signal, ϵ′ ∼N(0, I) is a standard normal noise vector that
+enables stochastic sampling, es and eb are scaling and bias
+terms that map the normalized outputs to the appropriate
+reward range, and ⊙denotes element-wise multiplication.
+The hyperbolic tangent function, i.e., tanh (·), constrains the
+outputs to the range [−1, 1] before scaling, ensuring bounded
+rewards and improving training stability
+This entropy-regularized approach offers several advan-
+tages. it maintains exploration in the reward space while
+providing meaningful signals, ensures the generated auxiliary
+rewards remain informative yet stable through the bounded
+nature of the tanh transformation, and helps prevent reward
+exploitation while promoting robust learning.
+To establish a direction for the diffusion reasoning pro-
+cess, we consider the goal-oriented optimization objective.
+Specifically, an evaluation network Qυ assigns a Q-value to
+each combination of state-action pair and generated auxiliary
+reward signal. This Qυ network acts as a guidance tool for the
+training of the DRESS network. The objective for the auxiliary
+reward signal generation is to obtain latent representations
+that, when transformed into rewards, maximize the expected
+Q-value as
+arg min
+θ,ϕ
+L(θ, ϕ) = −Er(G)
+t
+∼(24),(27)
+h
+Qυ
+
+st, at, r(G)
+t
+i
+.
+(28)
+The evaluation network Qυ learns to estimate the long-
+term value of a state-action-auxiliary reward combination
+(st, at, r(G)
+0,t ) through Temporal Difference (TD) learning.
+Intuitively, this network answers the question: “How valuable
+is this auxiliary reward signal for achieving high cumulative
+returns in the future?” At each step, we compute a TD target
+as
+yt = r(E)
+t
++ γQυ′
+
+st+1, at+1, r(G)
+0,t+1
+
+,
+(29)
+where r(E)
+t
+represents the immediate environmental reward
+at the tth DRL time-step, γ ∈[0, 1) is the discount factor
+balancing immediate and future rewards, and the second term
+estimates future returns using a target generation evaluation
+network Qυ′ whose parameters are updated through soft
+updates. The Q-network is then optimized by minimizing the
+mean squared error between its predictions and these TD
+targets:
+arg min
+υ
+LQ(υ) = E
+
+yt −Qυ
+
+st, at, r(G)
+0,t
+2
+.
+(30)
+This training process enables the Q-network to learn accurate
+value estimates that can then guide the DRESS network in
+generating meaningful auxiliary rewards.
+We observe that DRESS’s training process can be for-
+mulated as a Partially Observable Markov Decision Process
+(POMDP), as the reward generation network only perceives
+state-action pairs (st, at) through the DRL agent’s environ-
+mental interactions, without accessing the complete environ-
+ment state. In this POMDP formulation, the global state space
+SG encompasses the environmental state space SE, action
+space AE, and the policy’s parameter space Θ (representing
+the DRL agent’s internal parameters, e.g., Q-network weights
+or actor-critic parameters). Moreover, DRESS’s observation
+space remains constrained to ΩG = SE × AE, independent of
+the DRL agent’s specific architecture.
+This partial observability creates a universal adaptation
+mechanism where DRESS indirectly guides any DRL agent
+by generating auxiliary rewards r(G) that modify the agent’s
+learning signals. The environmental rewards r(E) and gener-
+ated rewards r(G) are combined as:
+rtotal
+t
+= r(E)
+t
++ β · r(G)
+t
+,
+(31)
+where β is a scaling factor that controls the weight of the
+auxiliary reward signal.
+3) DRESS Implementation: Based on the loss functions in
+DRESS, i.e., (28) and (30), we can identify two distinct agents:
+the generation agent parameterized by θ and ϕ that are jointly
+optimized through backpropagation, and the evaluation agent
+parameterized by υ. We discuss how to integrate DRESS with
+DRL algorithms and address key design considerations.
+Integration with DRL Algorithms: This formulation en-
+sures DRESS’s architecture-agnostic nature, making it com-
+patible with various DRL paradigms:
+• For value-based methods (e.g., DQN), Θ corresponds to
+Q-network parameters updated through temporal differ-
+ence learning;
+• For policy-based methods (e.g., PPO), Θ represents actor-
+network parameters optimized via policy gradients;
+• For actor-critic hybrids, Θ encompasses both compo-
+nents.
+For instance, in the Soft Actor-Critic (SAC) algorithm, which
+is an actor-critic method, the critic loss for the soft Q-function
+is computed as:
+LQ(ϕ) = E(st,at,st+1,rtotal
+t
+)∼DP
+"
+(Qυ(st, at) −QT )2
+2
+#
+,
+(32)
+
+8
+where QT = y(rtotal
+t
+, st+1) is the target value that can be
+calculated using the target Q-network Qυ′ as:
+QT =γEat+1∼πθ [Qυ′(st+1, at+1) −α log πθ(at+1|st+1)]
++ rtotal
+t
+.
+(33)
+The actor aims to minimize the following loss:
+Lπ(θ) = Est∼DP [Eat∼πθ [α log πθ(at|st) −Qυ(st, at)]] .
+(34)
+This example demonstrates how DRESS seamlessly integrates
+with existing DRL frameworks by augmenting their reward
+signals while maintaining their original optimization objec-
+tives. The integration is further enhanced through flexible
+implementation choices in both architecture and the training
+process.
+Network Architecture Design: The architecture of the de-
+noising network can be flexibly chosen based on the structural
+characteristics of states and actions in different tasks. A Multi-
+Layer Perceptron (MLP) is sufficient for most DRL tasks
+due to its ability to model complex reward functions, while
+specialized architectures like U-Net can be advantageous for
+tasks requiring fine-grained spatial modeling, such as those
+involving high-dimensional state spaces (e.g., signal spectrum
+analysis). For an MLP implementation, the computational
+complexity is O
+ K(hL(hD)2 + hDID)
+
+for generation and
+O
+ hbhL(hD)2 + hbhLhD
+
+for training, where K denotes
+the number of denoising steps, hL is the number of hidden
+layers, hD represents the hidden dimension, ID is the input
+dimension, and hb is the batch size, with the hD
+2 term arising
+from matrix multiplication in each hidden layer and hDID
+from input layer computations.
+Training Process and Replay Buffers: Two separate replay
+buffers, DP and DR, are initialized for the DRL and DRESS
+training processes, respectively. Without loss of generality,
+we consider a policy-based DRL architecture, specifically
+the SAC [34], which has demonstrated strong performance
+in continuous control tasks. During interactions with the
+environment, the policy agent collects transitions in the form
+{st, at, st+1, r(E)
+t
+} in DP , while the DRESS agent stores
+transitions as {sG
+t , r(G), s(G)
+t+1, r(E)
+t
+} in DR. We can employ
+an off-policy approach to train both the policy agent and
+the DRESS agents simultaneously. During the model update
+phase, these agents sample mini-batches of transitions from
+their respective replay buffers and compute their losses ac-
+cording to (28) and (32). The auxiliary reward signal r(G)
+t
+is generated by the most recently updated diffusion-based
+reward model through the denoising process defined in (24)
+and (27). The policy agent and DRESS generation agent are
+optimized independently using their respective RL methods,
+enabling modular adaptability and facilitating easy integration
+with various DRL frameworks.
+V. EXPERIMENTAL RESULTS
+The central focus of this paper is to develop a universal
+reward generation framework, i.e., DRESS, that can enhance
+DRL performance in wireless network optimization tasks with
+sparse reward signals. Thus, our experiments are structured to
+investigate the following questions:
+Algorithm 1 DRESSed-DRL
+Input:
+• Parameters: DRL algorithm A, denoising timesteps K,
+factor β
+∈[0, 1], generation agent in DRESS with
+network parameters θ and ϕ, evaluation agent in DRESS
+with network parameters υ.
+• Environment
+Output:
+• Trained DRESSed-DRL A′
+• Generative and evaluation agents in DRESS
+1: Initialize target networks and replay buffer DR
+2: for each training iteration do
+3:
+# Collect experience:
+4:
+Reset environment and observe initial state s0
+5:
+while not episode terminated do
+6:
+Sample action according to DRL algorithm A, e.g.,
+at ∼π(·|st)
+7:
+Execute at, and observe the next state st+1, en-
+vironment reward r(E)
+t
+, and termination indicator dt ∈
+{0, 1}
+8:
+# Reward shaping process:
+9:
+Generate the reward signal using (24) and (27).
+10:
+Compute augmented reward using (31)
+11:
+Store transition (st, at, rG, st+1, rE, dt) in DR
+12:
+st ←st+1, t ←t + 1
+13:
+if dt = 1 then
+14:
+Break
+15:
+end if
+16:
+end while
+17:
+# Update phase:
+18:
+Sample mini-batch of transitions from DR
+19:
+Optimize generation agent using (28)
+20:
+Optimize evaluation agent using (30)
+21:
+Update DRL algorithm A using augmented rewards
+7→DRESSed-DRL A′
+22: end for
+Q1) Effectiveness: How does DRESS improve DRL per-
+formance in wireless environments with sparse rewards
+compared to baseline approaches?
+Q2) Robustness: How sensitive is DRESS to different hy-
+perparameters, environmental conditions, and used DRL
+architectures?
+Q3) Generalizability: To what extent can DRESS adapt to
+different DRL algorithms and optimization scenarios?
+We first describe our experimental setup, followed by compre-
+hensive results addressing these questions.
+A. Experiments Setting
+1) Wireless Benchmark Environment: We design our cus-
+tomized environment MECLatency according to the system
+model proposed in Section. III using the OpenAI Gym inter-
+face [35]. In the simulations, the key parameters are configured
+as follows: the learning rate is set to 200, the maximum
+bandwidth is 20 Hz, the maximum power is 10 W, and
+the maximum computation capacity is 100. The users are
+
+9
+AntStand
+AntFar
+HumanStand
+HumanKeep
+WalkerKeep
+BipedalWalker
+MECLatency
+MountainCar
+Fig. 4. Benchmark environments. MECLatency for robust wireless network
+optimization simulation and seven classical control tasks.
+uniformly and randomly distributed within a circular area with
+a diameter of 10 km, with the number of users ranging from
+0 to 10, traveling at low to moderate speeds (e.g., no faster
+than 60 km/h) [36]. In this setting, the association between the
+user and the BS remains relatively stable before the resource
+allocation results are returned to the users.
+2) DRL Benchmark Environments: As shown in Fig. 4,
+we have conducted simulations on the proposed MECLatency
+environment and other environments based on the OpenAI
+Gym interface [35] handling continuous control tasks with
+challenging sparse and delayed rewards. Besides MECLatency,
+the environments used to verify the generalizablity of our algo-
+rithm include: (1) BipedalWalker: train a bipedal robot to walk
+across rough terrain while maintaining balance and moving
+forward; (2) AntStand: teach a quadrupedal (ant-like) robot to
+stand up from a lying position; (3) AntFar: train a quadrupedal
+(ant-like) robot to walk across complex terrain and travel
+longer distances; (4) HumanStand: teach a humanoid robot to
+stand up and maintain stability; (5) HumanKeep: train a hu-
+manoid robot to remain standing despite external disturbances;
+(6) WalkerKeep: enable a bipedal robot to continue walking
+in a dynamic environment without falling; (7) MountainCar:
+train a small car to use momentum to climb a steep hill and
+reach the goal. These environments cover different domains
+of MuJoCo [37], arm robot [38], and physical control [39].
+These environments are challenging simulations for testing RL
+algorithms, featuring complex nonlinear dynamics, continuous
+action spaces, and high-dimensional state spaces.
+3) Benchmark Algorithms: We compare our approach with
+several reward shaping-based algorithms and state-of-the-art
+DRL methods. The reward shaping algorithms include: (1)
+the advanced reward agent-based method from [15], which
+uses a policy agent for optimal behavior learning while a
+reward agent generates auxiliary reward signals; (2) RL Op-
+timizing Shaping Algorithm (ROSA) [40], which implements
+reward shaping through a two-player Markov game with an
+auxiliary agent; and Exploration Guided Reward Shaping
+(ExploRS) algorithm [41], which combines an intrinsic reward
+function with exploration-based bonuses. For DRL baseline
+comparison, we also evaluate against standard DRL algorithms
+without reward shaping, including SAC, Twin Delayed Deep
+Deterministic Policy Gradient (TD3) [42], Deep Deterministic
+Policy Gradient (DDPG) [43], and REINFORCE [44].
+The experimental platform is built on a workstation with
+Ubuntu 20.04 , powered by an AMD EPYC 7543 32-Core
+CPU and 4 NVIDIA RTX 4060 GPUs. For most conventional
+network optimization problems, mainstream consumer-grade
+CPU can support DRESS. For DRL benchmark testing, we
+recommend at least one NVIDIA 30-series GPU or equivalent.
+B. Experiments Performance Analysis
+1) For Q1-Effectiveness: The effectiveness of DRESS is
+demonstrated by its ability to enhance the performance of DRL
+algorithms that previously struggled to converge or converged
+slowly in extreme network environments. We compare our
+approach with standard SAC and the state-of-the-art reward
+agent-based method [15]. Fig. 5 illustrates the reward per-
+formance of the proposed DRESSed-SAC method compared
+to the baseline approaches under a latency limit of 0.02. The
+results demonstrate that simply augmenting standard SAC with
+DRESS immediately yields significant convergence improve-
+ments, achieving approximately 1.5x times faster convergence
+than the original SAC algorithm and being comparable to
+the carefully designed reward agent-based method. Moreover,
+for reward shaping algorithms, the parameter β controls the
+degree to which auxiliary rewards are added to environmental
+rewards. Our evaluation across different β values further
+demonstrates the effectiveness of DRESSed-SAC across vari-
+ous configurations. For instance, at β = 0.6, DRESSed-SAC
+significantly outperforms the reward agent-based method in
+terms of convergence speed. As shown in Fig. 6, the auxiliary
+reward signals generated by DRESS also exhibit superior
+characteristics compared to the reward agent method. An ideal
+auxiliary signal should facilitate exploration in early stages
+and then stabilize to form a balance with the environmental
+reward to promote exploitation. The DRESS-generated signals
+demonstrate this pattern, effectively guiding the agent during
+early exploration phases while providing more stable signals
+during later exploitation stages.
+To further test whether the algorithm can maintain ef-
+fectiveness in more extreme environments, we reduced the
+latency requirement in MECLatency by half. With a latency
+requirement of 0.01, AI algorithms face greater difficulty in
+obtaining effective rewards. Fig. 7 illustrates the comparison
+of training performance under this stricter latency limit with
+varying β values. We can observe that under these challenging
+conditions, the standard SAC algorithm’s training curve only
+begins to rise after 1500 timesteps. In contrast, DRESSed-SAC
+is the only approach that has already reached stability by this
+point. Across various β values, DRESSed-SAC demonstrates a
+more significant improvement in convergence speed compared
+to the reward agent-based method. Additionally, Fig. 8 shows
+that the auxiliary rewards from DRESSed-SAC maintain their
+desirable properties.
+2) For Q2-Robustness: The robustness of DRESS has three
+key aspects: hyperparameter robustness, DRL architecture
+robustness, and environmental robustness. For hyperparameter
+robustness, our analysis of effectiveness already demonstrated
+the robustness to the β. Another critical hyperparameter in
+DRESS is the number of denoising steps used to generate
+auxiliary signals. Fig. 9 illustrates the environment and auxil-
+iary reward signals of DRESSed-SAC in MECLatency with
+
+10
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment rewards (latency limit=0.02)
+DRESSed-SAC, =0.2
+Reward Agent, =0.2
+SAC, =0
+(a) Latency limit is 0.02 and β is 0.2.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment rewards (latency limit=0.02)
+DRESSed-SAC, =0.4
+Reward Agent, =0.4
+SAC, =0
+(b) Latency limit is 0.02 and β is 0.4.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment rewards (latency limit=0.02)
+DRESSed-SAC, =0.6
+Reward Agent, =0.6
+SAC, =0
+(c) Latency limit is 0.02 and β is 0.6.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment rewards (latency limit=0.02)
+DRESSed-SAC, =0.8
+Reward Agent, =0.8
+SAC, =0
+(d) Latency limit is 0.02 and β is 0.8.
+Fig. 5. Comparison of training performance in MECLatency with a latency limit of 0.02 and varying β values (0.2, 0.4, 0.6, and 0.8) across DRESSed-SAC,
+reward agent-based method, and standard SAC.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-3
+-2
+-1
+0
+1
+2
+3
+4
+5
+Auxiliary rewards comparison 
+(latency limit=0.02)
+DRESS, =0.2
+Reward Agent, =0.2
+(a) Latency limit is 0.02 and β is 0.2.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-1
+0
+1
+2
+3
+4
+Auxiliary rewards comparison 
+(latency limit=0.02)
+DRESS, =0.4
+Reward Agent, =0.4
+(b) Latency limit is 0.02 and β is 0.4.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-1
+0
+1
+2
+3
+4
+5
+6
+7
+Auxiliary rewards comparison 
+(latency limit=0.02)
+DRESS, =0.6
+Reward Agent, =0.6
+(c) Latency limit is 0.02 and β is 0.6.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-2
+-1
+0
+1
+2
+3
+4
+5
+6
+Auxiliary rewards comparison 
+(latency limit=0.02)
+DRESS, =0.8
+Reward Agent, =0.8
+(d) Latency limit is 0.02 and β is 0.8.
+Fig. 6. Comparison of auxiliary reward signals during the training process in MECLatency with a latency limit of 0.02 and varying β values (0.2, 0.4, 0.6,
+and 0.8) across DRESSed-SAC and reward agent-based method.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment rewards (latency limit=0.01)
+DRESSed-SAC, =0.2
+Reward Agent, =0.2
+SAC, =0
+(a) Latency limit is 0.01 and β is 0.2.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+Environment rewards (latency limit=0.01)
+DRESSed-SAC, =0.4
+Reward Agent, =0.4
+SAC, =0
+(b) Latency limit is 0.01 and β is 0.4.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment rewards (latency limit=0.01)
+DRESSed-SAC, =0.6
+Reward Agent, =0.6
+SAC, =0
+(c) Latency limit is 0.01 and β is 0.6.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+0
+100
+200
+300
+400
+500
+Environment rewards (latency limit=0.01)
+DRESSed-SAC, =0.8
+Reward Agent, =0.8
+SAC, =0
+(d) Latency limit is 0.01 and β is 0.8.
+Fig. 7. Comparison of training performance in MECLatency with a latency limit of 0.01 and varying β values (0.2, 0.4, 0.6, and 0.8) across DRESSed-SAC,
+reward agent-based method, and standard SAC.
+a latency limit of 0.01 and varying denoising step values
+(3, 5, 9, and 15). We observe that regardless of the step
+value, DRESSed-SAC consistently shows improved conver-
+gence speed compared to standard SAC. The shape of the
+auxiliary reward signals varies with different step settings,
+but all demonstrate a transition from exploration to stability,
+representing a balance with the environmental rewards. A
+deeper insight into the denoising step parameter K’s effect
+reveals the exploration-exploitation balance: DRESS offers
+flexibility in balancing exploration and exploitation by ad-
+justing K. A smaller K introduces diversity in the generated
+rewards that encourage exploratory behaviors, while a larger
+K enhances state-action conditioning through the generation
+process, yielding relatively deterministic reward signals that
+stabilize policy exploitation.
+The second aspect concerns robustness across different
+DRL architectures. This architectural robustness demonstrates
+DRESS’s versatility as a universal reward shaping framework
+that can enhance various DRL algorithms without requiring
+structural modifications. Fig. 10 illustrates the environment
+and auxiliary rewards of DRESSed-DRL variants compared
+to their standard counterparts in MECLatency with a latency
+limit of 0.02 and β = 0.2. We showcase four DRL algorithms
+with and without DRESS integration: SAC, TD3, DDPG, and
+REINFORCE. By the 1500-timestep mark, with the excep-
+tion of REINFORCE, all algorithms demonstrate significant
+performance improvements when augmented with DRESS.
+For high-performing algorithms like SAC, DRESS accelerates
+convergence speed, as shown in Fig. 10 (a). For algorithms
+like DDPG that struggle to converge effectively, DRESS
+doubles the final environmental reward values achieved, as
+shown in Fig. 10 (c). The REINFORCE algorithm represents
+a special case where both the original and DRESSed versions
+achieve near-zero rewards at 1500 timesteps, likely due to its
+policy gradient approach requiring more samples in complex
+continuous control environments like MECLatency.
+The third aspect is environmental robustness. DRESS main-
+tains performance across parameter variations within the
+
+11
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-4
+-3
+-2
+-1
+0
+1
+2
+3
+4
+Auxiliary rewards comparison (latency limit=0.01)
+DRESS, =0.2
+Reward Agent, =0.2
+(a) Latency limit is 0.01 and β is 0.2.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-8
+-6
+-4
+-2
+0
+2
+4
+6
+8
+Auxiliary rewards comparison (latency limit=0.01)
+DRESS, =0.4
+Reward Agent, =0.4
+(b) Latency limit is 0.01 and β is 0.4.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-4
+-3
+-2
+-1
+0
+1
+2
+3
+4
+Auxiliary rewards comparison (latency limit=0.01)
+DRESS, =0.6
+Reward Agent, =0.6
+(c) Latency limit is 0.01 and β is 0.6.
+0
+500
+1000
+1500
+2000
+Number of timesteps
+-4
+-2
+0
+2
+4
+6
+Auxiliary rewards comparison (latency limit=0.01)
+DRESS, =0.8
+Reward Agent, =0.8
+(d) Latency limit is 0.01 and β is 0.8.
+Fig. 8. Comparison of auxiliary reward signals during the training process in MECLatency with a latency limit of 0.01 and varying β values (0.2, 0.4, 0.6,
+and 0.8) across DRESSed-SAC and reward agent-based method.
+TABLE I
+THE AVERAGE EPISODIC RETURNS AND STANDARD ERRORS OF DRESSED-SAC AND THE BENCHMARK ALGORITHMS.
+Environments
+DRESSed-SAC
+Reward Agent
+ROSA
+ExploRS
+SAC
+TD3
+BipedalWalker
+155.19 ± 3.36
+76.15 ± 4.35
+30.27 ± 2.43
+5.65 ± 0.82
+68.27 ± 9.01
+0.00 ± 0.00
+AntStand
+38.44 ± 0.44
+28.66 ± 1.82
+3.80 ± 0.03
+4.52 ± 0.04
+15.93 ± 0.69
+0.00 ± 0.00
+AntFar
+80.14 ± 0.71
+67.77 ± 4.30
+4.71 ± 0.28
+5.42 ± 0.22
+0.64 ± 0.57
+0.81 ± 0.02
+HumanStand
+21.79 ± 0.22
+29.72 ± 1.85
+8.55 ± 0.03
+8.63 ± 0.03
+9.31 ± 0.05
+5.72 ± 0.04
+HumanKeep
+182.91 ± 0.63
+160.31 ± 7.30
+152.38 ± 4.98
+158.09 ± 4.42
+4.59 ± 0.84
+0.00 ± 0.00
+WalkerKeep
+144.02 ± 0.85
+77.14 ± 8.77
+32.14 ± 1.19
+2.47 ± 0.13
+70.96 ± 8.10
+0.00 ± 0.00
+MountainCar
+94.47 ± 0.06
+0.89 ± 0.01
+−0.90 ± 0.02
+−0.99 ± 0.02
+−0.05 ± 0.02
+0.00 ± 0.00
+0
+200
+400
+600
+800
+1000
+1200
+1400
+1600
+Number of timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment Rewards
+DRESS, denoising step = 3
+DRESS, denoising step = 5
+DRESS, denoising step = 9
+DRESS, denoising step = 15
+SAC
+(a) Environment reward.
+0
+200
+400
+600
+800
+1000
+1200
+1400
+1600
+Number of timesteps
+-6
+-4
+-2
+0
+2
+4
+6
+ Auxiliary Reward
+DRESS, denoising step = 3
+DRESS, denoising step = 5
+DRESS, denoising step = 9
+DRESS, denoising step = 15
+(b) Auxiliary reward.
+Fig. 9.
+Environment and auxiliary reward signals of DRESSed-SAC in
+MECLatency with a latency limit of 0.01 and varying denoising step values
+(3, 5, 9, and 15).
+MECLatency task, as shown by consistent high performance
+with different latency constraints (Fig. 5 and Fig. 7). DRESS
+also performs robustly across different environments, includ-
+ing standard GYM benchmarks. This extends into generaliz-
+ability, examined in the following discussion.
+3) For Q3-Generalizablity: DRESS demonstrates strong
+generalizability in adapting various DRL architectures and
+diverse tasks. DRESS’s ability to enhance different DRL algo-
+rithms has been discussed through Fig. 10. We further evaluate
+its task-generalizability across seven standard Gym control
+benchmarks: BipedalWalker, AntStand, AntFar, HumanStand,
+HumanKeep, WalkerKeep, and MountainCar.
+Table I compares DRESSed-SAC against three specialized
+reward shaping algorithms (Reward Agent, ROSA, ExploRS)
+and standard DRL implementations. The results show that
+DRESSed-SAC achieves superior performance in six out of
+seven environments, with only HumanStand showing compet-
+itive results from the reward agent-based method. Figs. 11
+and 12 provide detailed comparisons of training performance
+across these diverse DRL benchmark environments, high-
+lighting DRESS’s consistent ability to improve both learning
+speed and final performance. Specifically, Fig. 11 examines the
+BipedalWalker environment, where a reward of 300 represents
+the threshold for successfully solving the task. In this chal-
+lenging environment, DRESSed-SAC reaches this threshold
+within approximately 250, 000 timesteps, while standard SAC
+plateaus around 200 even after 300, 000 timesteps. DRESSed-
+SAC achieves rewards 200% higher than its basic version and
+shows a 33% improvement over recent reward agent-based
+shaping methods.
+VI. CONCLUSION
+We proposed a novel reward shaping scheme, DRESS, to
+address challenges in robust network optimization for modern
+wireless communication systems. DRESS leverages the rea-
+soning capabilities of diffusion models to infer reward signals
+from network states and actions, enabling more effective
+and robust DRL training in dynamic and complex wireless
+networks. Experimental results demonstrated that DRESS sig-
+nificantly improves the learning efficiency and performance of
+various DRL algorithms across diverse optimization problems,
+from resource allocation to motion control tasks. In our
+wireless benchmark environment, DRESSed-DRL achieved
+about 1.5x times faster convergence than its original version
+in sparse-reward scenarios.
+The proposed DRESS-based DRL framework represents a
+practical solution to the evolving challenges of 6G wireless
+networks, providing a robust and efficient approach for opti-
+mizing network performance under extreme conditions. Future
+work could extend DRESS to additional wireless domains,
+such as channel knowledge graph generation, integrated sens-
+ing and communication, and network security applications,
+while further refining its integration capabilities to accommo-
+date the unique characteristics of specialized communication
+networks.
+
+12
+0
+500
+1000
+1500
+Number of Timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment Rewards
+DRESSed-SAC
+SAC
+0
+500
+1000
+1500
+Number of Timesteps
+-1
+-0.5
+0
+0.5
+Auxiliary Rewards
+DRESS
+(a) DRESSed-SAC and SAC.
+0
+500
+1000
+1500
+Number of Timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment Rewards
+DRESSed-TD3
+TD3
+0
+500
+1000
+1500
+Number of Timesteps
+-1
+-0.5
+0
+0.5
+Auxiliary Rewards
+DRESS
+(b) DRESSed-TD3 and TD3.
+0
+500
+1000
+1500
+Number of Timesteps
+0
+100
+200
+300
+400
+500
+600
+Environment Rewards
+DRESSed-DDPG
+DDPG
+0
+500
+1000
+1500
+Number of Timesteps
+-1
+-0.5
+0
+0.5
+Auxiliary Rewards
+DRESS
+(c) DRESSed-DDPG and DDPG.
+0
+500
+1000
+1500
+Number of Timesteps
+0
+5
+10
+15
+20
+Environment Rewards
+DRESSed-REINFORCE
+REINFORCE
+0
+500
+1000
+1500
+Number of Timesteps
+-0.4
+-0.2
+0
+0.2
+0.4
+Auxiliary Rewards
+DRESS
+(d) DRESSed-REINFORCE and REINFORCE.
+Fig. 10. Environment and auxiliary rewards of DRESSed-DRL and DRL algorithms in MECLatency with a latency limit of 0.02 and β = 0.2.
+0
+1
+4
+5
+2 
+3 
+Number of Timesteps
+105
+-100
+0
+100
+200
+300
+400
+Environment Rewards
+Threshold = 300
+DRESSed-SAC
+Reward Agent 
+SAC 
+BipedalWalker
+(a) Environment reward
+0
+1
+4
+2 
+3 
+Number of Timesteps
+105
+-400
+-200
+0
+200
+400
+600
+800
+1000
+1200
+1400
+ Auxiliary Rewards
+DRESSed-SAC
+Reward Agent
+BipedalWalker
+(b) Auxiliary reward
+Fig. 11. Comparison of environment and auxiliary rewards in BipedalWalker
+across DRESSed-SAC, reward agent-based method, and SAC.
+REFERENCES
+[1] A. Papa, J. von Mankowski, H. Vijayaraghavan, B. Mafakheri,
+L. Goratti, and W. Kellerer, “Enabling 6G applications in the sky:
+Aeronautical federation framework,” IEEE Netw., vol. 38, no. 1, pp.
+254–261, Jan. 2024.
+[2] M. Chafii, S. Naoumi, R. Alami, E. Almazrouei, M. Bennis, and
+M. Debbah, “Emergent communication in multi-agent reinforcement
+learning for future wireless networks,” IEEE Internet Things Mag.,
+vol. 6, no. 4, pp. 18–24, Apr. 2023.
+[3] C. Wang, L. Zhao, C. Fan, K. Zhao, N. Kumar, J. Li, and S. Wan,
+“Metaverse-inspired cybertwin-based space-air-ground integrated net-
+works,” IEEE Netw., vol. 37, no. 2, pp. 294–300, Feb. 2023.
+[4] K. Wang, A. Liu, and B. Lin, “Single-loop deep actor-critic for con-
+strained reinforcement learning with provable convergence,” IEEE Trans.
+Signal Process., to appear, 2024.
+[5] Y. Shi, L. Lian, Y. Shi, Z. Wang, Y. Zhou, L. Fu, L. Bai, J. Zhang,
+and W. Zhang, “Machine learning for large-scale optimization in 6G
+wireless networks,” IEEE Commun. Surv. Tutorials., vol. 25, no. 4, pp.
+2088–2132, Apr. 2023.
+[6] G. Wang, P. Cheng, Z. Chen, B. Vucetic, and Y. Li, “Green cell-free
+massive MIMO: An optimization embedded deep reinforcement learning
+approach,” IEEE Trans. Signal Process., vol. 72, pp. 2751–2766, to
+appear, 2024.
+[7] Y. Cao, H. Zhao, Y. Cheng, T. Shu, Y. Chen, G. Liu, G. Liang,
+J. Zhao, J. Yan, and Y. Li, “Survey on large language model-enhanced
+reinforcement learning: Concept, taxonomy, and methods,” IEEE Trans.
+Neural Networks Learn. Syst., to appear, 2024.
+[8] X. Wang, S. Wang, X. Liang, D. Zhao, J. Huang, X. Xu, B. Dai, and
+Q. Miao, “Deep reinforcement learning: A survey,” IEEE Trans. Neural
+Networks Learn. Syst., vol. 35, no. 4, pp. 5064–5078, Apr. 2022.
+[9] D. Wu, L. Wang, J. Li, M. Liang, Y. Kang, and Q. Jiao, “Securing
+fast and high-precision localization for shallow underground explosive
+source: A curiosity-driven deep reinforcement learning approach,” IEEE
+J. Sel. Top. Appl. Earth Observ. Remote Sens., vol. 17, pp. 3940–3955,
+to appear, 2024.
+[10] J. Eschmann, “Reward function design in reinforcement learning,”
+Reinforcement Learning Algorithms: Analysis and Applications, pp. 25–
+33, 2021.
+[11] H. Xue, B. Hein, M. Bakr, G. Schildbach, B. Abel, and E. Rueckert,
+“Using deep reinforcement learning with automatic curriculum learning
+for mapless navigation in intralogistics,” Appl. Sci., vol. 12, no. 6, p.
+3153, Jun. 2022.
+[12] Z. Zhang, Y. Huang, C. Zhang, Q. Zheng, L. Yang, and X. You, “Digital
+twin-enhanced deep reinforcement learning for resource management in
+networks slicing,” IEEE Trans. Commun., to appear, 2024.
+[13] J. Li, C. Yi, J. Chen, Y. Shi, T. Zhang, X. Li, R. Wang, and K. Zhu, “A
+reinforcement learning based stochastic game for energy-efficient UAV
+swarm assisted MEC with dynamic clustering and scheduling,” IEEE
+Trans. Green Commun. Netw., to appear, 2024.
+[14] H. Du, R. Zhang, Y. Liu, J. Wang, Y. Lin, Z. Li, D. Niyato, J. Kang,
+Z. Xiong, S. Cui et al., “Enhancing deep reinforcement learning: A
+tutorial on generative diffusion models in network optimization,” IEEE
+Commun. Surv. Tutorials., to appear, 2024.
+[15] H. Ma, K. Sima, T. V. Vo, D. Fu, and T.-Y. Leong, “Reward shaping
+for reinforcement learning with an assistant reward agent,” in Proc. Int.
+Conf. Mach. Learn., Jul. 2024.
+[16] A. Feriani and E. Hossain, “Single and multi-agent deep reinforcement
+learning for AI-enabled wireless networks: A tutorial,” IEEE Commun.
+Surv. Tutorials., vol. 23, no. 2, pp. 1226–1252, Feb. 2021.
+[17] T. T. Nguyen, N. D. Nguyen, and S. Nahavandi, “Deep reinforcement
+learning for multiagent systems: A review of challenges, solutions, and
+applications,” IEEE Trans. Cybernetics, vol. 50, no. 9, pp. 3826–3839,
+Sept. 2020.
+[18] A. Mohammed Seid, A. Erbad, H. N. Abishu, A. Albaseer, M. Abdallah,
+and M. Guizani, “Blockchain-empowered resource allocation in multi-
+UAV-enabled 5G-RAN: A multi-agent deep reinforcement learning
+approach,” IEEE Trans. Cognit. Commun. Netw., vol. 9, no. 4, pp. 991–
+1011, Apr. 2023.
+[19] F. You, X. Yuan, W. Ni, and A. Jamalipour, “Privacy-preserving multi-
+agent deep reinforcement learning for effective resource auction in multi-
+access edge computing,” IEEE Trans. Cognit. Commun. Netw., pp. 1–1,
+to appear, 2024.
+
+13
+0
+2
+4
+6
+8
+10
+Number of Timesteps
+105
+0
+20
+40
+60
+80
+100
+120
+Environment Rewards
+AntStand
+DRESSed-SAC
+Reward Agent
+SAC
+(a) AntStand environment.
+0
+2
+4
+6
+8
+10
+Number of Timesteps
+105
+0
+20
+40
+60
+80
+100
+120
+140
+Environment Rewards
+AntFar
+DRESSed-SAC
+Reward Agent
+SAC
+(b) AntFar environment.
+0
+2
+4
+6
+8
+10
+Number of Timesteps
+105
+0
+10
+20
+30
+40
+50
+60
+70
+80
+90
+Environment Rewards
+HumanStand
+DRESSed-SAC
+Reward Agent
+SAC
+(c) HumanStand environment.
+0
+2
+4
+6
+8
+10
+Number of Timesteps
+105
+-50
+0
+50
+100
+150
+200
+250
+Environment Rewards
+HumanKeep
+DRESSed-SAC
+Reward Agent
+SAC
+(d) HumanKeep environment.
+0
+2
+4
+6
+8
+10
+Number of Timesteps
+105
+0
+50
+100
+150
+200
+Environment Rewards
+WalkerKeep
+DRESSed-SAC
+Reward Agent
+SAC
+(e) WalkerKeep environment.
+0
+0.5
+1
+1.5
+2
+2.5
+3
+Number of Timesteps
+105
+-40
+-20
+0
+20
+40
+60
+80
+100
+Environment Rewards
+MountainCar
+DRESSed-SAC
+Reward Agent
+SAC
+1.1
+1.2
+1.3
+105
+-2
+0
+2
+4
+(f) MountainCar environment.
+Fig. 12. Comparison of training performance in several DRL benchmark environments across DRESSed-SAC, reward agent-based method, and SAC.
+[20] H. Du, Z. Li, D. Niyato, J. Kang, Z. Xiong, H. Huang, and S. Mao,
+“Diffusion-based reinforcement learning for edge-enabled AI-generated
+content services,” IEEE Trans. Mobile Comput., vol. 23, no. 9, Sep.
+2024.
+[21] Z. Wang, J. Du, X. Hou, J. Wang, C. Jiang, X.-P. Zhang, and Y. Ren,
+“Toward communication optimization for future underwater networking:
+A survey of reinforcement learning-based approaches,” IEEE Commun.
+Surv. Tutorials., to appear, 2024.
+[22] M. Grze´s, “Reward shaping in episodic reinforcement learning,” in Proc.
+Conf. Autonomous Agent. Multi-Agent Syst., May 2017, pp. 565–573.
+[23] A. Perrusqu´ıa, W. Guo, B. Fraser, and Z. Wei, “Uncovering drone
+intentions using control physics informed machine learning,” Commun.
+Eng., vol. 3, no. 1, p. 36, Jan. 2024.
+[24] F. Tao, M. Wu, and Y. Cao, “Generalized maximum entropy reinforce-
+ment learning via reward shaping,” IEEE Trans. Artif. Intell., vol. 5,
+no. 4, pp. 1563–1572, Apr. 2024.
+[25] X. Cai, X. Bai, Z. Cui, P. Hang, H. Yu, and Y. Ren, “Adversarial stress
+test for autonomous vehicle via series reinforcement learning tasks with
+reward shaping,” IEEE Trans. Intell. Veh., to appear, 2024.
+[26] R. Lu, Z. Jiang, H. Wu, Y. Ding, D. Wang, and H.-T. Zhang, “Reward
+shaping-based actor–critic deep reinforcement learning for residential
+energy management,” IEEE Trans. Ind. Informat., vol. 19, no. 3, pp.
+2662–2673, Mar. 2023.
+[27] A. Q. Nichol, P. Dhariwal, A. Ramesh, P. Shyam, P. Mishkin, B. Mcgrew,
+I. Sutskever, and M. Chen, “GLIDE: Towards photorealistic image
+generation and editing with text-guided diffusion models,” in Proc. Int.
+Conf. Mach. Learn., 2022, pp. 16 784–16 804.
+[28] OpenAI, “DALL·E 2,” https://openai.com/dall-e-2.
+[29] R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer, “High-
+resolution image synthesis with latent diffusion models,” in Proc. IEEE
+Conf. Comput. Vis. Pattern Recognit., 2022, pp. 10 684–10 695.
+[30] J. Ho, A. Jain, and P. Abbeel, “Denoising diffusion probabilistic models,”
+Adv. Neural Inf. Process. Syst., vol. 33, pp. 6840–6851, 2020.
+[31] J. Song, C. Meng, and S. Ermon, “Denoising diffusion implicit models,”
+Proc. Int. Conf. Learn. Represent., 2020.
+[32] H. Du, G. Liu, D. Niyato, J. Zhang, J. Kang, Z. Xiong, B. Ai, and D. I.
+Kim, “Generative AI-aided joint training-free secure semantic communi-
+cations via multi-modal prompts,” Proc. IEEE Int. Conf. Acoust. Speech
+Signal Process., 2023.
+[33] C. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel, R. Tedrake,
+and S. Song, “Diffusion policy: Visuomotor policy learning via action
+diffusion,” Int. J. Robot. Res., p. 02783649241273668, 2023.
+[34] T. Haarnoja, A. Zhou, P. Abbeel, and S. Levine, “Soft actor-critic: Off-
+policy maximum entropy deep reinforcement learning with a stochastic
+actor,” in Proc. Int. Conf. Mach. Learn.
+PMLR, 2018, pp. 1861–1870.
+[35] G. Brockman, V. Cheung, L. Pettersson, J. Schneider, J. Schul-
+man, J. Tang, and W. Zaremba, “OpenAI Gym,” arXiv preprint
+arXiv:1606.01540, 2016.
+[36] X. He, J. Zheng, Q. He, H. Dai, B. Liu, W. Dou, and G. Chen, “Online
+computation offloading for deadline-aware tasks in edge computing,”
+Wireless Netw., vol. 30, no. 5, pp. 4073–4092, 2024.
+[37] E. Todorov, T. Erez, and Y. Tassa, “Mujoco: A physics engine for model-
+based control,” in IEEE Int. Conf. Intell. Rob. Syst.
+IEEE, 2012, pp.
+5026–5033.
+[38] R.
+de
+Lazcano,
+K.
+Andreas,
+J.
+J.
+Tai,
+S.
+R.
+Lee,
+and
+J. Terry, “Gymnasium robotics,” URL: https://github.com/Farama-
+Foundation/Gymnasium-Robotics, Access time: 10-03-2025.
+[39] M. Towers, A. Kwiatkowski, J. Terry, J. U. Balis, G. De Cola, T. Deleu,
+M. Goulao, A. Kallinteris, M. Krimmel, A. KG et al., “Gymnasium:
+A standard interface for reinforcement learning environments,” arXiv
+preprint arXiv:2407.17032, 2024.
+[40] D. Mguni, T. Jafferjee, J. Wang, N. Perez-Nieves, W. Song, F. Tong,
+M. Taylor, T. Yang, Z. Dai, H. Chen et al., “Learning to shape rewards
+using a game of two partners,” in Proc. AAAI Conf. Artif. Intell., vol. 37,
+no. 10, Oct. 2023, pp. 11 604–11 612.
+[41] R. Devidze, P. Kamalaruban, and A. Singla, “Exploration-guided reward
+shaping for reinforcement learning under sparse rewards,” Proc. Adv.
+Neural Inf. Process. Syst., vol. 35, pp. 5829–5842, 2022.
+[42] S. Fujimoto, H. Hoof, and D. Meger, “Addressing function approxi-
+mation error in actor-critic methods,” in Proc. Int. Conf. Mach. Learn.
+PMLR, 2018, pp. 1587–1596.
+[43] T. P. Lillicrap, J. J. Hunt, A. Pritzel, N. Heess, T. Erez, Y. Tassa,
+D. Silver, and D. Wierstra, “Continuous control with deep reinforcement
+learning,” arXiv preprint arXiv:1509.02971, 2015.
+[44] S. Bhatnagar, “The reinforce policy gradient algorithm revisited,” in
+Prof. Indian Control Conf., 2023, pp. 177–177.

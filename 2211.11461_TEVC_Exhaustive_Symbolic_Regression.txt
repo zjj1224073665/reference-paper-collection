@@ -1,0 +1,2027 @@
+
+--- PAGE 1 ---
+arXiv:2211.11461v2 [astro-ph.CO] 29 May 2023
+IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION 1
+Exhaustive Symbolic Regression
+Deaglan J. Bartlett , Harry Desmond , and Pedro G. Ferreira
+Abstract—Symbolic Regression (SR) algorithms attempt to
+learn analytic expressions which fit data accurately and in a
+highly interpretable manner. Conventional SR suffers from two
+fundamental issues which we address here. First, these methods
+search the space stochastically (typically using genetic program-
+ming) and hence do not necessarily find the best function. Second,
+the criteria used to select the equation optimally balancing
+accuracy with simplicity have been variable and subjective. To ad-
+dress these issues we introduce Exhaustive Symbolic Regression
+(ESR), which systematically and efficiently considers all possible
+equations—made with a given basis set of operators and up to
+a specified maximum complexity— and is therefore guaranteed
+to find the true optimum (if parameters are perfectly optimised)
+and a complete function ranking subject to these constraints.
+We implement the minimum description length principle as a
+rigorous method for combining these preferences into a single
+objective. To illustrate the power of ESR we apply it to a
+catalogue of cosmic chronometers and the Pantheon+ sample
+of supernovae to learn the Hubble rate as a function of redshift,
+finding∼40 functions (out of 5.2 million trial functions) that fit
+the data more economically than the Friedmann equation. These
+low-redshift data therefore do not uniquely prefer the expansion
+history of the standard model of cosmology. We make our code
+and full equation sets publicly available.
+Index Terms—Symbolic regression, data analysis, minimum
+description length, model selection, cosmology
+I. INTRODUCTION
+SYMBOLIC Regression (SR) is the umbrella term for
+machine-learning methods that incorporate the functional
+form into the search space of regression, enabling optimisation
+over operators and their ordering as well as the values of
+numerical parameters. The most popular technique for SR is
+genetic programming (e.g. [1]–[4]), in which a population of
+equations is evolved through several generations by means
+of mutations and cross-breeding. Other techniques include
+reinforcement learning [5] and physics-inspired approaches
+which search for symmetries to simplify the data [6], [7].
+Given a set of basis functions, the number of ways of
+combining such operators into equations scales exponentially
+with the number of operators used. The aim of SR is not just
+to fit the data but to be interpretable and hence produce the
+simplest equations possible. Increasingly complex functions
+D.J. Bartlett is with CNRS & Sorbonne Universit´e, Institut d’Astrophysique
+de Paris (IAP), UMR 7095, 98 bis bd Arago, F-75014 Paris, France.
+Email: deaglan.bartlett@physics.ox.ac.uk
+H. Desmond is with Institute of Cosmology & Gravitation, University of
+Portsmouth, Dennis Sciama Building, Portsmouth, PO1 3FX, UK.
+Email: harry.desmond@port.ac.uk
+D.J. Bartlett was with and P.G. Ferreira is with Astrophysics, University of
+Oxford, Denys Wilkinson Building, Keble Road, Oxford OX1 3RH, UK.
+Manuscript received XXXX, YYYY; accepted XXXX, YYYY, date of
+publication XXXX, YYYY
+(Corresponding authors: Deaglan J. Bartlett, Harry Desmond)
+Recommended for acceptance by BBBB
+Digital Object Identifier no. AAAA
+achieve higher accuracy on the dataset but exhibit lower
+generalisability due to overfitting. Minimising complexity thus
+becomes a second objective, and optimisation produces a
+Pareto front of functions which are not surpassed in either
+objective without the other becoming worse. Since all models
+on the Pareto front are optimal with respect to these objectives,
+it is potentially unclear which of these should be selected if
+one only wanted a single equation.
+By searching for simple, analytic descriptions of the data,
+the advantage of SR algorithms over traditional machine learn-
+ing methods is their interpretability and clear (although not
+necessarily accurate) extrapolation behaviour when employed
+on data outside the range of the training set. A potentially
+more important, yet more optimistic, goal of SR is to uncover
+“physical laws” from data, which are necessarily analytic.
+For example, SR has recently been used to rediscover the
+laws governing planetary motions from the trajectories of
+the Sun and the Solar System’s planets and large moons
+[4]. SR has also been utilised in astrophysics and beyond to
+find effective prescriptions for the outcomes of complex, non-
+linear numerical simulations. For example, it has been used
+to determine novel scaling laws [8] related to the Sunyaev-
+Zeldovich effect [9], to improve models for the standard halo
+occupations distribution [10], and to learn (macroscopic) trans-
+port terms required for continuity equations from microscopic-
+scale numerical simulations [11].
+While state-of-the-art implementations of SR achieve high
+performance on test-bench problems, they are not infallible
+[12]. On any given dataset there is a (generally unknown)
+probability that the algorithm will fail to converge to the
+optimal solution, or more generally that functions near the
+Pareto front will not have been considered. We have there-
+fore developed a new algorithm for SR, dubbed Exhaustive
+Symbolic Regression (ESR). ESR explicitly considers every
+possible combination of operators from a predefined set up
+to a given complexity of equation, which we define as the
+number of nodes in the function’s tree representation. By
+considering all possible equations, our algorithm is guaranteed
+to find the best-fitting function at a given complexity (provided
+parameters are optimised perfectly), and hence the true Pareto
+front. ESR differs from other deterministic approaches in
+explicitly evaluating every point in functional parameter space,
+as detailed in Sec. V-B.
+Since the typical goal of SR is to find a trade-off between
+accuracy and simplicity to obtain the “best” equation for a
+given dataset, one must define a procedure for combining these
+competing metrics. Currently, there exists almost as many
+methods for assessing this balance as there are SR implemen-
+tations. For example, with PYSR [13], [14] one can select the
+most accurate equation or the equation from some region of
+the Pareto front with the maximum score (defined to be the
+
+--- PAGE 2 ---
+2 IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+negative first derivative of the logarithm of the loss function
+with respect to complexity). The former of these clearly has no
+penalty for overly complicated equations, whereas the score
+method has little motivation from an information-theoretic
+perspective. The selection criterion and complexity definition
+utilised in AIFEYNMAN [6], [7] is better motivated, drawing on
+the minimum description length principle. However, their final
+selection criterion does not consider the number of parameters
+used, and all parameters are penalised in the complexity by an
+arbitrary number (set by a precision hyperparameter), rather
+than by considering the constraining power of the data on
+these parameters. These limitations preclude the combination
+of accuracy and simplicity into a single objective.
+To combat this fundamental issue with current SR algo-
+rithms, we develop an implementation of the minimum de-
+scription length principle to assess functions, which naturally
+penalises those that are more structurally or parametrically
+complex, and those whose parameters must be specified more
+precisely to yield a high accuracy. Statistics such as the one
+derived in this work could be incorporated into current and
+future SR implementations to enable a principled, objective
+model comparison: without such motivation it is difficult to
+assess the robustness of SR outputs.
+This paper presents the first iteration of the ESR algorithm
+in which we consider functions of only one variable (denoted
+x throughout) up to complexity 10. We present the algorithm
+in detail in Sections II and III and apply it to simple test
+cases to demonstrate its behaviour in Section IV. We compare
+to traditional SR algorithms and discuss future avenues in
+Section V and conclude in Section VI. We publicly release
+the results and code.
+A companion paper [15] presents the first detailed and sub-
+stantially non-trivial application of ESR (to galaxy dynamics).
+II. FUNCTION GENERATION
+In this section we describe how we generate all possible
+functions at a given complexity and fit the parameters of these
+functions to data. We then present the generated functions
+for an example set of basis functions and discuss the typical
+behaviour which can be captured by such functions. As with
+all SR, the basis operator set must be specified by the analyst
+based on domain-specific knowledge and basic properties of
+the data. Of the variant forms for a function at given complex-
+ity, we select one to be the “unique equation” representing that
+subset. While all variants of the same unique equation will
+give the same maximum likelihood for the data, and thus we
+need to only optimise the parameters of the unique equations,
+these variants may provide simpler descriptions of the data
+in the information theoretic sense that we make precise in
+Section III. We therefore retain all variants at this stage. We
+do not, however, consider any other choices for the numerical
+parameters unless the likelihood or dataset is changed, in
+which case the optimisation must be repeated.
+To do this, one must have a definition of complexity. By
+representing the basis functions as nodes, one can represent
+the functions of interest as trees, and thus a natural definition
+of complexity is the number of nodes in the tree. We therefore
+wish to generate all possible expressions from our basis
+functions that can be represented as a tree with a given number
+of nodes.
+In this section we outline how we achieve this. In Sec-
+tion II-A we demonstrate how functions can be represented
+as trees, which can be stored as lists of operators. We then
+discuss how we produce all valid equations in Section II-B
+and how duplicates are identified and handled in Section II-C.
+The method used to optimise the parameters of the generated
+equations is outlined in Section II-D, and we detail the number
+of functions produced and their properties in Section II-E.
+A. Tree representation
+To begin, we will assert that all operators take a fixed
+number of arguments. In this paper we will consider three
+types of operator: binary (e.g. +, ×, pow), unary (e.g. exp,
+log, square), or nullary (parameters or variables).1 When one
+sees a binary operator in the tree, for example, one knows that
+this node is either the “root” of the tree or has one “parent”
+node, and that it has two “child” nodes (the arguments of the
+function). Hence, one can uniquely reconstruct the tree from a
+list of operators if one has a rule for traversing the tree, where
+the length of the list equals the complexity of the function.
+As in Petersen et al. [16], the first operator in our list is
+the “root” node, which we place at the top of the tree. If this
+operator is binary, we draw two nodes connected to the root,
+and the second operator in the list is placed on the left hand
+node. If the operator was unary, we would only draw one node
+connected to the root, as the second operator labels this node.
+We continue traversing the tree in a depth-first manner as far
+as possible, until we reach a nullary operator. We then go back
+up the tree to find the next node which has an unlabelled child
+on its right, and place the next operator in the list there. As an
+example, in Fig. 1 we give one of the tree representations of
+the expression (log (x))θ0 + exp (θ1x), written both as a tree
+and as the corresponding list of operators.
+We note two important properties of this representation
+which we exploit in the ESR algorithm. First, the mapping
+between the list and the tree is bijective, hence we choose the
+list representation throughout. Therefore, our task is to find all
+possible lists of a given length which produce valid functions.
+Second, a given function may have multiple tree representa-
+tions and hence there is a redundancy to this notation. For
+efficiency in fitting parameters of the functions to data, an
+ESR algorithm should be able to identify these duplicates.
+B. Generating valid trees
+The number of equations grows exponentially as one in-
+creases complexity; for n basis functions the are nk possible
+lists for functions comprised of k nodes. However, not all
+of these will produce valid functions. For example, neither
+the list [θ0, +, x] nor [+, +, x] produce valid functions.
+Fortunately, one does not have to check all nk lists to see
+if they can represent functions, since e.g. [∗, x, exp] and [∗,
+1One could also include constants in the nullary operator list, but this would
+require a different operator for each constant. Parameters, on the other hand,
+can take any value and are optimised in a separate step (Sec. II-D).
+
+--- PAGE 3 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION 3
+(log (x))θ0 + exp (θ1x) = [+, pow, log, x, θ0, exp, ∗, θ1, x]
++
+pow
+exp
+log
+θ0
+∗
+x
+θ1 x
+Fig. 1. Representations of the expression (log (x))θ0 + exp (θ1x) as a
+tree and as a list of operators. One can generate the tree from the list using
+the traversal rule outlined in Section II-A. The mapping from the list to the
+function is unique, however a given equation does not necessarily have a
+unique tree representation.
+x, square] fail for the same reason: both exp and square are
+unary operators.
+Our first task is to identify all possible tree structures
+(without being concerned about the node labels) and how these
+can be represented as lists. We produce all possible lists of
+length k made from combinations of ‘0’, ‘1’ and ‘2’ , where
+0, 1 and 2 are placeholders for nullary, unary and binary
+operators, respectively. We then attempt to convert these lists
+into trees using the traversal rule outlined in Section II-A, and
+only keep those lists which produce valid trees. For example,
+for k= 4 there are only four valid graph structures: [1,1,1,0],
+[1,2,0,0], [2,0,1,0] and [2,1,0,0] out of a possible 34 = 81
+combinations of ‘0’, ‘1’ and ‘2’. The generation of all valid
+functions is trivial once we have all valid tree structures:
+one simply considers all possible ways of decorating the
+nodes with the correct type of operator from the list of basis
+functions.
+In fact, we do not need to consider all 3k trees. Since we
+know that (for k>1) the final node must be nullary, whereas
+the first node cannot be, we now only need to check the
+validity of 2 ×3k−2 lists if k > 2, whereas there is only
+one valid tree shape for k= 1,2. In general this will be much
+smaller than nk. Moreover, one does not need to consider all
+2 ×3k−2 lists, since if a list of length κ < k nodes forms
+a valid function, this list cannot form the start of a list for
+a function of complexity k, so we can immediately rule out
+such cases.
+C. Duplicate checking and simplifications
+Now that we have all possible equations at a given complex-
+ity for a given set of basis functions, we could stop there and
+fit the parameters of each equation to the data. However, this
+would be inefficient as there exist duplicate equations, so it
+is sensible to identify the unique equations and only optimise
+their parameters. We therefore check for the following patterns
+which give duplicate equations:
+• Tree reordering: The trees [+, θ0, x] and [+, x, θ0] give
+the same equation, as we have simply swapped the left
+and right nodes of the ‘+’ operator. This highlights a
+redundancy in the tree notation. We identify all equations
+which are equivalent but whose operators have a different
+ordering in the tree.
+• Simplifications: We also search for functions which
+are mathematically equivalent but expressed in different
+ways. For example, one may generate both the factorised
+and expanded version of a polynomial. We use the
+SYMPY [17] package to convert our function trees into
+symbolic expressions to help identify these cases.
+• Parameter permutations: The functions θ0 + θ1x and
+θ1 + θ0x are distinct for given parameters θ0 and θ1,
+however we wish to fit these parameters to the data
+and thus these will return identical expressions once
+optimised, so should be identified as equivalent. This is
+a special case of reparameterisation invariance.
+• Reparameterisation invariance: Suppose we have two
+functions exp (θ0) ×x and square (θ0) ×x. When opti-
+mised, these will give different values of θ0, however the
+coefficient of x in the function will be the same in both
+cases. Therefore, these should be considered duplicate
+equations, and only one of these needs to be fitted to the
+data.
+• Parameter combinations: If parameters only appear in our
+equations as combinations of other parameters (e.g. θ0 +
+θ1 + x), then these functions can be expressed as trees
+of lower complexity (θ0 + x in our example). Since the
+more complicated version of this function will perform
+worse with respect to all sensible metrics which balance
+simplicity with accuracy, we discard the expression with
+two parameters in favour of the equation with one.
+To perform this duplicate checking, in the current imple-
+mentation we use the SYMPY package to transform our tree
+representations of functions into strings. We initially search for
+all unique strings, then explicitly search for patterns appearing
+in these equations which can be replaced with alternatives
+(e.g. sums, permutations, multiples, products or inverses of
+constants). By performing such substitutions, we are able to
+identify additional duplicates, and we further use SYMPY’s
+expand and factorisation routines to aid this search. This
+procedure is iterated until no new duplicates are found. We
+note that we do not need to find all duplicates, but only
+perform this search to reduce the number of equations we
+must fit to the data. This is the most memory intensive step
+of our method, as storing SYMPY representations of functions
+can be expensive.
+Typically, one would not include integers in the set of
+basis function. However, some equations are more naturally
+expressed if one chooses to include these; for example, one
+would write 2x instead of x+ x. We therefore additionally
+search for sums of equivalent expressions in the generated
+equations and find tree representations where these are writ-
+ten as a constant multiplied by the repeated sub-expression.
+Similarly, when evaluating logarithms and exponentials, one
+may prefer to write exp (4x) to square (square (exp (x))).
+Our duplicate checker also finds such equations (and the
+logarithmic equivalents) and generates new trees containing
+
+--- PAGE 4 ---
+4 IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+multiplication by constants. By design, these equations are
+not unique, however these may be favourable representations
+when functions are compared in Section III.
+D. Numerical parameter optimisation
+Functions up to complexity 10 contain 0-4 free parameters
+θ. The next step is to optimise these parameters to maximise
+the likelihood, L, of the data given the function, for which we
+use the BFGS algorithm [18], [19].
+Any individual run of the BFGS optimiser may converge
+to a local likelihood maximum, or fail to converge at all.
+We therefore repeat the optimisation Niter times with different
+random starting positions, selecting the best result. To reduce
+runtime for functions that are simple to optimise, we end early
+if Nconv iterations of the optimiser give a log Lwithin 0.5 of
+the best solution found so far. The count is reset to 0 if any
+iteration achieves a better log Lthan the best solution so far
+found by at least 2, which we deem to be a different local
+maximum. We select random starting positions from a uniform
+distribution within [0,3] in cases where θ itself is optimised.
+For the examples given in Section IV we choose Niter = 30
+and Nconv = 5.
+We have found these hyperparameter choices to result in
+robust optimisation in the great majority of cases: for example
+for the top-100 functions on the cosmic chronometer dataset
+(see Sec. IV), we find that only 1.7% of repetitions of the
+ˆ
+ˆ
+ˆ
+optimisation procedure produce log(L/
+L) >1 or |θ−
+θ|/
+θ>1
+(for any parameter θ), where hat denotes maximum likelihood
+value. Excluding these, we find a standard deviation in log L
+values of 0.01, which is driven by outliers because then only
+ˆ
+2.5% of repetitions have log(L/
+L) > 10−5. The standard
+ˆ
+ˆ
+deviation of |θ−
+θ|/
+θ is 0.03 (i.e. a 3% shift in the best-
+fit parameter values) while only 4.9% of repetitions have
+ˆ
+ˆ
+|θ−
+θ|/
+θ>10−3. The optimal Niter and Nconv are somewhat
+problem-specific, but may readily be altered by the user in our
+public code release.
+E. Generated Equations
+To quantify the number of functions one should consider
+the impact of the simplification steps employed, we gen-
+erate all possible equations for the set of basis functions
+{x,a,inv,+,−
+,×,÷,pow}up to complexity 10.2 The num-
+ber of equations with a given number of free parameters at
+each complexity are shown in Fig. 2. We show separately the
+number of unique equations, which are the only ones whose
+parameters we need to optimise, and the total number.
+It is immediately clear that the simplification procedures
+implemented in the ESR algorithm dramatically reduces the
+number of functions one needs to consider. The na¨ıve estimate
+of nk functions for n basis functions and k nodes would
+suggest that one should consider approximately 168 million
+functions up to complexity 10. We find only 5.2 million
+of these are valid trees, and 134,234 of these are unique,
+2Note that several of these operators may be constructed from others, e.g.−
+from + and aand inv from pow and a. Including them explicitly reduces the
+complexity of functions containing them, increasing the diversity of equations
+up to a given complexity.
+which is a factor of 1250 smaller than the original estimate.
+Moreover, we only need to optimise functions which contain
+parameters, and thus we must run our optimisation proce-
+dure on only 119,861 functions (1400 times fewer than the
+original estimate). The parameter optimisation step is readily
+achievable for this many functions because it is embarrassingly
+parallelisable: each function is optimised in isolation.
+The functions generated when complexity equals 1 or 2
+are extremely straightforward; at complexity 1, one can only
+generate a constant or the function y= x, and at complexity
+2 one can either have a unary operator acting on x or on a
+constant, the latter of which yields another constant. However,
+by complexity 3 one already has useful physical equations. For
+example, the function θ0/x, which represents the Newtonian
+gravitational potential for a point mass orbiting a spherically
+symmetric body, can be expressed as [÷, θ0, x]. At complexity
+5, one can fit both a straight line ([+, ×, θ0, x, θ1]) and a
+power law ([×, θ0, pow, x, θ1]). As will be discussed further
+in Section IV, at complexity 7 one can add a constant to
+a power law and thus generate a Friedmann equation for a
+universe consisting of a cosmological constant and a perfect
+fluid. A Navarro-Frenk-White (NFW) profile [20] with a free
+outer slope ([÷, θ0, ×, x, pow, +, x, θ1, θ2]) is produced
+at complexity 9, and thus at this complexity one can generate
+functions which have two power law limits. A Cauchy–Lorentz
+(Breit–Wigner)-like distribution is also produced at this com-
+plexity ([÷, θ0, +, pow,−
+, x, θ1, θ2, θ3]), allowing one to fit
+resonances. Of course, with a different set of basis functions
+one would find alternative equations at these complexities;
+however, even with our simple basis set, it is interesting to
+see how many useful physical expressions can be generated
+by complexity 10.
+Up to and including complexity 10, one does not need to
+optimise more than four parameters. It is straightforward to
+show that, if one wants an equation which depends on the
+input variable x, then at complexity k any function containing
+nullary, unary and binary operators cannot contain more than
+⌊(k−1)/2⌋parameters.
+The ESR algorithm is split into two distinct stages; first,
+one calculates all possible functions and attempts to remove
+duplicates, and in the second stage one fits these to the data. If
+one does not wish to change the basis functions, then the first
+step does not need to be rerun when one changes dataset or
+problem considered. Although we make the functions used in
+this work publicly available [21] so one may not need to repeat
+the function generation, for reference, we note that generating
+all equations and identifying duplicates took 46 minutes at
+complexity 10 when run with 196 cores (dual 12-core Xeon 2.2
+GHz CPUs). The computational time is significantly reduced
+at lower complexity; by rerunning the equation generation step
+for different function sets and complexities, we find that the
+time required at complexity cscales approximately as (1.5k)c
+if one uses k basis functions.
+III. MODEL SELECTION BY MINIMUM DESCRIPTION
+LENGTH
+We now require a metric for quantifying the “goodness” of a
+given equation. The simplest choice is of course the likelihood,
+
+--- PAGE 5 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION 5
+Number of parameters: 0 1 2 3 4
+Operator set: {x,a,inv,+,−
+,×,÷,pow}
+Number of Functions
+106
+105
+104
+103
+102
+101
+100
+0
+1 2 3 4 5 6 7 8 9 10
+Complexity
+Fig. 2. The number of trial functions containing p parameters at each
+complexity constructed from the basis functions listed. The solid lines indicate
+the total number of equations, and the dashed lines are the number of unique
+equations identified in the ESR search.
+L, itself, which describes the accuracy with which the equation
+reproduces the data. This is however prone to overfitting, since
+more complex equations will tend to match the data better
+while generalising worse to unseen data. Common statistics for
+tackling overfitting include the Akaike (AIC), Bayesian (BIC)
+and Deviance (DIC) information criteria, which combine the
+maximum-likelihood value with a term that depends on the
+number of free parameters, and the Bayesian evidence which
+assesses the proximity of parameters’ posteriors to their priors.
+We do not adopt a Bayesian perspective here as we consider
+only the maximum-likelihood parameter values, although our
+procedure will naturally penalise parameters that must be
+fine-tuned to match the data well. Aside from the specific
+assumptions that go into the information criteria, their major
+issue is that they account for parametric but not functional
+complexity, making them suitable for numerical but not sym-
+bolic regression. Two functions with an equal number of free
+parameters will have the same AIC, BIC and DIC regardless
+of the operator set used in the functions and the number of
+times operators appear.
+The minimum description length principle (MDL) provides a
+natural framework in which to solve this problem [22]. MDL
+posits that the best functional representation of a dataset is
+the one that compresses it most, so that the fewest units of
+information are needed to communicate the data with the help
+of the function. This is best understood by means of a two-part
+code for conveying the data: first one encodes the functional
+form, then one encodes the residuals of the data points around
+the function’s expectation:
+L(D) = L(H) + L(D|H), (1)
+where L here denotes codelength (not to be confused with
+likelihood L), H is the functional hypothesis and D the data.
+L(D|H) is an accuracy term describing how well the function
+fits the data, and L(H) penalises more complex hypotheses.
+On the two extremes are i) a function which fits the dataset
+perfectly so that L(D|H) = 0 but L(H) is probably very
+large, and ii) the simplest hypothesis “0” which has L(H) = 0
+and L(D|H) = L(D) probably very large. The best equation,
+minimising L(D), will generally be somewhere in the middle.
+MDL is reviewed in [23]–[25].
+Under the Shannon–Fano coding scheme [26], the optimal
+encoding of the residuals has L(D|H) =−log(L(D|ˆ
+θ)),
+where θ are the function’s free parameters and a hat denotes
+the maximum-likelihood points (derived in Section II-D). We
+note that changing the units of the observable will change
+L(D|H) by an additive constant, however, since this constant
+is the same for all models applied to the same data, this
+is unimportant in the context of model comparison. The
+description length of the model, L(H), is composed of a
+functional part and a parameter part. For the functional part,
+if the number of nodes in the function’s tree is k then we
+must transmit k blocks of information, and each one must
+then specify which operator is appearing in that block. If the
+operator set has size n(that is, the function is composed of n
+unique operators), that requires log(n) nats per chunk, so that
+specifying the functional form in total requires klog(n) units
+of information.3 We use the nat as our unit of information, so
+all logs, unless otherwise specified, are base-e.
+Parameters are included in the operator set, but unlike
+the other operators we must also specify their values, which
+requires further information. Assuming that all parameters are
+real numbers (i.e. no simplification for integers or rationals),
+then the ith parameter requires log(|θi|/∆i) + log(2) nats,
+where 1/∆i is the precision to which it is specified and the
+final bit (log(2) nats) specifies the sign.4 We use a codelength
+log(c) for any constant cgenerated in a coefficient or exponent
+by the function simplification process (Section II-C), corre-
+sponding to a natural number representation.5 We note that
+this represents a lower bound on the number of nats required
+to transfer θi or c, since, to be decipherable, the codewords
+used must form a prefix set. Various optimal schemes are
+possible, which require a code length L(c) to transfer the
+natural number c such that log(c) < L(c) < log(c) + R(c),
+where R(c)/log(c) →0 as c →∞[27], but differ in their
+specific values for a given c. Since all optimal solutions have
+log(c) as their leading order term [27], we choose to ignore
+higher order corrections to remain agnostic to the exact prefix
+code utilised. As such, this term penalises parameters slightly
+less than it would need to in practice.
+The total description length is then
+L(D) ≡L(D|H) + L(H) (2)
+ˆ
+=−log(L(
+θ)) + klog(n) + plog(2) +
+log(cj)
+j
++
+p
+i
+log(|ˆ
+θi|/∆i),
+where p is the total number of free parameters. The only
+degrees of freedom here are the ∆i. In keeping with the
+3Note that technically this requires the operator set for each equation to be
+communicated in advance, which would require some information overhead.
+It also uses a coding scheme that treats all operators equally, while a more
+efficient one would prioritise simpler or more common operators.
+4In practice one would have to round up to an integer number of information
+units, but this is unnecessary for our purposes.
+5Negation must therefore be included in the operator list should any
+constant be negative.
+
+--- PAGE 6 ---
+6 IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+∂2θk
+log(∆i), (4)
+MDL principle, we choose these by minimising the right hand
+side of Eq. (2) [22]. Increasing ∆i (i.e. specifying the pa-
+rameter to lower precision) reduces the parameter codelength
+log(|θi|/∆i) but increases the first, log-likelihood term be-
+cause the communicated, rounded value is likely to be further
+from the maximum-likelihood value. Rounding to the nearest
+∆i gives θi a uniform probability in [ˆ
+ˆ
+θi−∆i/2,
+θi + ∆i/2].
+We find what loss this incurs by Taylor-expanding−log(L)
+around its minimum:
+ˆ
+ˆ
+−log(L(
+θ+ d)) ≈−log(L(
+θ)) + 1
+2
+dT I d, (3)
+where di is a uniform random variable in [−∆i/2,∆i/2] and
+I is the Fisher information matrix. This provides an expected
+contribution to the description length
+L(∆) = 1
+2
+⟨Iijdidj⟩−
+ij
+i
+where the 2nd term on the right hand side comes from the
+denominator of the final term in Eq. (2) (the only part that
+depends on ∆i). Since the di are independent of one another,
+⟨Iijdidj⟩= Iii⟨d2
+i⟩δij and we see that only the diagonal
+elements of the Fisher matrix contribute and the parameters’
+contributions decouple. Using that ⟨d2
+i⟩= ∆2
+i/12, we have
+L(∆i) = 1
+Iii∆2
+i−log(∆i), (5)
+24
+which is minimised for ∆i = (12/Iii)1/2. We choose this
+∆i such that the expectation value of L(∆) is minimised
+[22], [28], but note that an alternative common choice is to
+minimise the maximum of this quantity [27]. This difference—
+corresponding to minimisation of an average or worse-case
+description length over possible datasets—is not important for
+our purposes. This implies a total description length
+ˆ
+p
+L(D) =−log(L(
+θ)) + klog(n)−
+2 log(3) (6)
++
+log(cj) +
+p
+j
+i
+1
+2 log(Iii) + log(|ˆ
+θi|),
+which is the quantity we seek to minimise over the function
+set.6
+There may arise cases in which |ˆ
+θi|/∆i < 1 so that the
+maximum-likelihood value of a parameter cannot be distin-
+guished from 0 within the tolerance given by ∆i. Following
+Rissanen [22], in this case we set the parameter to 0, recal-
+culate the likelihood and reduce p by 1. Since this occurs
+precisely in cases where the parameter is poorly distinguished
+from 0 anyway, this generally has little effect on L(D).
+When we assess the tradeoff between simplicity and accu-
+racy, the true tree representation will be important. Instead
+of simply discarding all duplicates found in Section II-C,
+we determine the function which maps the parameters in the
+unique function, φ, to those in the original equation, θ. For
+6Note that we optimise the parameter vector purely for the likelihood.
+This is in general not the same as optimising it for the codelength due
+to the 1
+2 log(Iii) + log(|ˆ
+θi|) term. That alternative procedure is more
+computationally expensive as the full parameter codelength would have to
+be calculated for each step of the optimiser.
+example, equations φ0x and x/θ0 are viewed as duplicate
+equations, so we only need to optimise the first of these. One
+can then use θ0(φ0) = 1/φ0 to obtain the optimal parameter
+value for the second equation.
+During the optimisation step, we compute the observed
+Fisher matrix via finite differences with the NUMDIFFTOOLS
+package [29]. This is done for the unique functions at their
+maximum likelihood points φ=
+ˆ
+φ, which, by the chain rule,
+can be related to a different set of parameters, θ, as
+I(φ)
+ij ≡−
+∂2 log L
+∂φi∂φj φ=
+ˆ
+φ
+(7)
+=−
+∂θℓ
+∂θk
+∂2 log L
+∂log L
+−
+∂φi
+∂φj
+∂θk∂θℓ
+∂φi∂φj
+∂θk θ=
+,
+ˆ
+θ
+where we use the Einstein summation convention. The second
+term is zero by definition at the maximum likelihood point,
+hence, defining the Jacobian for our transformation to be Jij ≡
+∂θi/∂φj we can transform the Fisher matrix as
+I(θ)
+ij ≡−
+∂2 log L
+∂θi∂θj θ=
+ˆ
+θ
+= J−1 T I(φ)J−1
+ij
+. (8)
+For the previous example, this means that I for the expression
+x/θ0 is equal to I for φ0x multiplied byˆ
+φ4
+0.
+MDL is not wedded to the notion that there exists a “true”
+hypothesis which it is the job of the model selection algorithm
+to find. Rather, the principle formalises Occam’s razor by
+seeking to find the most economical description of the data,
+which is typically the one that generalises the best. Thus,
+it is naturally expected that MDL will prefer less simple
+but more accurate functions the more data is available: the
+simplicity terms in Eq. (6) become less important compared
+to the likelihood. This makes model selection based on MDL
+conservative, as one should only hope to recover the generating
+equation when data of sufficient quality and quantity are avail-
+able; otherwise one prefers simpler representations more likely
+to have reasonable extrapolation behaviour. The accuracy and
+simplicity objectives of SR are made commensurable by ex-
+pressing them in terms of bits of information, allowing single-
+objective optimisation and the collapse of the Pareto front into
+the globally optimal solution. If, despite the advantages of
+MDL, an alternative quantification of Occam’s razor is desired,
+this may be readily calculated from the parameter-optimised
+full function set if it depends only on quantities appearing in
+Eq. 6. As an example, the BIC may be derived as a special
+case of the description length [24].
+IV. CASE STUDY – THE COSMIC EXPANSION RATE
+As an example of an application of the ESR algorithm, in
+this section we attempt to determine the expansion rate of the
+Universe near the present-day. In the concordance model of
+cosmology (called ΛCDM for Λ [dark energy] and Cold Dark
+Matter), the universe is homogeneous, isotropic and spatially
+flat on large scales and at late times is composed primarily of
+dark matter and dark energy. The expansion of the Universe
+is completely determined by the Friedmann equation,
+H(a)2
+= H2
+0 (ΩΛ + Ωma−3), (9)
+
+--- PAGE 7 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION 7
+where a is the scale factor of the Universe, H ≡˙a/a is the
+“Hubble parameter” describing the expansion rate, H0 is H
+evaluated at the present time (a = 1) and ΩX =
+8πGρX
+is a
+3H2
+0
+normalised density of component X at the present day. a can
+be equivalently expressed in terms of redshift z describing the
+fractional increase in the wavelength of light emitted at that
+scale factor due to the expansion of the universe as it travels
+to us: a≡1/(1 + z). Defining y(x≡1 + z) ≡(H(z))2, the
+ΛCDM expansion rate can be written
+yΛCDM (x) = θ0 + θ1x3
+, (10)
+with θ0 =
+8πGρΛ
+3 and θ1 =
+8πGρdm
+3 . We can also consider a
+generalisation (“Λfluid”) in which the matter component has
+an arbitrary dependence on the scale factor, implying
+yΛfluid (x) = θ0 + θ1xθ2
+. (11)
+For the basis functions described in Section II-E these are
+complexity-7 functions (+, θ0, ×, θ1, pow, x, 3 or θ2) and
+hence well within the scope of ESR.
+We apply the ESR algorithm using this basis separately to
+a sample of H(z) measurements from cosmic chronometers
+and to measurements of the distances to supernovae of known
+redshift to determine whether Eq. (10) is preferred by the data,
+or whether there exists alternative best-fitting functions. We
+choose a maximum complexity of 10 and a basis operator
+set {x,a,inv,+,−
+,×,÷,pow}. We outline the observational
+data used and the likelihoods employed in Section IV-A,
+and the results are presented and discussed in Section IV-B.
+In Section IV-C we analyse mock cosmic chronometer data
+generated according to ΛCDM, to determine the requirements
+for the MDL principle to select this as the best model. We
+note that SR has previously been applied to cosmological data
+using genetic programming [30]–[37].
+A. Observational data
+1) Cosmic chronometers: Cosmic chronometers [38] use
+stellar populations that evolve passively as standard clocks to
+constraint H(z). In this section we use a sample of 32 cosmic
+chronometer measurements of H(z) from the literature [39]–
+[46], compiled by Moresco et al. [47]. We treat each of these
+measurements as independent and compare to our prediction,
+H(z) = √y, by assuming a Gaussian likelihood,
+1
+log L=−
+2
+i
+(H(zo
+i)−Ho
+i)2
+σ2
++ log 2πσ2
+i
+i , (12)
+where {Ho
+i}are the set of observed Hubble rates at redshifts
+{zo
+i}, each of which has an associated uncertainty σi. For
+simplicity, we will ignore off diagonal terms in the covariance
+(although see [48]).
+2) Type Ia Supernovae: Type Ia supernovae were the first
+objects to provide evidence of an accelerating Universe [49],
+[50], and have thus been used extensively over the last few
+decades to constrain parameters of ΛCDM and its extensions.
+In this work we utilise the Pantheon+ sample of 1590 su-
+pernovae [51] alongside the Cepheid distances provided by
+the SH0ES collaboration [52]. We make use of the publicly
+available (non-diagonal) covariance matrix, Σ, produced as
+part of the Pantheon+ cosmological analysis [53].
+To convert the Hubble parameter we are learning, H(z) =
+√y, to a distance modulus, µo
+i, we will assume a flat universe.
+The luminosity distance, dL, to a supernova at redshift zis then
+dL (z) = (1 + z)
+z
+cdz′
+0
+H(z′), (13)
+where c is the speed of light, and the corresponding distance
+modulus is µ(z) = 5 log10 (dL (z)/10 parsec) and parsec is
+an astronomical unit of distance. This is then compared to the
+observed supernova data using a Gaussian likelihood
+1
+log L=−
+2 (µ(zo)−µo)T Σ−1 (µ(zo)−µo)
+(14)
+1
+−
+2 log (det (2πΣ)),
+where µo and µ(zo) are vectors describing the set of
+µo,µ(zo) for a given supernova. Since Σ is independent of
+y(x), we do not include the final term in our optimisation as
+this adds an arbitrary constant to log L, and thus to L(D).
+B. Results
+Tables I and II show the best-fit ESR equations for the
+cosmic chronometer and Pantheon+ samples respectively. In
+both cases, we observe that the top five functions—ranked
+according to their description lengths—contain only one or
+two parameters, since functions with more parameters require
+more information to specify their values and they require
+trees of higher complexity. For reference, in these tables we
+also show the first appearance of the Friedmann equations
+for cold dark matter (Eq. (10)) and the more general Λfluid
+(Eq. (11)). We find that the solution with a free exponent
+is approximately ΛCDM for both datasets, since θ2 ≈ 3.
+For both datasets we find that Eq. (11) is not preferred by
+the data, but ranks in the top 100 functions, whereas ΛCDM
+performs better, and is in the top 40 functions. The ΛCDM
+equation ranks slightly higher for the Pantheon+ data owing
+to the increased constraining power of the data: the change
+in log L for the Pantheon data between Eq. (11) and the
+MDL function is smaller than for cosmic chronometers. Since
+constants are not included in the operator set this function was
+generated here from the multiplication of three xs and hence
+has complexity 9, rather than 7 which would be the case if it
+were formed from pow (x,3). If we replace the complexity 9
+variant by the complexity 7 one, then the description length
+of the ΛCDM function marginally decreases, improving the
+function’s ranking to 38th and 34th for the cosmic chronometer
+and Pantheon+ data respectively. Although Eq. (11) has a
+larger log Lthan any of the top-5 functions for the Pantheon+
+data, there are 201 functions which perform better than this
+equation when ranked by likelihood.
+Given that we find that a two-component universe is not
+the most economical description of the data, one may wonder
+whether a single-component universe provides a better fit.
+Indeed, the highest ranked function for the cosmic chronome-
+ter data is proportional to the square of 1 + z. This would
+correspond to a universe consisting exclusively of curvature,
+
+--- PAGE 8 ---
+8 IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+however a more appropriate interpretation is that this exponent
+falls between the values of dark matter (a cubic in 1 + z)
+and dark energy (a constant). Similarly, we find that a single
+component universe, y= θ0xθ1, is the 11th highest-ranked
+function for the Pantheon+ data, with θ1 = 1.42. Again, this
+exponent is presumably capturing an “average” contribution
+of the two terms in Eq. (11), but it provides a worse fit
+by a change in log-likelihood of 4.4. Interestingly, although
+containing just a single parameter, we find that a de Sitter
+universe (y= θ0) is severely disfavoured by the data; this
+expansion history ranks 10,058th for the cosmic chronometer
+data and our optimiser fails to converge on a value of θ0 for
+the Pantheon+ sample.
+We see that Eq. (11) has a better accuracy (smaller−log L)
+than any of the top-5 functions, when ranked by description
+length. If instead we order all functions by log-likelihood,
+one finds that Eq. (11) actually performs worse; it is the 829th
+and 202nd most accurate function for the cosmic chronometer
+and Pantheon+ data, respectively. The pure ΛCDM expression
+(Eq. (10)) is ranked even lower; it could not have performed
+better as it is a special case of Eq. (11). This highlights the
+importance of looking at functions off the Pareto front in
+SR: the “truth” (or at least the function for which we have
+the strongest theoretical prior) may not be a Pareto-optimal
+solution.
+When one assesses equations according to the likelihood,
+the five best functions have complexities of either 9 or 10.
+For example, the highest likelihood function for the Pantheon+
+data is
+y(x) = θ1 +
+θx
+1
+θ0−x
+2
+, (15)
+with θ = (1.87,1788.46,1.15). This is significantly more
+complex than the functions selected by MDL and arguably
+harder to interpret, demonstrating the advantage of using
+MDL to choose simple yet accurate functions. Note that
+this problem is exacerbated at higher complexity: one can
+always produce either a better-fitting, or at least equally well-
+fitting, function by adding numbers near 0 or multiplying
+by numbers near 1, increasing the complexity in steps of
+2. As one could anticipate, by making functions arbitrarily
+complex one can improve the fit, however selecting functions
+according the MDL gives a principled and unambiguous way
+of determining what complexity of expression is warranted by
+the data. This can be observed in Fig. 3, where we plot the
+Pareto fronts of the cosmic chronometer and Pantheon+ data,
+comparing both the likelihood and description lengths. As
+one increases complexity, the maximum-likelihood plateaus
+to become approximately constant, whereas the description
+length shows a well-defined minimum at a complexity of 5
+for both datasets. By collapsing the Pareto front into a single
+number (the description length), the task of choosing the best
+function becomes well-defined.
+To gain intuition as to why equations which are not
+Friedmann-like are preferred, in Figs. 4 and 5 we plot the 150
+functions with the smallest description lengths alongside the
+data they are fitted to, and show the residuals with respect to
+ΛCDM. Almost all functions are effectively indistinguishable
+Pareto Front ΛCDM ΛFluid
+Cosmic Chronometers
+∆L(D)
+∆L(D)
+40
+20
+0
+300
+200
+100
+0
+Pantheon+
+15
+10
+5
+0
+30
+20
+10
+0
+|∆ log L|
+|∆ log L|
+4 5 6 7 8 9 10
+Complexity
+Fig. 3. Pareto front of functions generated with the ESR algorithm, compared
+to the cosmic chronometer (upper) and Pantheon+ (lower) data. We show the
+best-fitting functions according the change in the description length, L, and
+the likelihood, L, relative to the corresponding minima, alongside the best-fit
+ΛCDM solutions and a more general Friedmann equation (Eq. (11)).
+1
+for z ≲ 1, where the majority of the data is. To understand
+this, let us first expand Eq. (9), using Ωm0 = 1−ΩΛ0
+yΛCDM (x) = H2
+0 1 + 3Ωm0z+ 3Ωm0z2 + Ωm0z3
+. (16)
+If we now expand the highest ranked function from the
+Pantheon+ data about z= 0,
+y(x) = θ0xx
+= θ0 1 + z+ z2 +
+2
+z3 + O z4
+, (17)
+one sees that, since Ωm0 = 0.315±0.007 ≈1/3 when inferred
+using the cosmic microwave background [54], the Taylor series
+for the ΛCDM and best-fitting function are approximately
+equal up to and including second order, if one identifies
+θ0 = H2
+0 . It is perhaps, therefore, merely a coincidence that
+a one-parameter function can fit the local expansion rate,
+owing to dark matter comprising approximately one third of
+the present-day energy budget of the Universe and having an
+equation of state parameter w= 0.
+At redshifts z≳ 1, we see that the predicted Hubble rate and
+distance moduli diverge rapidly for the different functions, due
+to the lack of data in this regime. By having an analytic expres-
+sion, one can easily identify how these equations will diverge.
+One could therefore combine this analysis with higher-redshift
+probes to more tightly constrain the true Hubble rate, since
+we will no longer be in a regime where the Taylor expansion
+above is valid, and thus the functions identified in this work
+will have very different predictions.
+C. ESR on mock data
+We have observed that current cosmic chronometer and
+supernovae data are not sufficiently constraining to prefer
+ΛCDM over other expansion histories with smaller functional
+and parametric complexities. In this section we investigate
+what one would require in order to recover ΛCDM from a
+cosmic chronometer dataset by analysing mock catalogues.
+
+--- PAGE 9 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION 9
+Rank y(x) / km2s−2Mpc−2 Complexity Parameters θ0 θ1 θ2 Description length
+Residuals1 Function2 Parameter3 Total
+1 θ0x2 5 3883.44 - - 8.36 5.49 2.53 16.39
+2 |θ0|xθ1 3 θ0 |θ1|−x 4 θ0xθ1 5 x2 (θ0 + x) .
+.
+.
+.
+.
+.
+39 θ0 + θ1x3 .
+.
+.
+.
+.
+.
+84 θ0 + θ1xθ2 5 3982.43 5 1414.43 5 3834.51 7 3881.85 .
+.
+.
+.
+.
+.
+9 3164.02 .
+.
+.
+.
+.
+.
+7 3322.96 0.22 - 7.97 0.31 2.03 - 7.57 - 8.35 - - .
+.
+8.36 .
+.
+.
+.
+.
+.
+.
+1481.71 - 7.28 .
+.
+.
+.
+.
+.
+.
+.
+.
+1374.97 3.08 7.27 5.49 6.93 6.93 9.70 .
+.
+.
+12.48 .
+.
+.
+11.27 5.24 5.58 5.08 2.53 .
+.
+.
+3.76 .
+.
+.
+6.52 18.70
+20.08
+20.36
+20.60
+.
+.
+.
+23.51
+.
+.
+.
+25.06
+ˆ
+1
+−log L(
+θ) 2klog(n) + jlog(cj) 3
+−
+p
+2 log(3) + p
+i( 1
+2 log(Iii) + log(|ˆ
+θi|))
+TABLE I
+HIGHEST RANKED FUNCTIONS FOR y(x≡1 + z) = (H(z))2 INFERRED FROM COSMIC CHRONOMETERS USING THE ESR ALGORITHM. THE
+FUNCTIONS ARE ORDERED BY THEIR DESCRIPTION LENGTH, L(D). THE QUOTED PARAMETER VALUES ARE THOSE THAT MAXIMISE THE LIKELIHOOD.
+Rank y(x) / km2s−2Mpc−2 Complexity Parameters θ0 θ1 θ2 Description length
+Residuals1 Function2 Parameter3 Total
+1 θ0xx 5 5345.02 - - 706.18 6.93 5.11 718.22
+2 |θ0|xθ1 3 θ0 |θ1|−x 4 θ0xxθ1 5 |θ0||θ1|x
+.
+.
+.
+.
+.
+.
+37 θ0 + θ1x3 .
+.
+.
+.
+.
+.
+96 θ0 + θ1xθ2 9 5280.11 5 1694.95 7 5378.69 5 1898.47 .
+.
+.
+.
+.
+.
+9 3591.09 .
+.
+.
+.
+.
+.
+7 3280.83 0.16 0.32 0.78 1.14 .
+.
+.
+1773.63 .
+.
+.
+- 705.11 - 701.79 - 702.45 - 701.88 .
+.
+.
+.
+.
+.
+- 701.85 .
+.
+.
+.
+.
+.
+2069.32 2.73 701.64 8.41 10.33 6.98 12.64 .
+.
+.
+8.81 .
+.
+.
+12.19 5.49 6.93 9.70 5.49 .
+.
+.
+12.48 .
+.
+.
+11.27 719.01
+719.05
+719.13
+720.02
+.
+.
+.
+723.13
+.
+.
+.
+725.10
+ˆ
+1
+−log L(
+θ) 2klog(n) + jlog(cj) 3
+−
+p
+2 log(3) + p
+i( 1
+2 log(Iii) + log(|ˆ
+θi|))
+TABLE II
+SAME AS TABLE I, BUT FOR THE PANTHEON+ SUPERNOVAE DATA. THE FRIEDMANN EQUATION IS AGAIN NOT THE OPTIMAL FIT TO THE DATA,
+ALTHOUGH THE DIFFERENCE IN DESCRIPTION LENGTH COMPARED TO THE TOP ESR FUNCTION IS SMALLER THAN FOR COSMIC CHRONOMETERS, DUE
+TO THE GREATER INCREASED CONSTRAINING POWER OF THE SNE.
+8
+7
+6
+5
+4
+3
+2
+1
+0
+L(D)−MDL
+45
+µ(z)
+40
+35
+1.0
+µ(z)−µΛCDM (z)
+0.5
+0.0
+−0.5
+−1.0
+10−2 10−1 100
+z
+Fig. 5. Distance moduli, µ, to Type Ia supernovae in the Pantheon+ catalogue
+(blue points) as a function of redshift, z. We plot the 150 highest ranked
+functions up to complexity 10 inferred using the ESR algorithm and in the
+lower panel we plot the residuals relative to the best-fit ΛCDM prediction.
+300
+H(z) / kms−1Mpc−1
+250
+200
+150
+100
+50
+(H(z)−HΛCDM (z)) / kms−1Mpc−1
+50
+0
+−50
+−100
+10−1 100
+z
+Fig. 4. Hubble parameter, H, as a function of redshift, z, learned using the
+ESR algorithm from cosmic chronometer data (blue points). In the bottom
+panel we subtract the best-fit ΛCDM prediction. We plot the top 150 functions
+up to complexity 10, ranked and coloured by their description length, L(D),
+relative to the minimum, MDL.
+6
+5
+4
+3
+2
+1
+0
+L(D)−MDL
+We begin by drawing Ncc = 32,000 redshifts randomly
+from the range used in Section IV-A1 (corresponding to a
+dataset which is 100 times larger than used here), drawing
+from a uniform distribution in log (1 + z). For each redshift,
+we compute the “true” Hubble expansion rate using Eq. (10)
+and assuming the Planck 2018 cosmology [54]. To convert
+this to an “observed” Hubble parameter, we assume that all
+measurements have the same fractional uncertainty, σH/H,
+and draw these observations from a Gaussian with this width
+and a mean corresponding to the “true” value. Since the mean
+fractional uncertainty of the data used in Section IV-A1 is
+approximately 20 per cent, we consider four different cases
+
+--- PAGE 10 ---
+10 IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+V. DISCUSSION
+(Predicted) Preference for ΛCDM [∆DL]
+6
+4
+2
+0
+−2
+σH/H = 0.01
+σH/H = 0.05
+σH/H = 0.10
+σH/H = 0.20
+101 102 103
+Number of Cosmic Chronometers
+Fig. 6. Change in description length between a ΛCDM expansion history
+and the highest-ranked non-ΛCDM function when applied to mock ΛCDM
+data as a function of number of cosmic chronometers. Any point greater than
+zero finds ΛCDM to be the best function and dashed lines indicate analyses
+where ΛCDM is not in the top two functions. We run the analysis assuming
+different fractional errors, σH/H, on measurements of the Hubble parameter,
+H, which for the observed data used in this work is approximately 0.2.
+σH/H ∈{0.01,0.05,0.10,0.20}to investigate the effect of
+improved precision. We then run the ESR algorithm on these
+data and rank the functions according to the MDL principle.
+Once we have run the analysis at fixed Ncc, we wish to
+convert our results to arbitrary Ncc. Assuming that one obtains
+the same parameters if one changed Ncc, the only terms that
+dependent on Ncc in Eq. (6) are those containing log Land
+Iii. Both of these variables scale linearly with Ncc, allowing
+for a trivial transformation. Note that this introduces a term
+p/2 log Ncc into the description length, which is reminiscent
+of one of the terms in the BIC.
+For cases where ΛCDM ranks as the highest function, we
+compute the difference in description length between Eq. (10)
+and the second best function. Otherwise, we compute the
+difference between ΛCDM and the highest ranked function.
+We plot our findings as a function of Ncc for different σH/H
+in Fig. 6, where all points above zero are cases where we
+would find ΛCDM as the best fitting function. We indicate
+cases where ΛCDM does not lie in the top two functions by
+dashed lines.
+We find that with current observational uncertainties, one
+would require∼ 103 measurements of H in this redshift
+range to have sufficient constraining power for ΛCDM to be
+the best function. It is therefore no surprise that Eq. (10)
+performed so poorly on the observed data, where we only have
+32 data points. However, if one could reduce the observational
+uncertainties by a factor of two, then one only requires a few
+hundred cosmic chronometers for ΛCDM to be recovered. The
+forecast is even more promising if one could measure H to
+within 1 or 5 per cent, since in both cases we see that ΛCDM
+has the MDL, even if one had only ten cosmic chronometers.
+These findings therefore suggest that reducing the observa-
+tional uncertainties on cosmic chronometer measurements is
+more important than increasing the sample size if one wishes
+to discriminate between different expansion histories.
+A. Limitations of ESR
+Before we proceed with a more detailed comparison with
+other, well-established methods of SR, it is useful to briefly
+recap the limitations of our method. Most importantly, it is
+limited to functions of lower complexity than other methods;
+due to its thoroughness it cannot reach complexities ≳10
+for reasonable operator basis sets. Hence, we only consider
+univariate applications in this paper. The larger the basis set,
+the larger the number of possible combinations of functions
+at a fixed complexity and hence the greater the runtime and
+memory requirement of the algorithm. An important part of
+this is the procedure for finding duplicate functions, which is
+essential for making ESR efficient. The procedure is however
+imperfect: we cannot identify every duplicate and hence must
+optimise the parameters of more than just the unique equa-
+tions. Finally, the method is not optimised to find the best
+functions (the functions of lowest description length or those
+on or close to the Pareto front). While we are guaranteed
+to find them (provided that we find the global optima of
+the model parameters), it is only after an exhaustive scan
+is undertaken at each level of complexity. This contrasts (as
+described below) with other deterministic methods which use
+heuristics to increase the probability of finding good functions
+without a complete search.
+B. Comparison with other SR algorithms
+The ESR algorithm systematically searches through all
+possible equations which can be generated from a given set of
+basis functions and represented by trees with a fixed number
+of nodes. This is in contrast to traditional SR methods which
+do not consider all possible equations but rather attempt to
+search stochastically through the space of functions. Since a
+key goal of SR is interpretability, one typically does not want
+to produce highly complex functions, making an exhaustive
+search of function space feasible. We have found that the
+L(D) minimum for both the cosmic chronometer and Pan-
+theon+ datasets is at complexity 5, showing that even real
+datasets with up to 1590 points can have optimal functional
+representations well within the scope of ESR according to
+MDL.
+In the event that one did desire a symbolic expression
+with high complexity, then one would have to utilise one
+of these probabilistic methods. The necessity (or not) of this
+does not need to be estimated a priori but can be determined
+empirically from ESR: if a minimum of the description length
+is reached within the complexity range accessible to ESR then
+it is unlikely that further improvement is possible at higher
+complexity. (In principle there may be local minima in L(D),
+but we do not find this to be a common occurrence.) Other
+algorithms have a generally unknown probability of failure
+(not finding the true optimal function in a reasonable amount
+of time) that is an unknown function of their hyperparameters,
+and thus it is important to be able to benchmark these
+methods. By calculating the true Pareto front explicitly at
+low complexity, ESR allows the user to evaluate different
+stochastic methods on their dataset; if the SR algorithm cannot
+
+--- PAGE 11 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION find the true MDL function or Pareto front at low complexity,
+results at higher complexity are unlikely to be trustworthy.
+Similarly, once one has chosen a SR algorithm, the results of
+applying ESR to the data could be useful in hyperparameter
+optimisation or in genetic programming by initialising with a
+starting population of well-fitting functions.
+Usually one only discusses the optimal solution or set of
+Pareto-optimal solutions when considering SR, as this is what
+traditional SR algorithms are designed to find. Although, in
+principle, genetic programming can provide the full population
+which it has found and its evolutionary history, common
+implementations (e.g. PYSR) discard functions which do not
+lie on the Pareto front. A clear advantage of ESR is the ability
+to find all functions and their corresponding likelihoods and
+description lengths. Not only does this allow us to quantify
+the uncertainty on our prediction in a rigorous and complete
+way—particularly useful when extrapolating beyond the range
+of the training set—but we can now propagate uncertainties
+on the functional form of equations alongside the uncertainties
+on their parameters when making new predictions. This can
+be achieved by performing functional integrals, weighting
+each function by the exponential of the negative description
+length. Such an analysis could be performed using equations
+generated in stochastic searches, although in that case one
+would not have an exhaustive set and hence may be missing
+low-description-length solutions.
+We reiterate that, for our case studies, the equations given in
+Tables I and II do not necessarily give the “true” cosmological
+expansion rate, but are merely the most economical descrip-
+tions of the data. Having an exponent of 1+zmay be theoreti-
+cally unfavourable, however the “function prior” term of ESR
+(klog(n)) depends only on the number of nodes and basis
+operators and not on how “physically reasonable” they are.
+One may therefore want to investigate the impact on different
+priors on function space, e.g. by applying theoretical priors
+in post-processing. An advantage of ESR over traditional
+algorithms is that, given the ESR algorithm generates and fits
+all possible equations, one only needs to run the optimisation
+once; one can easily reweight or remove equations according
+to different criteria without having to rerun the equation search
+or parameter optimisation. Of course, if one decided to use
+a different loss then one would have to rerun the parameter
+optimisation.
+In Section III we derived an expression (Eq. (6)) from
+the description length (Eq. (2)) of a model which naturally
+combines the accuracy with the parametric and structural
+complexity of a function into a single summary, which one
+should optimise to determine which equation is preferred by
+the data. This statistic incorporates the features one would
+expect should be in such a criterion: models with lower
+accuracy, more parameters and more nodes are all punished.
+Other SR codes tend to consider only a subset of these features
+in their selection procedure. For example, PYSR considers
+the derivative of the logarithm of the loss with respect to
+the complexity; however Eq. (6) suggests differentiating with
+respect to the logarithm of complexity is more appropriate.
+In AIFEYNMAN the description lengths of real numbers are
+calculated with a free parameter precision, 1/∆i, which scales
+11
+the parameter part of L(D) and hence leads to essentially
+arbitrary values. Their choice for 1/∆i, 2−30, greatly penalises
+real numbers relative to integers or rationals. It is better
+motivated to select the precisions per parameter according
+to the Fisher information. The MDL principle stands alone
+from the function generation part of ESR as a model selection
+algorithm, and we recommend that an implementation along
+the lines of Eq. (6) be incorporated into all SR algorithms.
+This is not however to say that the quantification of model
+complexity has not been extensively studied in the literature
+(e.g. [55]–[58]). In particular, a potential limitation of MDL
+is that it uses purely structural (genotypic) as opposed to
+behavioural (phenotypic) complexity and therefore allows for
+highly nonlinear behaviour such as discontinuous derivatives
+[15]. Incorporating a penalisation term for the order of non-
+linearity [59] could rectify this in cases where smoothness
+is important. We note that MDL was first applied to genetic
+programming by [60], where it was used to quantify the
+goodness-of-fit of decision trees in a classification context.
+Deterministic methods have also been previously designed
+for symbolic regression (e.g. [61]–[63]). A common strategy
+is to start from a very simple set of basis functions and then
+consider all possible ways of adding to the functions’ trees to
+increase the complexity. To expedite the process, functions to
+expand may be prioritised according to their quality (accuracy
+and/or simplicity). This affords a deterministic search through
+function space towards higher complexity along pathways of
+well-fitting functions, controlled by hyperparameters such as
+the relative weighting of accuracy and simplicity [62]. If
+a given route comes to appear unpromising, expanding it
+further may acquire lower priority than trying expansions in a
+different region of function space instead. Thus, given enough
+time these algorithms would explore all possible functions,
+analogously to ESR. Normally the goal for these deterministic
+methods—and their advantage—is to reach good functions
+quickly and then terminate the search, rather than evaluate the
+space systematically as in the case of ESR. We note, however,
+that there will always exist cases where the heuristics used to
+expedite the search are counterproductive. Exhaustive scanning
+obviously does not suffer from this “no free lunch” [64]
+problem. Further advantages of ESR are that it is not iterative
+so is much more efficiently parallelisable, and that it does not
+have reduced probability of evaluating functions qualitatively
+dissimilar to high-quality functions found previously. This
+helps to discover substantially novel solutions and prevents
+the algorithm becoming stuck trying to improve sub-optimal
+solutions with noisy data (a problem reported by [62]). We also
+consider different functions to [62]: they limit the amount of
+operator nesting and increase complexity through the addition
+of new terms, whereas we can reach higher complexity through
+either addition of new terms or nesting.
+C. Benchmarking ESR against other algorithms
+For a more quantitative comparison between SR algorithms,
+we use the univariate benchmark dataset feynman_I_6_2a
+[65], [66] from the Penn Machine Learning Benchmarks7
+7https://github.com/EpistasisLab/pmlb
+
+--- PAGE 12 ---
+12 dataset, as used in the SRBench8 competition. This dataset
+consists of 105 data points generated from an unknown func-
+tion with zero observational error. We therefore compare the
+algorithms by the mean square error (MSE) of the functions
+they produce, rather than the MDL since without uncertainties
+there is no likelihood. We compare ESR against PYSR [13],
+[14], DATAMODELER [67], FFX [68] and QLATTICE [69]. We
+run PYSR and DATAMODELER with the same basis functions
+as in Section IV for 10 hours on 24 cores (dual 12-core Xeon
+2.2 GHz CPUs), although we find the same results if we run
+the algorithms for only 5 hours. We use the default settings
+for all codes (including parameter optimisation strategies), but
+with batching turned on for PYSR (as recommended for this
+number of points) and we combine results from using a max-
+imum edge number of three, four or ten for QLATTICE. Since
+DATAMODELER uses a different definition of complexity to
+us, we output the Pareto layers containing at least 20% of best
+functions it finds and recompute complexity for these to find
+the best Pareto front according to our definition. We also apply
+this procedure to all models produced by QLATTICE.
+The Pareto front found by the different methods is plotted
+in Fig. 7. By construction, ESR has found the best solution
+at each complexity, whereas the other algorithms are able
+to match this at low complexity, but typically converge to
+subsidiary optima at higher complexity, with MSEs which can
+be many orders of magnitude worse than found with ESR. The
+best-fit ESR function at complexity 7 is
+y= θ1θx2
+0 , (18)
+with θ= (0.60653063,0.39894231), and all functions on the
+Pareto front at higher complexity also take this form. Upon
+closer inspection, one finds that θ0 ≈1/√e and θ1 ≈1/√2π
+(with differences of O(10−8)), providing the insight to try a
+standard Gaussian. This yields MSE = 3 ×10−33 and hence
+we conclude that we have discovered the generating function.
+We note that the only reason we do not match this MSE is due
+to the finite precision of the numerical optimisers, but this is
+a customisable property of the optimisers and not a limitation
+of ESR itself.
+DATAMODELER was able to produce a comparable MSE to
+the best found by ESR, but only at a much higher complexity.
+Examination of this function shows that it is not a Gaussian
+and hence provides no insight into the true generating function:
+it is merely a complicated fitting function. We verified that no
+other algorithm returned a function with the correct form and
+that re-optimising parameters using the method described in
+Section II-D produces insignificant changes to the MSE.
+For ESR, we find that we can use slightly relaxed settings
+compared to the defaults of Section II-D, Niter = 5, Nconv =
+2 and a reduced function walltime limit of 1 s, and achieve
+practically identical results. Including function generation, this
+had a run time of∼150 CPU hours, which is significantly less
+than we allocated for DATAMODELER and PYSR (240 CPU
+hours). If instead one used the precomputed functions, then
+one would only require 33 CPU hours with these settings. As
+mentioned above, halving the run time for DATAMODELER
+8https://cavalab.org/srbench/competition-2022/
+IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+MSE
+10−2
+10−5
+10−8
+10−11
+10−14
+10−17
+ESR
+PySR
+DataModeler
+FFX
+QLattice
+1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 46 47 48 49 50
+Complexity
+Fig. 7. Pareto front of solutions found by different SR algorithms for
+the feynman_I_6_2a benchmark dataset. By construction, ESR finds the
+optimum solution at a given complexity, whereas other methods have an
+unknown (high) probability of failing to find this. The vertical dashed line
+indicates a break in the x-axis.
+and PYSR does not change the results. This indicates that
+either these algorithms have converged (which is problematic
+as they have converged to the wrong answer) or that more time
+is required to converge, which is already longer than ESR.
+This benchmark test highlights the advantages of an exhaus-
+tive search; if one only ran the non-exhaustive algorithms, one
+would have no way of knowing that there exists such a simple
+function which can fit the data very accurately. Although one
+could run a hyperparameter search to improve the results of the
+other algorithms (adding significantly to the runtime), it would
+remain unclear whether the true optimum had been found.
+We reach similar conclusions using noisy data. We ran
+PYSR with the same configuration as above to determine
+the Pareto front for the cosmic chronometer dataset (Sec-
+tion IV-A1), attempting to find the same function as ESR
+and using the same likelihood (Eq. (12)). PYSR is able to
+obtain the true Pareto front up to and including complexity
+6, but achieves little improvement beyond that. ESR is able
+to find solutions with a log Lof up to 2.0 smaller than the
+PYSR function at complexity 7-10. Again, we find practically
+identical results if we run PYSR for 5 or 10 hours, suggesting
+it has practically converged.
+D. Future directions
+We now briefly discuss possible future developments of
+the algorithm we propose here. To begin with, for simplicity,
+we focused on univariate functions but, inevitably, we will
+want to consider multivariate functions. Such an extension is
+conceptually straightforward although will face the problem
+of increased number of functions at a given complexity.
+In the future one may want to consider higher complexity
+functions. The main bottleneck is the task of finding dupli-
+cates; we have used the SYMPY package which requires a large
+amount of memory once one exceeds O 106 functions. Fur-
+thermore, SYMPY fails to find duplicates in many situations.
+It makes sense, then to develop a simpler, custom symbolic
+manipulation package with a particular focus on improving the
+duplicate finding procedure along the lines of [62], [70].
+Previous deterministic SR methods reach higher complexity
+without a complete scan of function space. ESR could provide
+a way to increase the efficiency of these searches by initialising
+
+--- PAGE 13 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION them at much higher complexity where a greater range of
+model behaviour is possible. This would reduce the risk of
+failing to find high-quality functions that are qualitatively
+different from the best-fitting very simple ones. Another
+possibility is to use the complete knowledge of functional
+parameter space achieved by ESR to assign probabilities to the
+possible transformations in the priority queue for expanding
+them towards higher complexity. This would allow both the
+functions to expand and the transformations to apply to be
+learnt from the data, which should expedite the discovery of
+good new functions.
+Another potential improvement is in the method for re-
+moving duplicate equations. While were able to cull 97 per
+cent of possible functions by considering the topology of tree
+representations, we find that only up to 26 per cent of the
+remaining functions are unique. One may therefore wonder
+whether there is a more economic notation one could exploit
+with fewer redundancies.
+Furthermore, when we optimise parameters we do not
+attempt preferentially to find integers or rational numbers over
+floats. Since such parameters could be encoded with fewer nats
+than floats, there could exist functions with shorter description
+lengths than the ones we consider. One way of doing this is
+if one could “snap” floating-point parameters to integers. The
+Fisher matrix calculated as part of the parameter codelength
+provides a natural way to do this by determining which
+integers or rationals are close enough to the best-fit float not
+to degrade the likelihood significantly. One may also wish to
+prioritise certain irrational numbers which commonly appear
+in physics (e.g. π, e or √2), e.g. by defining corresponding
+custom nullary operators.
+Our approach has privileged no class of function, which may
+be thought of as a uniform prior over functional parameter
+space (given the predefined operator set and the klog(n)
+penalisation term). However, it may be possible to exploit
+symmetries in functions to reduce the description length, or to
+prefer Hamiltonian or Lagrangian systems. This would favour
+equations more likely to be found in physics and improve
+convergence on datasets possessing such features.
+Finally, in this work we have only considered the maximum
+likelihood values of parameters. Although the Fisher matrix
+term of Eq. (6) prefers parameters which achieve a good fit
+to data across a wider range of parameter space, it may be
+preferable to consider a more Bayesian approach. This would
+involve using the Bayesian evidence instead of the maximum
+likelihood in Eq. (6), and thus would marginalise over the
+uncertainties in the parameters; we leave a complete analysis
+for future work. We note, however, that in [15] we show how
+explicit Bayesian inference using the lowest description length
+functions may be used to determine the posterior predictive
+distributions of physically interesting quantities and hence
+evaluate the probabilities of competing classes of models.
+VI. CONCLUSION
+Symbolic Regression (SR) is a class of inherently inter-
+pretable machine-learning methods which learn the analytic
+expressions that accurately describe data. The conventional
+13
+approach to this problem involves a stochastic search through
+parameter space, through e.g. genetic programming, reinforce-
+ment learning or by searching for symmetries in the data,
+to produce a Pareto front of viable solutions which balance
+simplicity with accuracy. Such techniques have a generally
+unknown probability of failing to obtain the best solution,
+and little effort has gone into comparing the objectives of
+simplicity and accuracy to obtain the optimal equation.
+In this work we have introduced a novel approach to
+SR—Exhaustive Symbolic Regression (ESR)—which aims to
+address both of these issues. First, motivated by the relative
+simplicity of the functions which tend to be selected by
+SR algorithms, we eliminate the risk of failing to obtain
+the optimal solution by explicitly considering all possible
+functions at a given complexity (defined as the number of
+nodes in the tree representation of a function) made from a
+given operator set. Although this problem scales exponentially
+with complexity, by considering the topology of valid trees
+and applying simplification procedures to identify duplicate
+functions, we find that we can reduce the number of functions
+one needs to fit to the data to a feasible number, which is a
+factor of∼1400 smaller than the na¨ıve expectation. Second,
+we derive a statistic (Eq. (6)) which combines the likelihood
+and Fisher matrix with the parametric and structural complex-
+ities of a function into a single number describing the amount
+of information that must be communicated to specify the data
+with the help of the function. The minimum description length
+principle asserts that the function minimising this number
+provides the optimal description of the data. In this way, we
+collapse the Pareto front into a one-dimensional ranking and
+thus remove the ambiguity associated with model selection
+in dual-objective SR algorithms (although of course the full
+Pareto front may be considered in ESR if desired). As a
+demonstration of our method, we reconstruct the (square of
+the) Hubble parameter as a function of redshift from both
+cosmic chronometers and the Pantheon+ sample of Type Ia
+supernovae.
+We publicly release our code and the equations generated
+in this work [21]. Although we considered one set of basis
+functions in our analysis, this can be trivially modified to
+generate the appropriate function set for a given analysis.
+For example, in our companion paper [15] we apply our
+method to learn the functional form of the Radial Acceleration
+Relation of galaxy dynamics, and, motivated by previous
+fitting formulae, add square, exp and √·to our basis set.
+The equations generated in that paper are also made publicly
+available [21].
+Automated discovery of symbolic expressions from data
+provides easily understood and readily usable descriptions of
+complex physical processes, and can even discover fundamen-
+tal physical laws. It is therefore imperative that the model
+generation and selection algorithms of SR score equations in
+a rigorous and well-motivated way. By meeting this challenge,
+the ESR framework improves the prospects of SR to become
+a key method for data analysis.
+
+--- PAGE 14 ---
+14 IEEE TRANSACTIONS ON EVOLUTIONARY COMPUTATION
+DATA AVAILABILITY
+We make available the ESR code (https://github.com/
+DeaglanBartlett/ESR) and function sets generated in this work
+[21]. The cosmic chronometer data used in Section IV-A1
+can be found in Table 1 of Moresco et al. [47]. The su-
+pernova data described in Section IV-A2 was taken from
+the publicly released Pantheon+ catalogue (https://github.com/
+PantheonPlusSH0ES/DataRelease). Other data may be shared
+on request to the corresponding authors.
+ACKNOWLEDGEMENTS
+We thank D. Bacon, A. Constantin, M. Cranmer, M.
+Figueiredo, G. Gregori, T. Harvey, J. Jasche, L. Kam-
+merer, M. Kotanchek, G. Kronberger, A. Lukas, B. Wandelt
+and T. Yasin for useful inputs and discussion. We thank
+J. Patterson for smoothly running the Glamdring Cluster
+hosted by the University of Oxford. DJB is supported by
+the Simons Collaboration on “Learning the Universe” and
+was supported by STFC and Oriel College, Oxford. HD is
+supported by a Royal Society University Research Fellow-
+ship (grant no. 211046). This project has received fund-
+ing from the European Research Council (ERC) under the
+European Union’s Horizon 2020 research and innovation
+programme (grant agreement No 693024), STFC and the
+Beecroft Trust. This work used the DiRAC Complexity and
+DiRAC@Durham facilities, operated by the University of
+Leicester IT Services and Institute for Computational Cos-
+mology, which form part of the STFC DiRAC HPC Facility
+(www.dirac.ac.uk). This equipment is funded by BIS National
+E-Infrastructure capital grants ST/K000373/1, ST/P002293/1,
+ST/R002371/1 and ST/S002502/1, STFC DiRAC Operations
+grant ST/K0003259/1, and Durham University and STFC
+operations grant ST/R000832/1. DiRAC is part of the Na-
+tional E-Infrastructure. This work used the ASTROPY [71],
+MATPLOTLIB [72], MPI4PY [73], MPMATH [74], NETWORKX
+[75], NUMDIFFTOOLS [29], NUMPY [76], PANDAS [77], [78],
+SCIPY [79] and SYMPY [17] packages. For the purpose of open
+access, the authors have applied a Creative Commons Attri-
+bution (CC BY) licence to any Author Accepted Manuscript
+version arising.
+REFERENCES
+[1] A. M. Turing, “I.—COMPUTING MACHINERY AND INTELLI-
+GENCE,” Mind, vol. LIX, no. 236, pp. 433–460, 10 1950. [Online].
+Available: https://doi.org/10.1093/mind/LIX.236.433
+[2] E. David, Genetic Algorithms in Search, Optimization and Machine
+Learning. Addison-Wesley, 1989.
+[3] R. Haupt and S. Haupt, Practical genetic algorithms, 2nd ed. Wyley,
+2004.
+[4] P. Lemos, N. Jeffrey, M. Cranmer, S. Ho, and P. Battaglia, “Redis-
+covering orbital mechanics with machine learning,” arXiv e-prints, p.
+arXiv:2202.02306, Feb. 2022.
+[5] R. Sutton and A. Barto, Reinforcement Learning, second edition:
+An Introduction, ser. Adaptive Computation and Machine Learning
+series. MIT Press, 2018. [Online]. Available: https://books.google.co.
+uk/books?id=sWV0DwAAQBAJ
+[6] S.-M. Udrescu and M. Tegmark, “AI Feynman: A physics-inspired
+method for symbolic regression,” Science Advances, vol. 6, no. 16, p.
+eaay2631, Apr. 2020.
+[7] S.-M. Udrescu, A. Tan, J. Feng, O. Neto, T. Wu, and M. Tegmark,
+“AI Feynman 2.0: Pareto-optimal symbolic regression exploiting graph
+modularity,” arXiv e-prints, p. arXiv:2006.10782, Jun. 2020.
+[8] D. Wadekar, L. Thiele, J. C. Hill, S. Pandey, F. Villaescusa-Navarro,
+D. N. Spergel, M. Cranmer, D. Nagai, D. Angl´es-Alc´azar, S. Ho,
+and L. Hernquist, “The SZ flux-mass (Y-M) relation at low halo
+masses: improvements with symbolic regression and strong constraints
+on baryonic feedback,” arXiv e-prints, p. arXiv:2209.02075, Sep. 2022.
+[9] R. A. Sunyaev and Y. B. Zeldovich, “The Observations of Relic
+Radiation as a Test of the Nature of X-Ray Radiation from the Clusters
+of Galaxies,” Comments on Astrophysics and Space Physics, vol. 4, p.
+173, Nov. 1972.
+[10] A. M. Delgado, D. Wadekar, B. Hadzhiyska, S. Bose, L. Hernquist, and
+S. Ho, “Modelling the galaxy-halo connection with machine learning,”
+MNRAS, vol. 515, no. 2, pp. 2733–2746, Sep. 2022.
+[11] F. Miniati and G. Gregori, “Learning transport processes with machine
+intelligence,” Scientific Reports, vol. 12, p. 11709, Jul. 2022.
+[12] W. La Cava, P. Orzechowski, B. Burlacu, F. Olivetti de Franc¸a, M. Vir-
+golin, Y. Jin, M. Kommenda, and J. H. Moore, “Contemporary Symbolic
+Regression Methods and their Relative Performance,” arXiv e-prints, p.
+arXiv:2107.14351, Jul. 2021.
+[13] M. Cranmer, A. Sanchez-Gonzalez, P. Battaglia, R. Xu, K. Cranmer,
+D. Spergel, and S. Ho, “Discovering symbolic models from deep
+learning with inductive biases,” NeurIPS 2020, 2020.
+[14] M. Cranmer, “Pysr: Fast & parallelized symbolic regression in
+python/julia,” Sep. 2020. [Online]. Available: http://doi.org/10.5281/
+zenodo.4041459
+[15] H. Desmond, D. J. Bartlett, and P. G. Ferreira, “On the functional form
+of the radial acceleration relation,” arXiv e-prints, p. arXiv:2301.04368,
+Jan. 2023.
+[16] B. K. Petersen, M. Landajuela, T. N. Mundhenk, C. P. Santiago,
+S. K. Kim, and J. T. Kim, “Deep symbolic regression: Recovering
+mathematical expressions from data via risk-seeking policy gradients,”
+arXiv e-prints, p. arXiv:1912.04871, Dec. 2019.
+[17] A. Meurer et al., “Sympy: symbolic computing in python,” PeerJ
+Computer Science, vol. 3, p. e103, Jan. 2017. [Online]. Available:
+https://doi.org/10.7717/peerj-cs.103
+[18] C. G. BROYDEN, “The Convergence of a Class of Double-rank
+Minimization Algorithms 1. General Considerations,” IMA Journal of
+Applied Mathematics, vol. 6, no. 1, pp. 76–90, 03 1970. [Online].
+Available: https://doi.org/10.1093/imamat/6.1.76
+[19] R. Fletcher, “A new approach to variable metric algorithms,” The
+Computer Journal, vol. 13, no. 3, pp. 317–322, 01 1970. [Online].
+Available: https://doi.org/10.1093/comjnl/13.3.317
+[20] J. F. Navarro, C. S. Frenk, and S. D. M. White, “A Universal Density
+Profile from Hierarchical Clustering,” ApJ, vol. 490, no. 2, pp. 493–508,
+Dec. 1997.
+[21] D. J. Bartlett, H. Desmond, and P. G. Ferreira, “Exhaustive
+symbolic regression function sets,” Nov. 2022. [Online]. Available:
+https://doi.org/10.5281/zenodo.7339113
+[22] J. Rissanen, “Modeling by shortest data description,” Automatica,
+vol. 14, no. 5, pp. 465–471, 1978. [Online]. Available: https:
+//www.sciencedirect.com/science/article/pii/0005109878900055
+[23] P. Gr¨unwald and T. Roos, “Minimum Description Length Revisited,”
+arXiv e-prints, p. arXiv:1908.08484, Aug. 2019.
+[24] P. Grunwald, The Minimum Description Length Principle. MIT Press,
+2007.
+[25] A. D. Lanterman, “Schwarz, wallace, and rissanen: Intertwining
+themes in theories of model selection,” International Statistical
+Review, vol. 69, no. 2, pp. 185–212, 2001. [Online]. Available: https:
+//onlinelibrary.wiley.com/doi/abs/10.1111/j.1751-5823.2001.tb00456.x
+[26] T. M. Cover and J. A. Thomas, Elements of Information Theory, 2nd ed.
+Wiley, 1991.
+[27] J. Rissanen, “A Universal Prior for Integers and Estimation by Minimum
+Description Length,” The Annals of Statistics, vol. 11, no. 2, pp. 416 –
+431, 1983. [Online]. Available: https://doi.org/10.1214/aos/1176346150
+[28] C. S. Wallace and D. M. Boulton, “An Information Measure for
+Classification,” The Computer Journal, vol. 11, no. 2, pp. 185–194, 08
+1968. [Online]. Available: https://doi.org/10.1093/comjnl/11.2.185
+[29] P. A. Brodtkorb and J. D’Errico, “numdifftools 0.9.11,” https://github.
+com/pbrod/numdifftools, Aug. 2015.
+[30] C. Bogdanos and S. Nesseris, “Genetic algorithms and supernovae type
+Ia analysis,” J. Cosmology Astropart. Phys., vol. 2009, no. 5, p. 006,
+May 2009.
+[31] S. Nesseris and A. Shafieloo, “A model-independent null test on the
+cosmological constant,” MNRAS, vol. 408, no. 3, pp. 1879–1885, Nov.
+2010.
+[32] S. Nesseris and J. Garc´ıa-Bellido, “A new perspective on dark energy
+modeling via genetic algorithms,” J. Cosmology Astropart. Phys., vol.
+2012, no. 11, p. 033, Nov. 2012.
+
+--- PAGE 15 ---
+BARTLETT et al.: EXHAUSTIVE SYMBOLIC REGRESSION [33] D. Sapone, E. Majerotto, and S. Nesseris, “Curvature versus distances:
+Testing the FLRW cosmology,” Phys. Rev. D, vol. 90, no. 2, p. 023012,
+Jul. 2014.
+[34] R. Arjona, “Machine learning meets the redshift evolution of the CMB
+temperature,” J. Cosmology Astropart. Phys., vol. 2020, no. 8, p. 009,
+Aug. 2020.
+[35] R. Arjona and S. Nesseris, “What can machine learning tell us about the
+background expansion of the Universe?” Phys. Rev. D, vol. 101, no. 12,
+p. 123525, Jun. 2020.
+[36] ——, “Hints of dark energy anisotropic stress using machine learning,”
+J. Cosmology Astropart. Phys., vol. 2020, no. 11, p. 042, Nov. 2020.
+[37] G. Alestas, L. Kazantzidis, and S. Nesseris, “Machine learning con-
+straints on deviations from general relativity from the large scale
+structure of the Universe,” arXiv e-prints, p. arXiv:2209.12799, Sep.
+2022.
+[38] R. Jimenez and A. Loeb, “Constraining Cosmological Parameters Based
+on Relative Galaxy Ages,” ApJ, vol. 573, no. 1, pp. 37–42, Jul. 2002.
+[39] M. Moresco, “Raising the bar: new constraints on the Hubble parameter
+with cosmic chronometers at z ˜2.” MNRAS, vol. 450, pp. L16–L20,
+Jun. 2015.
+[40] M. Moresco, L. Pozzetti, A. Cimatti, R. Jimenez, C. Maraston, L. Verde,
+D. Thomas, A. Citro, R. Tojeiro, and D. Wilkinson, “A 6% measurement
+of the Hubble parameter at z˜0.45: direct evidence of the epoch of cosmic
+re-acceleration,” J. Cosmology Astropart. Phys., vol. 2016, no. 5, p. 014,
+May 2016.
+[41] A. L. Ratsimbazafy, S. I. Loubser, S. M. Crawford, C. M. Cress,
+B. A. Bassett, R. C. Nichol, and P. V¨ais¨anen, “Age-dating luminous red
+galaxies observed with the Southern African Large Telescope,” MNRAS,
+vol. 467, no. 3, pp. 3239–3254, May 2017.
+[42] D. Stern, R. Jimenez, L. Verde, M. Kamionkowski, and S. A. Stanford,
+“Cosmic chronometers: constraining the equation of state of dark energy.
+I: H(z) measurements,” J. Cosmology Astropart. Phys., vol. 2010, no. 2,
+p. 008, Feb. 2010.
+[43] J. Simon, L. Verde, and R. Jimenez, “Constraints on the redshift
+dependence of the dark energy potential,” Phys. Rev. D, vol. 71, no. 12,
+p. 123001, Jun. 2005.
+[44] N. Borghi, M. Moresco, and A. Cimatti, “Toward a Better Understanding
+of Cosmic Chronometers: A New Measurement of H(z) at z 0.7,” ApJ,
+vol. 928, no. 1, p. L4, Mar. 2022.
+[45] C. Zhang, H. Zhang, S. Yuan, S. Liu, T.-J. Zhang, and Y.-C. Sun, “Four
+new observational H(z) data from luminous red galaxies in the Sloan
+Digital Sky Survey data release seven,” Research in Astronomy and
+Astrophysics, vol. 14, no. 10, pp. 1221–1233, Oct. 2014.
+[46] M. Moresco et al., “Improved constraints on the expansion rate of
+the Universe up to z ˜1.1 from the spectroscopic evolution of cosmic
+chronometers,” J. Cosmology Astropart. Phys., vol. 2012, no. 8, p. 006,
+Aug. 2012.
+[47] ——, “Unveiling the Universe with emerging cosmological probes,”
+Living Reviews in Relativity, vol. 25, no. 1, p. 6, Dec. 2022.
+[48] M. Moresco, R. Jimenez, L. Verde, A. Cimatti, and L. Pozzetti, “Setting
+the Stage for Cosmic Chronometers. II. Impact of Stellar Population
+Synthesis Models Systematics and Full Covariance Matrix,” ApJ, vol.
+898, no. 1, p. 82, Jul. 2020.
+[49] A. G. Riess et al., “Observational Evidence from Supernovae for an
+Accelerating Universe and a Cosmological Constant,” AJ, vol. 116, no. 3,
+pp. 1009–1038, Sep. 1998.
+[50] S. Perlmutter et al., “Measurements of Ω and Λ from 42 High-Redshift
+Supernovae,” ApJ, vol. 517, no. 2, pp. 565–586, Jun. 1999.
+[51] D. Scolnic et al., “The Pantheon+ Analysis: The Full Dataset and Light-
+Curve Release,” arXiv e-prints, p. arXiv:2112.03863, Dec. 2021.
+[52] A. G. Riess et al., “A Comprehensive Measurement of the Local Value
+of the Hubble Constant with 1 km s−1 Mpc−1 Uncertainty from the
+Hubble Space Telescope and the SH0ES Team,” ApJ, vol. 934, no. 1,
+p. L7, Jul. 2022.
+[53] D. Brout et al., “The Pantheon+ Analysis: Cosmological Constraints,”
+arXiv e-prints, p. arXiv:2202.04077, Feb. 2022.
+[54] P. Collaboration, “Planck 2018 results. VI. Cosmological parameters,”
+A&A, vol. 641, p. A6, Sep. 2020.
+[55] G. F. Smits and M. Kotanchek, Pareto-Front Exploitation in Symbolic
+Regression. Boston, MA: Springer US, 2005, pp. 283–299. [Online].
+Available: https://doi.org/10.1007/0-387-23254-0 17
+[56] M. Kommenda, A. Beham, M. Affenzeller, and G. Kronberger, “Com-
+plexity Measures for Multi-objective Symbolic Regression,” arXiv e-
+prints, p. arXiv:2109.00238, Sep. 2021.
+[57] Q. Chen, B. Xue, and M. Zhang, “Rademacher complexity for enhancing
+the generalization of genetic programming for symbolic regression,”
+IEEE Transactions on Cybernetics, vol. 52, no. 4, pp. 2382–2395, 2022.
+15
+[58] G. F. Bomarito, P. E. Leser, N. C. M. Strauss, K. M. Garbrecht,
+and J. D. Hochhalter, “Bayesian model selection for reducing bloat
+and overfitting in genetic programming for symbolic regression,” in
+Proceedings of the Genetic and Evolutionary Computation Conference
+Companion, ser. GECCO ’22. New York, NY, USA: Association
+for Computing Machinery, 2022, p. 526–529. [Online]. Available:
+https://doi.org/10.1145/3520304.3528899
+[59] E. J. Vladislavleva, G. F. Smits, and D. den Hertog, “Order of nonlinear-
+ity as a complexity measure for models generated by symbolic regression
+via pareto genetic programming,” IEEE Transactions on Evolutionary
+Computation, vol. 13, no. 2, pp. 333–349, 2009.
+[60] H. Iba, H. De Garis, and T. Sato, “Genetic programming using a min-
+imum description length principle,” Advances in genetic programming,
+vol. 1, pp. 265–284, 1994.
+[61] T. Worm and K. Chiu, “Prioritized grammar enumeration: Symbolic
+regression by dynamic programming,” in Proceedings of the 15th
+Annual Conference on Genetic and Evolutionary Computation, ser.
+GECCO ’13. New York, NY, USA: Association for Computing
+Machinery, 2013, p. 1021–1028. [Online]. Available: https://doi.org/10.
+1145/2463372.2463486
+[62] L. Kammerer, G. Kronberger, B. Burlacu, S. M. Winkler, M. Kommenda,
+and M. Affenzeller, “Symbolic Regression by Exhaustive Search: Re-
+ducing the Search Space Using Syntactical Constraints and Efficient
+Semantic Structure Deduplication,” arXiv e-prints, p. arXiv:2109.13895,
+Sep. 2021.
+[63] D. Rivero and E. Fernandez-Blanco, “A New Deterministic Technique
+for Symbolic Regression,” arXiv e-prints, p. arXiv:1908.06754, Aug.
+2019.
+[64] D. Wolpert and W. Macready, “No free lunch theorems for optimization,”
+IEEE Transactions on Evolutionary Computation, vol. 1, no. 1, pp. 67–
+82, 1997.
+[65] R. S. Olson, W. La Cava, P. Orzechowski, R. J. Urbanowicz, and J. H.
+Moore, “Pmlb: a large benchmark suite for machine learning evaluation
+and comparison,” BioData Mining, vol. 10, no. 1, p. 36, Dec 2017.
+[Online]. Available: https://doi.org/10.1186/s13040-017-0154-4
+[66] J. D. Romano, T. T. Le, W. La Cava, J. T. Gregg, D. J. Goldberg,
+P. Chakraborty, N. L. Ray, D. Himmelstein, W. Fu, and J. H. Moore,
+“Pmlb v1.0: an open source dataset collection for benchmarking machine
+learning methods,” arXiv preprint arXiv:2012.00058v2, 2021.
+[67] Evolved Analytics LLC. Data Modeler 9.5.1. Evolved analytics LLC.
+URL: www.evolved-analytics.com; 2021.
+[68] T. McConaghy, FFX: Fast, Scalable, Deterministic Symbolic Regression
+Technology. New York, NY: Springer New York, 2011, pp. 235–260.
+[Online]. Available: https://doi.org/10.1007/978-1-4614-1770-5 13
+[69] K. Ren´e Broløs, M. Vieira Machado, C. Cave, J. Kasak, V. Stentoft-
+Hansen, V. Galindo Batanero, T. Jelen, and C. Wilstrup, “An Ap-
+proach to Symbolic Regression Using Feyn,” arXiv e-prints, p.
+arXiv:2104.05417, Apr. 2021.
+[70] B. Burlacu, L. Kammerer, M. Affenzeller, and G. Kronberger, “Hash-
+Based Tree Similarity and Simplification in Genetic Programming for
+Symbolic Regression,” arXiv e-prints, p. arXiv:2107.10640, Jul. 2021.
+[71] T. A. Collaboration, “The Astropy Project: Building an Open-science
+Project and Status of the v2.0 Core Package,” AJ, vol. 156, p. 123, Sep.
+2018.
+[72] J. D. Hunter, “Matplotlib: A 2d graphics environment,” Computing in
+Science & Engineering, vol. 9, no. 3, pp. 90–95, 2007.
+[73] L. Dalcin and Y.-L. L. Fang, “mpi4py: Status update after 12 years of
+development,” Computing in Science & Engineering, vol. 23, no. 4, pp.
+47–54, 2021.
+[74] F. Johansson et al., mpmath: a Python library for arbitrary-
+precision floating-point arithmetic (version 0.18), December 2013,
+http://mpmath.org/.
+[75] A. A. Hagberg, D. A. Schult, and P. J. Swart, “Exploring network
+structure, dynamics, and function using networkx,” in Proceedings of
+the 7th Python in Science Conference, G. Varoquaux, T. Vaught, and
+J. Millman, Eds., Pasadena, CA USA, 2008, pp. 11 – 15.
+[76] C. R. Harris et al., “Array programming with NumPy,” Nature,
+vol. 585, no. 7825, pp. 357–362, Sep. 2020. [Online]. Available:
+https://doi.org/10.1038/s41586-020-2649-2
+[77] T. pandas development team, “pandas-dev/pandas: Pandas,” Feb. 2020.
+[Online]. Available: https://doi.org/10.5281/zenodo.3509134
+[78] Wes McKinney, “Data Structures for Statistical Computing in Python,”
+in Proceedings of the 9th Python in Science Conference, St´efan van der
+Walt and Jarrod Millman, Eds., 2010, pp. 56 – 61.
+[79] P. Virtanen et al., “SciPy 1.0: Fundamental Algorithms for Scientific
+Computing in Python,” Nature Methods, vol. 17, pp. 261–272, 2020.

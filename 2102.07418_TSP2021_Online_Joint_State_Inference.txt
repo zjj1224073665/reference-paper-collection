@@ -1,0 +1,1990 @@
+DOI: 10.1109/TSP.2021.3095709 ©2021 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any
+current or future media, including reprinting/republishing this material for advertising or promotional purposes, creating new collective works, for resale or
+redistribution to servers or lists, or reuse of any copyrighted component of this work in other works.
+1
+Online Joint State Inference and Learning of
+Partially Unknown State-Space Models
+Anton Kullberg, Isaac Skog, Senior Member, IEEE, Gustaf Hendeby, Senior Member, IEEE
+Abstract—A computationally efﬁcient method for online joint
+state inference and dynamical model learning is presented.
+The dynamical model combines an a priori known, physically
+derived, state-space model with a radial basis function expansion
+representing unknown system dynamics and inherits properties
+from both physical and data-driven modeling. The method uses
+an extended Kalman ﬁlter approach to jointly estimate the
+state of the system and learn the unknown system dynamics,
+via the parameters of the basis function expansion. The key
+contribution is a computational complexity reduction compared
+to a similar approach with globally supported basis functions.
+By using compactly supported radial basis functions and an
+approximate Kalman gain, the computational complexity is
+considerably reduced and is essentially determined by the support
+of the basis functions. The approximation works well when the
+system dynamics exhibit limited correlation between points well
+separated in the state-space domain. The method is exempliﬁed
+via two intelligent vehicle applications where it is shown to:
+(i) have competitive system dynamics estimation performance
+compared to the globally supported basis function method, and
+(ii) be real-time applicable to problems with a large-scale state-
+space.
+Index Terms—Kalman ﬁlters, System identiﬁcation, Computa-
+tional complexity
+I. INTRODUCTION
+S
+TATE estimation is a fundamental problem in many areas,
+such as robotics, target tracking, economics, etc. For a
+general nonlinear state-space model, typical techniques used in
+state estimation include Bayesian ﬁlters such as the extended
+Kalman ﬁlter (EKF), unscented Kalman ﬁlter (UKF) or the
+particle ﬁlter (PF) [1]. Fundamental to these techniques is the
+speciﬁcation of a state-space model (SSM), which describes
+the dynamics of the underlying system and how the state of
+the system relates to the observations. These models can be
+broadly classiﬁed into three different categories: white-box
+(physically derived), gray-box (semi-physical) and black-box
+(non-physical) models. Black-box models generally do not
+assume any prior knowledge of the system. One particular
+issue with black-box models is that their generalization prop-
+erties outside training regions is not known. Thus, black-box
+A. Kullberg, I. Skog and G. Hendeby are with the Department of
+Electrical Engineering, Division of Automatic Control, Link¨oping Univer-
+sity, Link¨oping, SE-58183, Sweden (E-mail: {anton.kullberg, isaac.skog,
+gustaf.hendeby}@liu.se).
+This
+paper
+has
+supplementary
+downloadable
+material
+available
+at
+https://ieeexplore.ieee.org, provided by the author. The material includes a
+derivation of the motion model used in the second numerical example. This
+material is 8 MB in size.
+This work was partially supported by the Wallenberg AI, Autonomous
+Systems and Software Program (WASP) funded by the Knut and Alice
+Wallenberg Foundation.
+models may not be suited for operation critical applications.
+On the other hand, white-box modeling use domain-speciﬁc
+knowledge to derive a model based on the physical properties
+of the system. For instance, in the case of vehicle tracking,
+constant velocity or coordinated turn models are commonly
+used as ﬁrst-order physical models to describe the vehicle
+dynamics [2]. These ﬁrst-order physical models summarize
+any unknown behavior as white process noise, which leads to
+a state estimation bias [3].One way to overcome the problems
+with white-box and black-box models is to use a gray-box
+modeling approach and combine the ﬁrst-order physical model
+with a generic black-box model and try to learn (identify)
+a more reﬁned model on-the-ﬂy. Such a model is nearly as
+ﬂexible as black-box models, yet can still guarantee minimum
+performance outside training regions when used for state
+estimation.
+One way of constructing such a gray-box model is to
+augment a physically derived SSM with a black-box model
+structure. The black-box model augmentation can be chosen
+in a variety of ways; for instance, as a Gaussian process
+(GP) [4], [5], as a basis function (BF) expansion [6], or as
+a neural network. Henceforth, we shall refer to these models
+as SSM+GP, SSM+BF, etc. Another, highly related gray-box
+model, is the Gaussian process state-space model (GPSSM),
+which was recently developed for joint state inference and
+system identiﬁcation [7]–[10]. In the GPSSM, both the state
+dynamics and observation model are viewed as separate GPs
+and are learned jointly. Further, prior system information can
+be included in the state-space model as a known term [11]–
+[13].
+The use of a GP model is attractive because of its non-
+parametric nature. However, since it uses all of the accumu-
+lated data during learning and inference, it is in practice still
+necessary to parameterize it to be able to use it efﬁciently.
+Particularly, the computational complexity of the standard
+GP is O(N 3) and O(N 2) during learning and inference,
+respectively, where N is the number of data points. Further,
+the storage complexity is O(N 2). One way of reducing the
+complexity is to split the GP input into smaller, assumed
+independent, regions and ﬁt a separate GP per region, such as
+in [14], [15]. In those cases, it becomes important to handle the
+boundaries of the regions and it is not completely clear how to
+choose the shape and size of the regions. Another alternative
+is to parametrize the GP with inducing points, see e.g., [16],
+[17]. This is a way of summarising the accumulated function
+observations in a set of discrete points, thereby bounding
+the computational complexity during learning and inference.
+The computational complexity then drops to O(NM 2) and
+arXiv:2102.07418v3  [eess.SY]  9 Jul 2021
+
+2
+O(M 2) for learning and inference, respectively, where M is
+the number of inducing points. Further, the storage complexity
+is reduced to O(MN +M 2). Hence, to see any major beneﬁt,
+the number of inducing points, M should be much smaller
+than N [16]. Essentially all of [7]–[10] use inducing point
+approaches to reduce the computational burden of the GP.
+A related approach is the SSM+BF model, which instead
+parametrizes the unknown function using a BF expansion. In
+the limit, i.e., when the number of basis functions goes to
+inﬁnity, these two function representations are equivalent, un-
+der certain conditions, and share many properties. Particularly,
+[11]–[13] use a regularized BF expansion that can be viewed
+as a SSM+GP model. The beneﬁt of using a BF expansion
+is that it offers an intuitive appeal with regard to function
+approximation and is easy to include in the state-space model.
+However, in its standard formulation, it still suffers from the
+same computational issues as the SSM+GP methods. Recently,
+[13] extended the GPSSM inference framework in [11] to an
+online setting and used the method to estimate lateral tire-
+friction in real-time. However, [13] was focused on limited
+state-spaces, such that the function expansion requires only
+a limited amount of basis functions (< 100). The common
+limitation of the standard SSM+BF and SSM+GP models, is that
+all of the parameters of the GP or BF expansion are required
+for each prediction/update step of the ﬁltering algorithms that
+are applied to them. This effectively limits the methods to
+problems where the number of inducing points/basis functions
+can be kept less than a few thousand. Hence, they are not
+suitable when the bandwidth or the support of the function to
+be learned grows.
+Therefore, in this paper, a scalable online method for joint
+state inference and the system identiﬁcation of SSM+BF gray-
+box models is presented. By using basis functions with a
+limited support the method is able to handle models with
+large-scale state-spaces. The connection between the suggested
+SSM+BF model and the SSM+GP model is highlighted. Further,
+the computational complexity of performing state inference
+and model learning with the suggested SSM+BF model using
+an extended Kalman ﬁlter is analyzed. The performance of
+the suggested SSM+BF model and inference framework is
+demonstrated using two intelligent vehicle applications.
+II. PROBLEM FORMULATION
+A general gray-box SSM with partially unknown state dy-
+namics is given by
+xk+1 = fk
+
+xk, uk, wk, gk(xk, uk)
+
+(1a)
+yk = hk(xk, uk, ek).
+(1b)
+Here, xk and yk denotes the unknown system state and obser-
+vations at time k, respectively. Further, uk is a known input
+to the system. Moreover, wk and ek denote the process and
+observation noise, respectively. The process and observation
+noises are assumed to be mutually independent white noise
+processes with covariance matrices Qk and Rk, respectively.
+The functions fk and hk, which specify the state dynamics
+and the observation model, are chosen a priori, and are
+here assumed to be differentiable. Lastly, gk is an unknown
+function, dependent on the state xk and the known input uk,
+which is to be inferred from data. Further, depending on how
+the function fk is chosen, gk can be interpreted in different
+ways. For instance, if fk is chosen as a constant velocity
+(CV) model [2], gk represents the system acceleration, see
+Section V-A. Moreover, note that gk could be additive or
+multiplicative and could affect but a subset of xk.
+Data from a single system allows the identiﬁcation (learn-
+ing) of the unknown function gk. However, data from multiple
+systems, whose dynamics depend on gk, is often available.
+For instance, ships sailing in certain regions are all inﬂuenced
+by the same currents, neighboring buildings are all affected
+by the same winds, and road vehicles traversing the same
+road network are all subject to the same road conditions.
+Hence, a particularly interesting application of the model (1)
+is when collaborative learning of gk is possible. It is also
+worth mentioning that, within this paper, explicit references
+to several systems have been omitted for notational brevity.
+A. Basis Function Expansion
+As previously mentioned, the function gk can be modeled
+in a variety of ways. Here, it is modeled as a basis function
+expansion, i.e.,
+[gk]j = (φj
+k)⊤θj
+k
+j = 1, . . . , J
+(2)
+where [gk]j denotes the j:th component of gk. Further,
+φj
+k =
+
+φj
+1
+. . .
+φj
+nj
+θ
+⊤
+,
+θj
+k =
+
+θj
+k,1
+. . .
+θj
+k,nj
+θ
+⊤
+,
+where φj
+i = φj
+i(xk, uk) is the i:th basis function correspond-
+ing to component j of gk and θj
+k,i is the weight of this basis
+function at time k. Moreover, the dependence of gk on xk and
+uk is solely through the basis functions φj
+i. Lastly, nj
+θ denotes
+the number of basis functions used to represent component j
+of gk.
+The basis function expansion (2) is closely related to the GP
+representation of gk. With a Gaussian prior on the weights,
+θj
+0 ∼N(0, σ2
+j I), [gk]j will correspond to a GP with kernel
+κj(x, x′) = σ2
+j
+nj
+θ
+X
+i=1
+φj
+i(x)φj
+i(x′),
+(3)
+if the basis functions φj
+i are such that the matrix
+Kj = σ2
+j
+
+
+φj
+1(x)φj
+1(x′)
+. . .
+φj
+1(x)φj
+nj
+θ(x′)
+...
+...
+...
+φj
+nj
+θ(x)φj
+1(x′)
+. . .
+φj
+nj
+θ(x)φj
+nj
+θ(x′)
+
+
+(4)
+is at least positive semi-deﬁnite. Here, x and x′ are two data
+points, see, e.g., [18]. Particularly, if the basis function is
+chosen as a Gaussian, i.e.,
+φj
+i(x) = exp
+ 
+−(x −ξj
+i )2
+2l2
+!
+,
+(5)
+
+3
+with center ξj
+i ∈Ξ, where Ξ is the set of all ξj
+i , and scaling
+parameter l. Then, if Ξ is a regular, equally-spaced grid,
+the basis function expansion will correspond to a GP with
+a standard squared exponential kernel as the number of basis
+functions nj
+θ →∞[18].
+The basis function expansion can, in other words, be seen
+as a parametrization of a GP. The main difference between
+the approaches is what is being “learned.” In an inducing
+point approach, function values are learned whereas in a
+basis function expansion, basis function weights are learned.
+Regardless of the semantic differences, both of the approaches
+suffer from the same problems, which primarily concern a
+restrictive computational complexity. Henceforth, we shall
+focus on the basis function expansion (2) and begin with
+casting the problem of learning (identifying) the function gk
+into a state estimation problem. Thereafter, we will present a
+method to reduce the computational complexity.
+To that end, form the augmented state vector and process
+noise vector
+xe
+k =
+ x⊤
+k
+θ⊤
+k
+⊤
+we
+k =
+ w⊤
+k
+´w⊤
+k
+⊤,
+(6)
+where
+θk =
+ (θ1
+k)⊤
+· · ·
+(θJ
+k )⊤⊤.
+Then, the model described by (1) and (2) can be written as
+xe
+k+1 = f e
+k(xe
+k, uk, we
+k)
+(7a)
+f e
+k ≜
+fk(xk, uk, wk, Φkθk)
+θk + ´wk
+
+,
+(7b)
+where
+Φk = diag
+ (φ1
+k)⊤
+· · ·
+(φJ
+k)⊤
+,
+and ´wk is a white process noise with covariance matrix Σk,
+that allows gk to change over time and is assumed to be
+independent of wk and ek. Hence, the problem of learning
+the function gk has been cast into a state estimation problem,
+and both the states xk and function gk can be inferred
+simultaneously.
+B. Computational Complexity
+Focusing on the model deﬁned by (1) and (7), the com-
+putational complexity of standard state estimation algorithms
+is in the order of O(d3) or more [19], where d is the
+dimension of the state vector. Hence, nothing has yet been
+gained in terms of computational complexity, thus leaving
+the problem of handling models in which the function gk
+varies quickly or has a large support, unsolved. To simplify the
+forthcoming discussion about how the computation complexity
+can be reduced, we will focus on estimating the states of
+(7) using an EKF. This because (i) the EKF is one of the
+most commonly used nonlinear ﬁltering approaches, and (ii)
+the EKF is a computationally efﬁcient approximation of the
+general recursive Bayesian ﬁlter, which ﬁts well into the
+focus of computational efﬁciency here. Noteworthy is that
+the linearizations in the EKF may cause problems with highly
+nonlinear systems and particularly if the function gk being
+learned is highly nonlinear in the states xk. In such cases,
+it may be necessary to substitute the proposed EKF for a
+marginalized PF, as in [11], [13], or some type of linear
+regression Kalman ﬁlter, such as the UKF [20], or the S2KF
+[21]. Even though the complexity reduction method presented
+next is not directly applicable to these cases, large parts of it
+can be used.
+The EKF propagates the ﬁrst two moments in each iteration
+and hence, only the mean vector ˆxe and covariance matrix P,
+need to be stored, deﬁned as
+ˆxe
+k =
+ˆxk
+ˆθk
+
+= E
+xk
+θK
+
+(8a)
+Pk = E[(xe
+k −ˆxe
+k)(xe
+k −ˆxe
+k)⊤].
+(8b)
+If an EKF is directly designed based upon model (7), the
+ﬁlter has a computational complexity of O((ne
+x)3), where
+ne
+x = dim(xe
+k). However, using the fact that the weights θ
+are modeled as a random walk process, the computational
+complexity can be reduced. By using this structure for the
+time update, the prediction mean is given by
+ˆgk|k =
+ I ⊗φ⊤
+k (ˆxk|k)
+ ˆθk|k ≜Φk(ˆxk|k)ˆθk|k
+(9a)
+ˆxk+1|k = fk(ˆxk|k, uk+1, wk+1, ˆgk|k)
+(9b)
+ˆθk+1|k = ˆθk|k.
+(9c)
+Further, the predictive covariance is given by
+Pk+1|k =
+"
+Pxx
+k+1|k
+Pxθ
+k+1|k
+Pθx
+k+1|k
+Pθθ
+k+1|k
+#
+= FkPk|kF∗
+k + Qe
+k
+=
+Fx
+Fθ
+0
+I
+ "
+Pxx
+k|k
+Pxθ
+k|k
+Pθx
+k|k
+Pθθ
+k|k
+# Fx
+⊤
+0
+Fθ
+⊤
+I
+
++
+Qk
+0
+0
+Σk
+
+(10)
+which can be written as
+Pxx
+k+1|k = FxPxx
+k|kFx
+⊤+ FxPxθ
+k|kFθ
+⊤
++ FθPθx
+k|kFx
+⊤+ FθPθθ
+k|kFθ
+⊤+ Qk
+(11a)
+Pxθ
+k+1|k = FxPxθ
+k|k + FθPθθ
+k|k
+(11b)
+Pθx
+k+1|k = (Pxθ
+k+1|k)⊤
+(11c)
+Pθθ
+k+1|k = Pθθ
+k|k + Σk.
+(11d)
+Here,
+Fk ≜∇xef e
+k =
+∇xfk
+∇θfk
+0
+I
+
+≜
+Fx
+Fθ
+0
+I
+
+.
+(12)
+Inspecting (9)–(11), the main computational burden in the time
+update is related to (11), and more speciﬁcally, the update of
+Pxx in (11a), where the complexity of the product FθPθθFθ
+⊤
+is in the order of O(nxn2
+θ +n2
+xnθ) < O((ne
+x)3). Further, after
+a measurement, the corrected mean is given by
+ˆxk|k = ˆxk|k−1 + Kx
+k(yk −Hx
+kˆxk|k−1)
+(13a)
+ˆθk|k = ˆθk|k−1 + Kθ
+k(yk −Hx
+kˆxk|k−1),
+(13b)
+and the corresponding covariance update, in the less com-
+monly used Joseph’s form, is given by
+Pk|k = (I −KkHk)Pk|k−1(I −KkHk)⊤+ KkRK⊤
+k . (14)
+
+4
+Here,
+Hk ≜∇xe
+k|khk(ˆxk|k, uk, ek) =
+Hx
+k
+0
+(15a)
+Sk ≜Rk + Hx
+kPxx
+k|k−1Hx
+k
+⊤
+(15b)
+Kx
+k ≜Pxx
+k|k−1Hx
+k
+⊤Sk
+−1
+(15c)
+Kθ
+k ≜Pθx
+k|k−1Hx
+k
+⊤Sk
+−1,
+(15d)
+where (15a) follows from the independence between hk and
+θk. The covariance update in (14) can also be written in its
+separate components as
+Pxx
+k|k = (I −Kx
+kHx
+k)Pxx
+k|k−1(I −Kx
+kHx
+k)⊤+ Kx
+kRkKx
+k
+⊤
+(16a)
+Pxθ
+k|k = (I −Kx
+kHx
+k)Pxx
+k|k−1(−Kθ
+kHx
+k)⊤
++ (I −Kx
+kHx
+k)Pxθ
+k|k−1 + Kx
+kRkKθ
+k
+⊤
+(16b)
+Pθx
+k|k = (Pxθ
+k|k)⊤
+(16c)
+Pθθ
+k|k = Pθθ
+k|k−1 + Kθ
+kHx
+kPxx
+k|k−1Hx
+k
+⊤Kθ
+k
+⊤
+−Kθ
+kHx
+kPxθ
+k|k−1 −Pθx
+k|k−1Hx
+k
+⊤Kθ
+k
+⊤+ Kθ
+kRkKθ
+k
+⊤.
+(16d)
+Note that (14) and (16) are guaranteed to be positive semi-
+deﬁnite regardless of the choice of gain Kk, which shall be
+of importance later.
+From (13)–(16), it is clear that the main computational com-
+plexity of the measurement update is related to (16d), which
+is in the order of O(nθn2
+y + n2
+θny), where ny is the size of
+the observation vector y. Speciﬁcally, products involving both
+Kθ
+k and Kθ
+k
+⊤are the culprits, e.g., the product Kθ
+kRkKθ
+k
+⊤.
+If it is (reasonably) assumed that nθ ≫nx and nθ ≫ny,
+the computational complexity is thus approximately O(n2
+θ).
+Even though this is a substantial reduction in computational
+complexity, it is still prohibitive if nθ is large.
+The main computational burden is caused by the basis
+functions φ. Assume that the basis functions have global
+support, i.e., φ(x)̸ = 0, ∀x, which could be, for instance,
+the Gaussian basis function (5). Essentially, this means that
+regardless of x, all of the basis functions will be non-zero and
+are required in both the time update and measurement update
+of the EKF. In particular, the matrices Pθx, Pxθ and Pθθ will
+be dense. The naive solution would be to decrease nθ to yield
+a tractable complexity for the problem at hand. However, if
+the domain of g is large, then nθ needs to be large to cover the
+entire domain. Similarly, if g varies quickly in regard to the
+input, then nθ needs to be large enough to accurately represent
+the function. This leads to a conundrum as nθ needs to be
+small enough to remain with a tractable algorithm, yet also
+large enough to represent complex functions. Hence, with a
+globally supported basis function, there is a trade-off between
+computational complexity and the types of functions g can
+represent.
+To reduce the complexity of learning g and estimating the
+state xk, we seek a basis function φ so that only a few of the
+basis function weights θ need to be used at each ﬁlter step.
+In the following section, we present a basis function, which
+fulﬁlls this criterion. We now restrict the basis functions φj
+i to
+the family of radial basis functions (RBFs) [22], as they are
+universal approximators [23]. It does simplify the discussion,
+but we stress that it is possible to use other basis functions
+and reach similar conclusions.
+III. COMPUTATIONAL COMPLEXITY REDUCTION USING
+COMPACT BASIS FUNCTIONS
+The computational complexity is largely caused by the
+number of basis functions nθ. In particular, the problem is
+that, given a set of globally supported basis functions, all of
+the basis functions need to be evaluated in each time step, since
+xk depends on the entire θk (recall gk = Φkθk). If, instead,
+xk, at every time instant, only depended on a subset of θk,
+only a few weights would need to be updated in each step
+of the ﬁltering algorithm. This restricts the possible choice
+of basis function to those with compact support, i.e., basis
+functions which are only non-zero on a subset of X, where
+xk ∈X. Let ˜nθ be the number of non-zero basis functions at
+any time k. Then, if ˜nθ ≪nθ, the computational complexity
+can be greatly reduced.
+A. Basis Functions with Compact Support
+In the family of RBFs, a number of basis functions have
+compact support [18], [22], i.e.,
+∃c,
+s.t.
+φj
+i(xk) = 0,
+if
+rj
+k,i = ∥xk −ξj
+i ∥> c.
+(17)
+These basis functions are commonly referred to as compactly
+supported radial basis functions (CSRBFs). CSRBFs have been
+studied extensively in many different scientiﬁc disciplines, for
+instance, the geostatistical community [24], [25]. They have
+also been used in ensemble Kalman ﬁlters for atmospheric
+data assimilation [26], [27]. In the geostatistical community,
+CSRBFs have mainly been used for data interpolation, where
+the choice of basis function is of great importance in recov-
+ering the “true” function exactly. As alluded to before, in
+the context of this paper, the choice is important only for
+the interpretability as a GP and in general, the choice can
+be made more freely. Further, smoothness and continuous
+differentiability are convenient and sometimes necessary. For
+instance, if a standard EKF is used, differentiability is required.
+Hence, we shall restrict ourselves to Wendland functions [28],
+which have been shown to be positive deﬁnite, up to some
+dimension d. Thus, with Wendland basis functions and a Gaus-
+sian prior on the weights, the basis function representation
+can be interpreted as a GP. Further, the Wendland functions
+have been shown to be of minimal degree, as well as being
+continuously differentiable both at the origin and the cut-off
+radius c.
+In the remainder of the paper, φ is chosen as the particular
+Wendland function
+φj
+i(rj
+k,i) = (1 −rj
+k,i)6
++(35(rj
+k,i)2 + 18rj
+k,i + 3)/3,
+(18)
+where (·)+ = max(0, ·). Clearly, φj
+i(rj
+k,i) ≡0 if rj
+k,i ≥1. To
+get a larger or smaller support, rj
+k,i can be scaled appropriately.
+Henceforth, rj
+k,i is assumed to be scaled by 1/α, which, for
+e.g., α = 2, increases the support by a factor two. Lastly,
+the CSRBF (18), is positive deﬁnite in d = 2 and 4 times
+continuously differentiable [28].
+
+5
+By considering any function which satisﬁes (17), the dy-
+namics of xk will now depend on just a few of the basis
+functions at every time instance k. Let
+Aj
+k(xk) ∈R˜nj
+θ×nj
+θ
+be a matrix-valued function that takes xk as input and produces
+an indicator matrix such that only the active, or non-zero, basis
+functions and weights remain (i.e., the products Aj
+kφj
+k, Aj
+kθj
+k
+contain only non-zero basis functions and the corresponding
+weights). Moreover, note that the products produce a vector
+of size ˜nj
+θ. The expansion (2) can then be rewritten as
+[gk]j = (Aj
+kφj
+k)⊤Aj
+kθj
+k = (φj
+k)⊤(Aj
+k)⊤Aj
+kθj
+k.
+(19)
+Now, if ˜nj
+θ ≪nj
+θ, the computational complexity is greatly
+reduced, since only these weights are needed in the recursions
+of the ﬁlter. Note that Aj
+k is time-varying, as is ˜nj
+θ. Hence,
+the number of active basis functions varies over time, but is
+bounded from above. If the set of basis function centers Ξ is
+assumed to be a regular grid, the upper bound on the number of
+active basis functoins is completely determined by the density
+of Ξ, as well as the support of the basis functions. For an
+RBF expansion to be viable in large scale online applications,
+there are a few more things one needs to consider. First of
+all, the size and density of the grid of basis functions needs
+to be chosen in such a way that the entire state-space region
+of interest is covered. In the CSRBF case, one also needs to
+consider the scaling factor α, i.e., the support of the basis
+functions. This is application-speciﬁc and the parameters can
+be found via maximum likelihood estimation, see e.g. [29],
+or they can be manually selected based on expert knowledge.
+Further, in the CSRBF case, one needs to consider how long
+spatial correlations to capture, as the support determines how
+long correlations that can be represented.
+In [29], multiple grids with varying resolution and scaling
+parameters were considered to capture both short-range and
+long-range correlations. However, in a real-time scenario, the
+approach taken there is prohibitive, as all of the resolutions are
+active simultaneously, and thus, the computational complexity
+is still restrictive. Another multi-resolution basis function ex-
+pansion was considered in [30], where the multiple resolutions
+were instead used to vary the ﬁneness of the grid. In this paper,
+we shall focus on manually selected grid resolutions and leave
+adaptivity or multi-resolution for future research. There are
+also a few more nuanced aspects to making the expansion
+real-time applicable, which we shall discuss next.
+B. Finding Necessary Basis Functions
+Assuming that the basis function expansion uses RBFs
+with compact support, how can Aj
+k be determined? The
+na¨ıve approach is to calculate the basis function values and
+remove any that are identically 0. If nj
+θ is large, this might
+prove to be computationally prohibitive. Instead, consider the
+special case when Ξ is a Cartesian grid (i.e., decomposes as
+Ξ = Ξ1 × Ξ2 × · · · × ΞP , where Ξp are the center coordinates
+Ξ1
+Ξ2
+RBF
+CSRBF
+Fast CSRBF
+Fig. 1: Basis functions used in the description of gk(xk) when considering
+a grid Ξ1, Ξ2 = [0, 4] and xk = [2, 2]T . Blue dots are for the global RBF
+description. The orange dots indicate the active (non-zero) basis functions in
+the CSRBF description of gk(xk). The dots within the black square indicates
+the basis functions selected by the fast CSRBF method.
+along the p:th dimension and × denotes the Cartesian product).
+Then, if the basis functions is a product basis function, i.e.,
+φj
+i(x) =
+P
+Y
+p=1
+φj
+i([x]p),
+(20)
+where [x]p is the p:th element of x, the basis function values
+can be computed in each separate dimension. The regression
+matrix Φj can then be expressed as a Kronecker product
+Φj = Φj
+1 ⊗· · · ⊗Φj
+P . For instance, the Gaussian RBF is an
+example of a product basis function and is separable across
+dimensions. In the GP description, this would correspond to
+using a product kernel, i.e.,
+κ(x, x′) =
+P
+Y
+l=1
+κ([x]p, [x]′
+p).
+(21)
+If a P-dimensional square grid is assumed (i.e., Ξp is of size
+m, ∀p), using (20) can reduce the number of basis function
+evaluations from mP to Pm. Unfortunately, factorizing com-
+pact RBFs in this way is usually difﬁcult, which is easy to see
+from (18). It can, however, be approximately factorized in this
+way for ﬁnding relevant basis functions.
+The discussion is now, without loss of generality, tem-
+porarily restricted to two dimensions. Essentially, the RBFs
+considered here are circles in 2D, i.e., if both dimensions
+are considered simultaneously, the basis functions will yield
+a circle of non-zero values. If, instead, each dimension is
+evaluated separately, the basis functions will yield a square
+of non-zero values. As a square of side-length a will always
+enclose a circle of diameter a, the necessary basis functions
+can be approximately computed using (20). See Fig. 1 for an
+
+6
+0
+200000
+400000
+600000
+Number of basis functions [-]
+10-4
+10-3
+10-2
+Computational time [s]
+RBF
+CSRBF
+Fast CSRBF
+Fig. 2: Evaluation time of gk for increasing number of basis functions. Using
+the standard compact formulation sees no gain in evaluation time compared
+to the full RBF formulation since it is still necessary to evaluate all basis
+functions to determine which ones to use. The approximate compact method
+vastly improves over both other methods.
+illustration of the suggested basis function selection method.
+The suggested method for ﬁnding active basis functions
+and computing their values, henceforth referred to as fast
+CSRBF, clearly reduces the amount of necessary basis function
+evaluations. The drawback is a slight increase in memory
+requirement as the correlations between these weights need
+to be stored, as well as a restriction to square grids. It also
+increases ˜nj
+θ by the set difference of the CSRBF and fast
+CSRBF basis function selection methods. However, as this set
+difference is small compared to the total number of basis
+functions, a performance increase is still expected.
+To illustrate the reduction in computational time when eval-
+uating gk using the fast CSRBF method, a 2D basis function
+grid was constructed, i.e., P = 2. A constant velocity model
+was then used together with a two-dimensional gk, i.e., J = 2.
+The grid density was then gradually increased to increase the
+number of basis functions. The three approaches (i.e., full
+RBF, CSRBF and fast CSRBF), were then used to compute
+gk in a single point xk. The different evaluation times are
+shown in Fig. 2. It is clear that the fast CSRBF is superior,
+especially for large nθ. The evaluation times of the CSRBF
+and full RBF descriptions are approximately the same, which
+is not surprising given that both of the methods are evaluating
+all of the basis functions.
+The one-step-ahead prediction times for the complete
+model, i.e., predicting the state and covariance at the next time
+step were also compared for the three methods, see Fig. 3.
+After P
+j nj
+θ ≈10000, the full RBF caused memory overﬂow
+and was left out for further increases. The CSRBF and fast
+CSRBF descriptions have similar performance. However, the
+fast CSRBF description still has a clear advantage, because of
+the computationally efﬁcient selection of active basis functions
+highlighted in Fig. 2. Of course, the fast CSRBF description
+is limited to regular grids. However, using a regular grid
+alleviates the need for precise prior knowledge of the geometry
+of the environment and is instead limited to knowledge about
+0
+20000
+40000
+Number of basis functions [-]
+10-3
+10-2
+10-1
+100
+Computational time [s]
+RBF
+CSRBF
+Fast CSRBF
+Fig. 3: Computational time as a function of the number of basis functions
+when performing one-step ahead prediction with a two-dimensional basis
+function grid and a constant velocity dynamical model augmented with a
+two-dimensional gk.
+the extent of the scenario. Hence, regular grids are potentially
+more practically useful than non-regular grids. Furthermore,
+both the fast CSRBF method as well as the ordinary CSRBF
+methods are nearly invariant to the total number of basis
+functions, see Fig. 3. Hence, it is mainly the amount of
+available memory that limits the number of basis functions
+to be used.
+C. Choice of Basis Function Sets
+The set of basis function centers Ξ can be chosen rather
+arbitrarily. Let xk ∈X, ∀k denote the input to φj
+i. Then,
+the ξj
+i are typically chosen from X, i.e., Ξ ⊆X. As the
+method described herein is concerned with basis functions
+with compact support, it is important that the basis function
+grid covers the entire domain of gk, as the function will be
+identically equal to 0 outside the support of the basis functions.
+Further, if gk is multi-dimensional, then several basis func-
+tion expansions are necessary. If the effects being modeled are
+similar in nature, such as the two-dimensional globally aligned
+acceleration of a vehicle, it is reasonable to use the same basis
+functions for all of the expansions (i.e. φ1
+k = · · · = φJ
+k). Since
+RBFs only depend on ∥xk−ξj
+i ∥, the same basis function values
+can be used for each separate dimension j of gk. Hence, the
+number of basis function evaluations are reduced from nθ to
+nj
+θ.
+D. Basis Function Weight Ordering
+Assuming φ1
+k = · · · = φJ
+k = φk (i.e., the same set of
+basis functions are used for all dimensions of gk), then two
+distinct options of weight ordering (i.e., the ordering of θk)
+exist. The ﬁrst option is to stack all of the weights as θk =
+ (θ1
+k)⊤
+· · ·
+(θJ
+k )⊤⊤. This leads to
+gk = (I ⊗φ⊤
+k )θk.
+(22)
+
+7
+The second option is to stagger the weights (i.e., keep all
+weights θj
+k,i associated with φi together in θk). Then,
+gk = (φ⊤
+k ⊗I)θk.
+(23)
+Mathematically, the representations in (22) and (23) are equiv-
+alent. However, depending on how the memory access is han-
+dled by the used programming language and hardware, these
+two representations result in signiﬁcantly different execution
+times. For example, the representation in (23) results in a 3×
+faster function evaluation in Python.
+E. Memory Usage
+Thus far, we have mainly analyzed aspects relating to the
+computational complexity. However, the necessary storage also
+needs to be considered. Here, we will only focus on the
+memory S needed for the representation of gk and leave out
+the memory requirements relating to fk, which are application-
+speciﬁc. Assuming that all numbers are stored with d bits and
+an equally spaced grid is used so that n1
+θ = · · · = nJ
+θ , the
+mean vector ˆθ will require d · nj
+θ · J bits, and if the symmetry
+is ignored, the covariance matrix Pθθ will require
+S = d · (nj
+θ · J)2
+(24)
+bits. Unfortunately, if the dynamical systems affected by gk
+are allowed to travel over the entire support of gk, the matrices
+Pθθ, Pxθ and Pθx will be dense and hence, the storage
+required is ﬁxed. Thus, the compact basis functions offer no
+gains in terms of storage complexity.
+IV. COMPLETE MODEL AND ESTIMATION
+To summarize the suggested complexity reduction, explicit
+design choices must be made. Assume that the same set
+of basis functions are used for each dimension of gk, i.e.,
+φ1
+k = · · · = φJ
+k. This implies that the indicator matrices
+A1
+k = · · · = AJ
+k = Ak. Also, assume that the weights are
+stacked according to (22). The function gk is then described
+by
+gk = Φkθk,
+(25)
+where Φk =
+ I ⊗φ⊤
+k A⊤
+k Ak
+
+. There are two remaining as-
+pects necessary to consider. First, the dependency of Φk on xk
+needs to be speciﬁed. Here, consider a general transformation
+of xk, i.e.,
+gk = gk(ψ(xk), uk),
+(26)
+where
+ψ
+is
+some
+transformation
+of
+xk,
+for
+instance,
+ψ(xk) = Dkxk if the dependency is linear. The transformation
+ψ is assumed known and is speciﬁed a priori. The ﬁnal model
+is then given by
+xe
+k+1 ≜f e
+k(xe
+k, uk, we
+k, gk)
+(27a)
+f e
+k ≜
+fk (xk, uk, wk, gk)
+θk + ´wk
+
+(27b)
+gk =
+ I ⊗φ⊤
+k (ψ(xk))A⊤
+k
+
+Akθk ≜Φkθk
+(27c)
+yk = hk(xk, uk, ek),
+(27d)
+where ek, wk and ´wk are mutually independent white noise
+processes with covariance matrices Rk, Qk, and Σk, respec-
+tively.
+A. Filter Modiﬁcations
+The EKF described in Section II-B can be used to estimate
+xk and θk for every k. However, to fully exploit the new
+model structure and the computational complexity reductions
+it enables, the ﬁlter equations must be altered. Starting with the
+time update, note that from (27a), the mean update essentially
+remains the same apart from gk now being deﬁned by (27c).
+The covariance update (11) is altered according to
+Pxx
+k+1|k = FxPxx
+k|kFx
+⊤+ FxPxθ
+k|kA⊤
+k Fθ
+⊤
++ FθAkPθx
+k|kFx
+⊤+ FθAkPθθ
+k|kA⊤
+k Fθ
+⊤+ Qk
+(28a)
+Pxθ
+k+1|k = FxPxθ
+k|k + FθAkPθθ
+k|k.
+(28b)
+Hence, the bulk of the computational complexity relating to
+the product FθPθθF∗
+θ has been reduced to O(˜n2
+θ) ≪O(n2
+θ).
+The measurement update alterations are a bit more involved
+as some approximations are involved. First, we must begin by
+noting that Kθ
+k = Pxθ
+k|k−1Hx
+k
+⊤S−1
+k , and as such, the compu-
+tational complexity can not be reduced while remaining with
+an exact algorithm as Pxθ
+k|k−1 is dense after some time (given
+that the system has been inﬂuenced by all basis functions).
+Hence, approximations are needed to reduce the computational
+complexity. Here, we draw inspiration from Simultaneous
+Localization and Mapping, and more precisely [31], where
+a sparse weight Kalman ﬁlter is derived. Particularly, a gain
+matrix Kk, which updates but a few of the states, is derived
+and shown to minimize the trace of the resulting covariance
+matrix. Here, the measurement update is restricted to recently
+active basis functions, i.e.,
+K =
+
+Kx
+k
+⊤
+(A⊤
+k AkKθ
+k)⊤⊤.
+(29)
+Hence, Kk is sparse and all that remains is to alter the
+measurement equations. Essentially, all that is required is to
+replace Kθ
+k with A⊤
+k AkKθ
+k which will leave only the elements
+of Kθ
+k that are non-zero in Ak. To summarize, the new
+measurement update of the EKF becomes
+ˆθk|k = ˆθk|k−1 + A⊤
+k AkKθ
+k(yk −Hx
+kˆxk|k−1)
+(30a)
+Pxθ
+k|k = (I −Kx
+kHx
+k)Pxx
+k|k−1(−A⊤
+k AkKθ
+kHx
+k)⊤
++ (I −Kx
+kHx
+k)Pxθ
+k|k−1 + Kx
+kRkKθ
+k
+⊤A⊤
+k Ak
+(30b)
+Pθθ
+k|k = Pθθ
+k|k−1 + A⊤
+k AkKθ
+kHx
+kPxx
+k|k−1Hx
+k
+⊤Kθ
+k
+⊤AkA⊤
+k
+−A⊤
+k AkKθ
+kHx
+kPxθ −PθxHx
+k
+⊤Kθ
+k
+⊤AkA⊤
+k
++ A⊤
+k AkKθ
+kRkKθ
+k
+⊤AkA⊤
+k .
+(30c)
+Hence, similar to the time-update, the computational complex-
+ity relating to the product Kθ
+kRkKθ
+k
+⊤has been reduced to
+O(˜n2
+θ) ≪O(n2
+θ). Note that the reduction in computational
+complexity hinges on how Ak is used. In a practical im-
+plementation, the direct use of Ak increases the complexity;
+therefore, the user must instead devise a way of efﬁciently
+indexing into φk and θk and thus indirectly use Ak. However,
+this has been left out as this depends on the choice of
+implementation language.
+Lastly, to quantify the number of basis functions used in
+each iteration, assume that the basis function grid is regular
+
+8
+and of dimension P with grid density δc in all dimensions.
+Further, assume that the support of the basis functions is α, and
+that the current state xk is equal to one of the basis function
+centers. Then, the number of active basis functions with the
+fast CSRBF selection method is found by noting that the active
+region is an n-dimensional cube with side length α. The upper
+bound of active number of basis functions is thus
+˜nθ ≤
+2α
+δc
++ 1
+P
+,
+(31)
+which is useful for determining a reasonable tuning of α and
+δc, depending on the available computational resources. Note
+that if xk is not equal to one of the basis function centers, or
+if xk is close to the boundary of the basis function grid, then
+the inequality is strict.
+B. Parameter Selection
+The parameter selection in the model is a bit nuanced as
+it has two distinct effects: (i) it inﬂuences the state error, and
+(ii) it affects what types of functions can be represented as
+well as the convergence rate of the basis function expansion.
+The parameters to choose are the prior motion model, the
+domain of g, the basis function grid density δc and support
+α, the noise covariances Qk, Rk, and Σk, and the priors
+ˆx0, Pxx
+0 , Pxθ
+0 , θ0, and Pθθ
+0 . The parameters are problem
+dependent and it is hard to give general advice for the
+selection. Most of the parameters, excluding the prior motion
+model and the domain of g, can be found through, e.g.,
+maximum likelihood methods applied to historical data, or
+they can be manually selected based on expert knowledge.
+An intuition about the parameters is given here, and we later
+illustrate the selection process in connection to the numerical
+examples.
+The prior motion model should generally be chosen to,
+as accurately as possible, represent the system at hand, so
+that the basis function expansion does not need to represent
+already known system properties. The basis function support
+α and grid density δc affect the computational complexity of
+the algorithm, but also what types of functions that can be
+represented. The support α completely determines the range
+of the spatial correlations that can be captured by the model.
+The density δc determines how quickly the learned function
+can vary with the input. The noise covariances Qk, Rk, and
+Σk affect both the tracking error and the learning rate of the
+basis function weights. Further, Σk also determines how fast
+the model “forgets” past information. Lastly, the prior Pθθ
+0
+acts as a regularizer which keeps the basis function weights
+close to the prior and is key to keeping the learning rate slow.
+Some of the parameters can also possibly be learned on-
+line, for instance through further random walk assumptions.
+Particularly interesting, as alluded to in Section III-A, is the
+BF support α and the grid density δc. These two parameters
+completely determine the computational complexity of the
+method. Hence, if these are to be learned online, it will
+be important to impose restrictions on the values they can
+take, to remain with a real-time applicable algorithm. Another
+possibility is to adapt the noise covariances Qk and Σk online,
+as in, e.g., [32], [33], where an expectation maximization
+approach was taken to estimate the noise covariances over
+time.
+V. NUMERICAL EXAMPLES
+To illustrate the application of the proposed joint state
+inference and model learning approach, we will present three
+simulation examples. The ﬁrst example highlights a key prop-
+erty of the presented method, namely the effect of including
+a prior motion model. The second example estimates the
+longitudinal tire-friction of a car and is designed to quan-
+titatively compare the estimation performance of a standard
+EKF using the SSM+RBF model and the sparsely weighted EKF
+with the SSM+CSRBF model. The last example estimates the
+accelerations of vehicles throughout a three-way intersection
+and is designed to illustrate the reduction in computational
+complexity when using the fast CSRBF description compared
+to the standard RBF description of gk in a larger setting. In
+the two latter examples, the method is compared to an EKF
+with the SSM+RBF model which in all essence is identical to
+the SSM+GP model used in [5].
+A. Inﬂuence of Prior Motion Model
+One particular property of the model (7) is that it inherits
+an initial estimation performance, in a root mean squared
+error (RMSE) sense, from the chosen prior motion model.
+Further, the model can improve upon that performance in cases
+where the prior motion model does not accurately describe
+the system. These properties are highlighted in the following
+example.
+1) Modeling: Three different models, f (a)
+k , f (b)
+k , and f (c)
+k
+are considered, which are of the following form
+x(a)
+k+1 =
+
+1
+1
+0
+1
+
+x(a)
+k
++
+
+1/2
+1
+
+w(a)
+k
+(32a)
+x(b)
+k+1 =
+1
+1
+0
+1
+
+x(b)
+k
++
+1/2
+1
+
+(g(b)
+k (x(b)
+k ) + w(b)
+k )
+(32b)
+x(c)
+k+1 = g(c)
+k (x(c)
+k ) + w(c)
+k .
+(32c)
+Also, assume that the ﬁrst state component (the position) is
+measurable, i.e., the sensor model is
+y = [x(i)
+k ]1 + e(i)
+k ,
+i ∈[a, b, c].
+(33)
+Thus, the models (32a)–(32c) are a CV model, a CV model with
+basis function expansion augmentation, and a basis function
+expansion description, respectively.
+2) Parameter Selection: The three models (32a)–(32c) are
+tuned identically. The domain of g is chosen to cover the state-
+space of the simulations. The grid density δc = 1 m and the
+basis function support is chosen as α = 10 to have at least a
+few basis functions active in each time step. The measurement
+and process noise have variances Q = 0.01 and R = 0.01,
+respectively. The priors Pθθ
+0 = 0.1I and Pxx
+0
+= I.
+
+9
+TABLE I
+MEAN RMSE FOR SECTION V-A
+Model
+Mean RMSE
+Scenario 1)
+Scenario 2)
+(32a)
+0.09
+0.18
+(32b)
+0.09
+0.09
+(32c)
+4.14
+12.69
+3) Results: To illustrate the beneﬁts of including the prior
+motion model in (32b), two different scenarios are considered.
+The objective is to estimate the position of the system with
+minimal error and the performance is compared through the
+positional RMSE. A Kalman ﬁlter is applied to (32a) and
+an EKF to (32b) and (32c), respectively. The two considered
+scenarios are:
+1) The “true” system is assumed to be given by (32a). It
+is simulated 100 time steps with a process noise with
+variance Q = 0.01, and the measurement error has
+variance R = 0.01.
+2) The “true” system is assumed to be given by a model
+similar to (32b), where the “true” g(2)
+k
+is assumed to
+be given by 1
+2 sin( 1
+25π[xk]0) + 0.01. This choice is to
+keep the states somewhat close to the origin so that
+the number of basis functions necessary to describe the
+system using (32c) is kept low.
+The simulations were run 50 times and the mean positional
+RMSE is reported in Table I. In the ﬁrst scenario, the models
+(32a) and (32b) have essentially identical estimation per-
+formance whereas (32c) has a higher RMSE. This indicates
+that the prior motion model included in (32b) provides an
+initial estimation performance, as opposed to (32c). For the
+second scenario, model (32c) performs worst. The model
+(32b) performs better than both (32a) and (32c), which again
+indicates an initial estimation performance, but also that the
+model improves over time, as opposed to (32a). Clearly, the
+prior motion model provides a minimal estimation perfor-
+mance, in an RMSE sense, while the basis function expansion
+augmentation provides a means of improving over time. Note
+that this does not mean that including a prior motion model
+will always perform better than just using a basis function
+expansion. Depending on how well the assumptions of the
+model on the function gk ﬁt the actual scenario, one model
+or the other may perform better.
+B. Longitudinal Tire-Friction Estimation
+The second example deals with longitudinal tire-friction
+estimation in a two-wheel drive vehicle. The scenario is chosen
+to illustrate that the approximate algorithm presented here is
+competitive, in a function estimation RMSE sense, compared
+to using an exact algorithm, see [5].
+1) Modeling: The motion model is chosen as the commonly
+used single-track model, see e.g. [34] for details. A detailed
+derivation of the motion model can be found in the supple-
+mentary material and it is summarized here. The following
+assumptions are made
+TABLE II
+LONGITUDINAL FRICTION MODEL/SIMULATION PARAMETERS
+Parameter
+Value
+Description
+δc
+0.025
+Grid spacing
+α
+0.15
+CSRBF support
+l
+0.01
+RBF length scale
+R
+diag[0.1, 0.01]
+Measurement noise covariance
+ˆx0
+0
+Prior state estimate
+Pxx
+0
+10−6
+Prior state error covariance
+Pθθ
+0
+10−5I
+Prior weight error covariance
+q
+1
+Process noise variance
+Σ
+10−8I
+Weight noise covariance
+Ts
+40 ms
+Sampling interval
+lr
+1.6 m
+Length from CG to rear axle
+lf
+1.4 m
+Length from CG to front axle
+m
+1000 kg
+Vehicle mass
+g0
+9.81 m/s2
+Nominal gravity
+B
+11.7
+Pacejka stiffness parameter
+C
+1.69
+Pacejka shape parameter
+D
+1.2
+Pacejka peak parameter
+E
+0.377
+Pacejka curvature parameter
+• The steering angle is small, such that the lateral and
+angular velocities are negligible.
+• The pitch dynamics is negligible, so that the vertical load
+on the wheels is constant.
+• The angular velocity of the wheels is assumed measur-
+able.
+• The vehicle is assumed to be front-wheel drive, so the
+longitudinal velocity is measurable through the free-
+rolling rear wheels.
+• The vehicle is equipped with an accelerometer capable
+of measuring the longitudinal acceleration, a commonly
+occurring automotive sensor [12].
+The tire friction is modeled as a basis function expansion and
+the complete, discretized, model is thus given by
+xk+1 = xk + Ts
+g0lf
+lr + lf
+| {z }
+G
+gf,k + wk
+(34a)
+gf,k = φ⊤(sk(xk))A⊤
+k Akθk
+(34b)
+sk(xk) = rwωf,k −xk
+xk
+(34c)
+θk+1 = θk + ´wk
+(34d)
+yk =
+Ggf,k
+xk
+
++ ek.
+(34e)
+Here, xk is the longitudinal velocity of the vehicle, g0 is the
+nominal gravity, and lr and lf are the distances from the
+center of gravity (CG) to the rear and front axle, respectively.
+Further, rw and ωf,k are the radius and angular velocity of
+the front wheels, respectively. The wheel slip is denoted sk
+and Ts is the sampling interval, which is here Ts = 40 ms.
+Furthermore, wk, ´wk and ek are mutually independent white
+noise processes with covariances q, Σ and R, respectively.
+Lastly, the static vehicle parameters are given in Table II.
+
+10
+Fig. 4: Longitudinal friction force estimate with the proposed method and the SSM+RBF method described in [5]. The frequency of the true slip is plotted
+as a black histogram, displaying in what regions the methods “should” have data available. The true slip is not known but estimated online. The conﬁdence
+intervals is a 3σ interval constructed from the 50 MC realizations.
+2) Parameter Selection: As the motion model has been
+ﬁxed, the basis function grid can be chosen. The interest here
+lies in estimating the main characteristics of the tire-friction
+curve and the domain of gk is thus chosen as sk ∈[−0.5, 0.5].
+The noise covariance Rk = R is chosen according to the
+simulated noise levels in the sensors. The prior ˆx0 = 0 and
+Pxx
+0
+= 10−6 as it is known that the vehicle starts from a
+standstill. Since the unknown function gf,k inﬂuences both
+the motion model and the sensor model, the prior Pθθ
+0
+is
+chosen to be small, to keep the model from adapting too
+quickly, which can otherwise lead to divergence. To not place
+too strict assumptions on the smoothness of the tire friction
+curve, the grid density δc = 0.025 and basis function support
+α = 0.15, which keeps the measurements from inﬂuencing
+function estimates far from the current slip value. The RBF
+length scale is chosen as l = 0.01, as this proved to yield
+the best performance in that case. The covariances q and Σ
+are ﬁnally tuned to achieve a low RMSE w.r.t. to the function
+estimate. The two methods are tuned independently for the
+lowest possible RMSE and hence, the parameters differ slightly.
+The complete set of parameters for the SSM+CSRBF model is
+presented in Table II.
+3) Results: The scenario was simulated in MATLAB using
+the Simscape Driveline testbed with the true tire friction given
+by the Pacejka tire model [35]
+µ = D sin(C arctan(Bs −E(Bs −arctan(Bs)))),
+(35)
+where the parameters B, C, D, and E are chosen to correspond
+to an asphalt surface, see Table II. The scenario consists of
+ﬁve accelerations from standstill to a longitudinal velocity of
+v ≈20 m/s to excite the system into the nonlinear region of
+the slip curve, since it is approximately linear for small slip
+values. 100 accelerations from standstill were simulated and
+Gaussian noise was added to the longitudinal acceleration and
+wheel angular velocity measurements, with standard deviation
+0.1 and 0.01, respectively. Five of these accelerations are
+then sampled during evaluation to learn the function gf,k
+while jointly estimating the vehicle longitudinal velocity. This
+was done 50 times, and the resulting function estimates are
+presented in Fig. 4, where the conﬁdence interval is a 3σ
+TABLE III
+RMSE OF THE ESTIMATED FUNCTION
+Model
+RMSE (std)
+SSM+CSRBF
+0.305 (±0.0368)
+SSM+RBF
+0.278 (±0.0046)
+0
+5
+10
+15
+20
+25
+30
+35
+40
+px [m]
+55
+60
+65
+70
+75
+80
+py [m]
+Right path
+Left path
+Basis function centers
+Fig. 5: Three-way intersection simulation scenario. Cars approach on the
+middle road and turn left or right with equal probability. The two paths are
+visualized as well as the centers of the basis functions.
+interval constructed from the 50 realizations. The frequency
+of true slip is also visualized as histogram in the bottom of
+the ﬁgure. Note that the true slip is not known, but estimated
+online, and as such, the histogram is not a one-to-one mapping
+to the actual input to the basis function expansions. Neither
+of the methods recover the true friction force curve exactly,
+but both of them capture the general characteristics of the
+friction curve. The error was computed at the parts of the curve
+where there should be measurements, i.e., at the locations of
+the true slip. The mean RMSE for the two respective methods
+is presented in Table III.
+
+11
+C. Three-Way Intersection Simulation
+The third example is similar to the one explored in [5]. The
+scenario is a simulation of the three-way intersection shown
+in Fig. 5. Cars approach from the bottom road, starting at
+py = 0 (outside the image), and turn left or right with equal
+probability. In [5], we used a SSM+GP model parameterized
+by inducing points to model the dynamics of the cars. The
+inducing points were placed only over the actual road area
+to reduce computational burden and make the model viable
+in that speciﬁc scenario. Hence, there was a requirement on
+exact prior knowledge of the environment. As pointed out in
+Section III-B, this requirement has been alleviated because the
+method described herein is nearly invariant to the total number
+of basis functions. Hence, we use a simpler regular grid, and
+the only prior information needed is the total extent of the
+intersection.
+1) Modeling: The prior motion model is chosen as a CV
+motion model, i.e., the complete motion model is
+xk+1 = Fkxk + Gkgk + Gkwk
+(36a)
+Fk =
+1
+Ts
+0
+1
+
+⊗I
+Gk =
+
+Ts
+2/2
+Ts
+
+⊗I,
+(36b)
+with gk given by (27c). Moreover, Ts is the sampling interval
+for the system(s). Information about the input uk is assumed
+unknown; hence, uk = 0, ∀k. Also, note that gk is pre-
+multiplied by Gk, which will render gk to be interpretable as
+the vehicle acceleration throughout the intersection. Further,
+the necessary derivatives are given by
+Fx = Fk + GkΦk ˆθk|k
+∂xk|k
+
+xk|k=ˆxk|k
+(37a)
+Fθ = GkΦk(ˆxk|k),
+(37b)
+where Φk(ˆxk|k) =
+ I ⊗φ⊤
+k (ψ(ˆxk|k))A⊤
+k Ak
+
+.
+For the observation model, it is assumed that the position
+of the vehicle is measurable, albeit with some noise, i.e.,
+hk = Hkxk + ek
+(38a)
+Hk =
+I
+0
+Rk = σ2
+eI,
+(38b)
+where σ2
+e is the measurement noise variance. Note that a linear
+observation model implies ∇xk|khk = Hk.
+2) Parameter selection: The basis function grid spacing is
+selected δc = 1 m primarily to allow the evaluations to run
+in reasonable time since the Gaussian RBFs otherwise cause
+a huge computational burden. Further, it could also be argued
+that the acceleration of a vehicle does not change rapidly
+enough to motivate a grid spacing less than δc = 1 m, thus
+justifying the choice. The support of the CSRBFs and length
+scale of the Gaussian RBFs is chosen as α = 5 and l = 1,
+respectively. The length scale of the Gaussian RBFs is justiﬁed
+by the same argument as the grid spacing. The support of
+the CSRBFs is chosen as α = 5 to include at least a few
+basis functions in each time step. The measurement noise
+variance is set to R = 0.2, which can be achieved through,
+e.g., differential GPS [36]. The prior ˆx0 is set to the true initial
+position and velocity and Pxx
+0
+= 0.1 · I. In a real scenario,
+these can be found through the ﬁrst two measurements and a
+simple numerical difference. The prior Pθθ
+0
+= 0.01I, which
+is signiﬁcantly higher than the tire friction example, but is
+made possible by the inclusion of a prior motion model. The
+process noise covariance Σk = 0, as the vehicles travel at
+approximately the same velocity, and the acceleration is thus
+not expected to change. The process noise covariance Qk = Q
+is then tuned to achieve a low RMSE w.r.t. the position and
+velocity estimates and was ﬁnally chosen as Q = 0.1 · I.
+Furthermore, let the modeled acceleration depend only on the
+position of the vehicle, i.e.,
+ψ(xk) =
+I
+0
+xk.
+One might argue that normal acceleration also depends on
+the absolute velocity, but in this study, it is assumed that
+the vehicles travel at approximately the same speed through-
+out the intersection. Lastly, the sampling interval is set to
+Ts = 0.2. All of the simulation parameters are summarized
+in Table IV(a).
+3) Results: The intersection simulation was constructed and
+run in the SUMO microscopic trafﬁc simulator [37]. A wide
+variety of vehicles were simulated and then sampled during
+estimation/learning, see Table IV(b) for a summary of the
+vehicle parameters. 150 vehicles were used for each of the
+10 simulations. Further, as a tracking comparison, a common
+CV model is used with identical parameter tuning to both the
+SSM+CSRBF model as well as the SSM+RBF model.
+The execution time of single time and measurement updates
+are shown in Table V. It is clear that the proposed SSM+CSRBF
+improves over the SSM+RBF. On average, the time update
+takes approximately 0.006 s, and the measurement update
+roughly 0.034 s. Hence, the SSM +CSRBF ﬁlter should be able
+to run at a rate of approximately 25 Hz, with this particular
+tuning of the parameters. Further, the RMSE over number of
+vehicles that have passed through the intersection is visualized
+in Fig. 6. The RMSE with respect to position and velocity is
+visualized separately for each path. As the number of vehicles
+increases, the RMSE both with respect to position and velocity
+approaches that of the SSM+RBF model, for both of the paths.
+This indicates that the proposed method does not lose any
+signiﬁcant estimation performance (asymptotically), in the
+RMSE sense, at least in this particular example. Interestingly,
+the SSM+RBF method has a clear RMSE advantage already
+from the start. This is due to the use of an approximate Kalman
+gain in the SSM+CSRBF method, which is one of the keys to
+the computational complexity reduction. Thus, there is a trade-
+off between computational beneﬁts and convergence rate in an
+RMSE sense.
+VI. CONCLUSION AND FUTURE WORK
+An extended Kalman ﬁlter method for online joint state
+inference and model learning has been presented and its appli-
+cation illustrated via two numerical examples. The underlying
+system dynamics are modeled using an SSM composed of a
+prior, known, model and an RBF expansion capturing unknown
+model properties. By using RBFs with compact support and
+an approximate Kalman gain in the ﬁlter it is shown that
+the method has a complexity of O(˜n2
+θ), where ˜nθ depends
+
+12
+Fig. 6: RMSE with an increasing number of vehicles, i.e., observations. The left column is the RMSE w.r.t. the position and the right column w.r.t. the velocity.
+The ﬁrst row is w.r.t. the right path and the second row w.r.t. the left path. The SSM+CSRBF method clearly approaches the SSM+RBF method over time.
+on the support of the compact basis functions as well as the
+basis function grid density. This should be compared to the
+SSM+RBF method which has a complexity of O(n2
+θ), where
+nθ is the number of basis functions. Note that ˜nθ ≤nθ and
+hence, the method approaches the SSM+RBF formulation if
+the support of the basis functions is large. The drawback with
+the proposed method is that correlation between distant points
+in the state-space domain can not be represented. Still, in
+many applications the expected correlations are short-range
+and hence, the proposed method provides a computationally
+efﬁcient method for joint state inference and model learning,
+and enables large-scale real-time applications.
+Future directions concern a mathematical analysis of the
+model’s statistical properties, i.e., under what conditions con-
+vergence can be guaranteed. Further, adaptive grid densities
+are of interest as this makes it possible to concentrate basis
+functions where they are needed. Lastly, methods for estimat-
+ing multi-modal functions need to be addressed for this to be
+useful in a wider range of applications.
+REFERENCES
+[1] S. S¨arkk¨a, Bayesian Filtering and Smoothing.
+Cambridge University
+Press, 2010.
+[2] X. R. Li and V. P. Jilkov, “Survey of Maneuvering Target Tracking. Part
+I: Dynamic Models,” IEEE Trans. Aerosp. Electron. Syst., vol. 39, no. 4,
+pp. 1333–1364, 2003.
+[3] L. Ljung, System Identiﬁcation: Theory for the User, 2nd ed.
+Pearson
+Education, 1998.
+[4] C. Veib¨ack, J. Olofsson, T. R. Lauknes, and G. Hendeby, “Learning
+Target Dynamics While Tracking Using Gaussian Processes,” IEEE
+Trans. Aerosp. Electron. Syst., vol. 9251, pp. 1–10, 2019.
+[5] A. Kullberg, I. Skog, and G. Hendeby, “Learning Driver Behaviors Using
+a Gaussian Process Augmented State-Space Model,” in FUSION 2020,
+Virtual, Jul. 2020.
+[6] A. Svensson, T. B. Sch¨on, A. Solin, and S. S¨arkk¨a, “Nonlinear State
+Space Model Identiﬁcation Using a Regularized Basis Function Expan-
+sion,” in CAMSAP 2015, Cancun, Mexico, Dec. 2015, pp. 481–484.
+TABLE IV
+THREE-WAY INTERSECTION SIMULATION PARAMETERS
+(a) MODEL PARAMETERS
+Parameter
+Value
+Description
+δc
+1 m
+Grid density
+l
+1
+RBF length scale
+α
+5
+CSRBF support
+R
+0.2 m/s2
+Measurement noise variance
+ˆx0
+Ground truth
+Prior state estimate
+Pxx
+0
+0.1 · I
+Prior state error covariance
+Pθθ
+0
+0.01 · I
+Prior weight error covariance
+Q
+0.1I
+Process noise covariance
+Σ
+0
+Weight noise covariance
+Ts
+0.2 s
+Sampling interval
+(b) SUMO PARAMETERS
+Parameter
+Value
+Vehicle length
+U(4.5, 5)
+Vehicle max speed
+10 m/s
+Vehicle speed deviation
+5%
+Vehicle follow model
+ACC
+TABLE V
+EXECUTION TIMES FOR EACH SEPARATE FILTERING STEP
+Model
+Average Execution Time [s] (std)
+Time update
+Measurement update
+SSM+CSRBF
+0.006 (±0.0027)
+0.034 (±0.009)
+SSM+RBF
+0.045 (±0.0273)
+0.784 (±0.065)
+[7] R. Turner, M. P. Deisenroth, and C. E. Rasmussen, “State-space In-
+ference and Learning with Gaussian Processes,” J. Mach. Learn. Res.,
+
+13
+vol. 9, pp. 868–875, 2010.
+[8] R. Frigola, F. Lindsten, T. B. Sch¨on, and C. E. Rasmussen, “Bayesian
+Inference and Learning in Gaussian Process State-Space Models with
+Particle MCMC,” in Adv. Neural Inf. Process. Syst., Lake Tahoe, Dec.
+2013, pp. 3156—-3164.
+[9] J. Ko and D. Fox, “GP-BayesFilters: Bayesian Filtering Using Gaussian
+Process Prediction and Observation Models,” Auton. Robots, vol. 27,
+no. 1, pp. 75–90, 2009.
+[10] Y. Liu and P. M. Djuric, “Gaussian Process State-Space Models with
+Time-Varying Parameters and Inducing Points,” in Eur. Signal Process.
+Conf., vol. 2021-Janua, Amsterdam, Jan. 2021, pp. 1462–1466.
+[11] A. Svensson and T. B. Sch¨on, “A Flexible State–Space Model for
+Learning Nonlinear Dynamical Systems,” Automatica, vol. 80, pp. 189–
+199, 2017.
+[12] K. Berntorp, “Bayesian Tire-Friction Learning by Gaussian-Process
+State-Space Models,” in 18th Eur. Control Conf.
+Napoli: EUCA, Jun.
+2019, pp. 231–236.
+[13] ——, “Online Bayesian Inference and Learning of Gaussian-Process
+State-Space Models,” Automatica, vol. 129, 2021.
+[14] A. Lederer, A. J. O. Conejo, K. Maier, W. Xiao, and S. Hirche,
+“Real-Time Regression with Dividing Local Gaussian Processes,” Jun.
+2020. [Online]. Available: http://arxiv.org/abs/2006.09446
+[15] M. Kok and A. Solin, “Scalable Magnetic Field SLAM in 3D Using
+Gaussian Process Maps,” in FUSION 2018, Cambridge, UK, Jul. 2018,
+pp. 1353–1360.
+[16] J. Qui˜nonero-Candela and C. E. Rasmussen, “A Unifying View of Sparse
+Approximate Gaussian Process Regression,” J. Mach. Learn. Res., vol. 6,
+pp. 1939–1959, 2005.
+[17] E. Snelson and Z. Ghahramani, “Sparse Gaussian Processes using
+Pseudo-inputs,” Adv. Neural Inf. Process. Syst. 18, pp. 1257–1264, 2006.
+[18] C. E. Rasmussen and C. K. I. Williams, Gaussian Processes for Machine
+Learning.
+MIT Press, 2006.
+[19] F. Daum, “Nonlinear Filters: Beyond the Kalman Filter,” IEEE Aerosp.
+Electron. Syst. Mag., vol. 20, no. 8 II, pp. 57–68, 2005.
+[20] S. J. Julier and J. K. Uhlmann, “A New Extension of the Kalman Filter
+to Nonlinear Systems,” in Signal Process. Sens. Fusion, Target Recognit.
+VI, vol. 3068, Orlando, Apr. 1997, pp. 182–193.
+[21] J. Steinbring and U. D. Hanebeck, “LRKF revisited: The Smart Sam-
+pling Kalman Filter (S2KF),” J. Adv. Inf. Fusion, vol. 9, no. 2, pp.
+106–123, 2014.
+[22] M. D. Buhmann, Radial Basis Functions: Theory and Implementations.
+Cambridge University Press, 2003.
+[23] J. Park and I. W. Sandberg, “Universal Approximation Using Radial-
+Basis-Function Networks,” Neural Comput., vol. 3, no. 2, pp. 246–257,
+1991.
+[24] E. Porcu, D. J. Daley, M. Buhmann, and M. Bevilacqua, “Radial Basis
+Functions with Compact Support for Multivariate Geostatistics,” Stoch.
+Environ. Res. Risk Assess., vol. 27, no. 4, pp. 909–922, 2013.
+[25] R. Furrer, M. G. Genton, and D. Nychka, “Covariance Tapering for
+Interpolation of Large Spatial Datasets,” J. Comput. Graph. Stat., vol. 15,
+no. 3, pp. 502–523, 2006.
+[26] P. L. Houtekamer and H. L. Mitchell, “A Sequential Ensemble Kalman
+Filter for Atmospheric Data Assimilation,” Mon. Weather Rev., vol. 129,
+no. 1, pp. 123–137, 2001.
+[27] T. M. Hamill, J. S. Whitaker, and C. Snyder, “Distance-dependent
+Filtering of Background Error Covariance Estimates in an Ensemble
+Kalman Filter,” Mon. Weather Rev., vol. 129, no. 11, pp. 2776–2790,
+2001.
+[28] H. Wendland, “On the Smoothness of Positive Deﬁnite and Radial
+Functions,” J. Comput. Appl. Math., vol. 101, no. 1-2, pp. 177–188,
+1999.
+[29] D. Nychka, S. Bandyopadhyay, D. Hammerling, F. Lindgren, and
+S. Sain, “A Multiresolution Gaussian Process Model for the Analysis
+of Large Spatial Datasets,” J. Comput. Graph. Stat., vol. 24, no. 2, pp.
+579–599, 2015.
+[30] M. Katzfuss, “A Multi-Resolution Approximation for Massive Spatial
+Datasets,” J. Am. Stat. Assoc., vol. 112, no. 517, pp. 201–214, 2017.
+[31] S. J. Julier, “A Sparse Weight Kalman Filter Approach to Simultaneous
+Localisation and Map Building,” in Int. Conf. Intell. Robot. Syst., Maui,
+Hawaii, Oct. 2001, pp. 1251–1256.
+[32] V. A. Bavdekar, A. P. Deshpande, and S. C. Patwardhan, “Identiﬁcation
+of Process and Measurement Noise Covariance for State and Parameter
+Estimation Using Extended Kalman Filter,” J. Process Control, vol. 21,
+no. 4, pp. 585–601, 2011.
+[33] G. C. Goodwin and J. C. Ag¨uero, “Approximate EM Algorithms for
+Parameter and State Estimation in Nonlinear Stochastic Models,” in
+Proc. 44th IEEE Conf. Decis. Control. Eur. Control Conf. CDC-ECC
+’05.
+Seville: IEEE, Dec. 2005, pp. 368–373.
+[34] R. Rajamani, Vehicle Dynamics and Control.
+Springer US, 2011.
+[35] H. B. Pacejka, Tire and Vehicle Dynamics, 2nd ed.
+Elsevier Science,
+2005.
+[36] I. Skog and P. H¨andel, “In-car Positioning and Navigation Technologies
+Survey,” IEEE Trans. Intell. Transp. Syst., vol. 10, no. 1, pp. 4–21, 2009.
+[37] P. A. Lopez, M. Behrisch, L. Bieker-Walz, J. Erdmann, Y.-P. Fl¨otter¨od,
+R. Hilbrich, L. L¨ucken, J. Rummel, P. Wagner, and E. Wießner,
+“Microscopic Trafﬁc Simulation using SUMO,” in IEEE Intell. Transp.
+Syst. Conf., Maui, Nov. 2018.

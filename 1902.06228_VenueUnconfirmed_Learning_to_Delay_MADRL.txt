@@ -1,0 +1,1433 @@
+1
+Optimizing Online Matching for Ride-Sourcing
+Services with Multi-Agent Deep Reinforcement
+Learning
+Jintao Ke, Feng Xiao, Hai Yang, and Jieping Ye, Senior Member, IEEE
+Abstract—Ride-sourcing services are now reshaping the way people travel by effectively connecting drivers and passengers through
+mobile internets. Online matching between idle drivers and waiting passengers is one of the most key components in a ride-sourcing
+system. The average pickup distance or time is an important measurement of system efﬁciency since it affects both passengers’ waiting
+time and drivers’ utilization rate. It is naturally expected that a more effective bipartite matching (with smaller average pickup time) can be
+implemented if the platform accumulates more idle drivers and waiting passengers in the matching pool. A speciﬁc passenger request
+can also beneﬁt from a delayed matching since he/she may be matched with closer idle drivers after waiting for a few seconds. Motivated
+by the potential beneﬁts of delayed matching, this paper establishes a two-stage framework which incorporates a combinatorial
+optimization and multi-agent deep reinforcement learning methods. The multi-agent reinforcement learning methods are used to
+dynamically determine the delayed time for each passenger request (or the time at which each request enters the matching pool), while
+the combinatorial optimization conducts an optimal bipartite matching between idle drivers and waiting passengers in the matching pool.
+Two reinforcement learning methods, spatio-temporal multi-agent deep Q learning (ST-M-DQN) and spatio-temporal multi-agent
+actor-critic (ST-M-A2C) are developed. Through extensive empirical experiments with a well-designed simulator, we show that the
+proposed framework is able to remarkably improve system performances.
+Index Terms—ride-sourcing, dispatching, delayed matching, multi-agent reinforcement learning.
+!
+1
+INTRODUCTION
+W
+ITH the rapid development of mobile internet based
+technologies and the popularity of smart phones, ride-
+sourcing services, such as Uber, Lyft, and DiDi, has been
+reshaping the way we travel. In contrast to traditional taxi
+markets that rely on the physical meeting between drivers
+and passengers, the ride-sourcing platforms implement an
+on-line matching process that can match unserved passengers
+and idle drivers more efﬁciently. Besides, the tremendous
+amount of information collected through the APPs, such
+as the real-time locations, trajectories and travel patterns
+of passengers and drivers, can further enhance the on-
+line matching procedure by reducing the search frictions
+between passengers and drivers. There are two main modes
+of matching process [1], [2]. One is the broadcast mode,
+in which the ride-sourcing platforms collect requests from
+passengers and broadcasts them to nearby idle drivers,
+each of whom opts for one of the requests by considering
+his/her individual beneﬁts (such as trip fare) and costs (such
+as the distance to pick-up the passenger). Another is the
+dispatch mode, in which the ride-sourcing platforms collect
+•
+J. Ke and H. Yang are with the Department of Civil and Environmental
+Engineering, Hong Kong University of Science and Technology, Hong
+Kong, China.
+E-mail: jke@connect.ust.hk, cehyang@ust.hk.
+•
+F. Xiao (corresponding author) is with School of Business Administration,
+Southwestern University of Finance and Economics, Chengdu, China.
+E-mail: evan.fxiao@gmail.com
+•
+J. Ye . is with AI Labs, Didi Chuxing, Beijing, China
+E-mail: yejieping@didiglobal.com
+Manuscript submitted March 10, 2019
+the information of idle drivers and requests of passengers
+on the ﬂy and implement a centralized algorithm to match
+these drivers and passengers pair by pair. Among these two
+modes, the dispatch mode is thought to be more efﬁcient
+and thus widely adopted in various ride-sourcing platforms.
+For example, DiDi’s statistics showed that a signiﬁcant
+improvement on system efﬁciency - the request completion
+rate being improved by more than 10% - was observed when
+DiDi switched from broadcast mode to dispatch mode [1].
+In dispatch mode, during each short match time interval
+(such as one or two seconds), the ride-sourcing platforms
+collect all idle drivers and unserved passenger requests, and
+then execute matching between drivers and passengers with
+combinatorial optimization approaches. These approaches
+aim to improve the overall system performance by increasing
+the matching rate (the number of matching driver-passenger
+pairs per unit time), decreasing the passengers’ waiting time
+(from announcing a request to being matched by the on-
+line platform), and reducing the passengers’ pick-up time
+(from being matched to dropping on the corresponding
+vehicle). Of particular importance here is the trade-off among
+pick-up time, waiting time, and success rate of matching.
+When the platforms wait for a few match time intervals
+to accumulate sufﬁcient pairs of idle drivers and unserved
+passengers, instead of immediately matching them, a better
+matching are expected, and as a result, the average pick-
+up time will be reduced. As shown in Fig. 1, if a delayed
+matching is used, more drivers and passengers will occur
+in the matching pool, and thus a more efﬁcient matching
+between drivers and passengers with shorter average pickup
+time can be implemented. As for a single passenger, he/she
+arXiv:1902.06228v1  [cs.MA]  17 Feb 2019
+
+2
+Fig. 1. Potential beneﬁts of delayed matching
+may be matched with a much closer idle driver (much lower
+pick-up distance) if his/her request is delayed for a few
+match time intervals by the platform. However, holding
+passengers and drivers for too many match time intervals
+brings a long passengers’ waiting time, under which some
+impatient passengers may cancel their requests. With no
+doubt, determining the delayed time (or the number of
+match time intervals to wait) for each passenger request
+is essential and has potentials to well balance these trade-offs.
+In reality, with the help of high-efﬁcient computing resources,
+it is applicable for the ride-sourcing platforms to dynamically
+determine the delayed time of each request in response to
+the real-time supply-demand conditions.
+Nevertheless, in a highly stochastic and dynamic system,
+in which passengers’ requests and idle drivers pop up
+and disappear at any time, to simultaneously determine
+an optimal delayed time for each passenger request is non-
+trivial. Although rich historical and real-time information is
+available, the decisions on the delayed time of each request
+will impact the future supply-demand conditions (such as
+the number of unserved requests left from the previous
+match time interval), which in turn affects the decisions in
+the following match time intervals. The dynamic interactions
+between the decisions and the environment (i.e. the supply-
+demand conditions) cannot be directly characterized by the
+widely used supervised learning methods. One solution
+to this problem is the reinforcement learning (RL) [3] that
+learns a policy of sequential decision makings by interacting
+with a complex environment. Recent years have witnessed
+tremendous success of RL in many transportation problems,
+such as taxi ﬂeet management [4] [5], signal control [6], and
+adaptive routing problems [7]. However, with the traditional
+RL approaches that use a centralized agent, the action
+space that includes the decisions for the delayed time of
+all passengers will become extremely large.
+To tackle these issues, we model the dynamics of the
+dispatch system as a multi-agent Markov decision process
+(MMDP), in which each passenger request is viewed as an
+agent. During each match time interval, each agent decides
+to be delayed or not to be delayed towards the next time
+interval. If it is delayed, it will not join the matching pool
+during this match time interval (simultaneously, one match
+time interval is added to its delayed time); otherwise, it will
+join the matching pool, then a bipartite matching between
+unserved requests and idle drivers in the matching pool will
+be executed with a combinatorial optimization algorithm.
+Clearly, under this setting, the action space of each agent
+reduces to a binary decision (delayed or not) in each match
+time interval, which makes the originally intractable problem
+available to be solved.
+The problem setting of this paper is different from the
+recent related studies in this domain, such as [1], [4], [8], [9],
+[10], in the following aspects. These studies majorly focused
+on employing reinforcement learning methods to control the
+dispatching from orders to drivers and drivers’ movements.
+However, none of these studies considered the potential
+beneﬁts of delayed matching or investigated the dynamic
+control of matching time intervals. Moreover, most of these
+studies treated drivers as agents and tried to optimize the
+long-term revenue of drivers, whereas our paper focus more
+on the passenger side, and try to minimize passengers’
+pickup time through a dynamic control of delayed matching.
+The main contributions of this paper are listed below:
+• We propose a two-stage framework that ﬁrst determines
+the delayed time of each passenger request through
+multi-agent reinforcement learning methods and then
+executes optimal matching between idle drivers and
+unserved passengers in the matching pool with a
+combinatorial optimization model.
+• We formulate the delayed matching problem as a MMDP
+by a proper design of agent, state, action, and reward.
+Two types of rewards, global reward and individual
+reward, are used and then tested.
+• We propose two learning methods, named spatio-
+temporal multi-agent deep Q-learning (ST-M-DQN) and
+spatio-temporal multi-agent actor-critic (ST-M-A2C),
+which observe the spatio-temporal patterns of supply
+and demand and ﬁnd optimal policies that make a
+sequence of delayed-or-not decisions for each agent.
+• We build a simulator that characterizes passengers’ and
+drivers’ activities and is calibrated with both synthetic
+datasets and actual mobility datasets provided by DiDi.
+Experiment results show that the proposed framework
+can signiﬁcantly improve the system efﬁciency.
+The rest of the paper is organized as follows. Section
+2 describes the research problem, highlights the potential
+beneﬁts of delayed matching, and points out the main
+challenges. Section 3 presents the proposed multi-agent
+reinforcement learning framework and algorithms. The sim-
+ulator settings, experimental results and sensitivity analyses
+are demonstrated in Section 4, while the related work is
+presented in Section 5. Section 6 summarizes the study and
+outlook future research.
+2
+RESEARCH PROBLEM
+This section presents the relevant background knowledge
+and formulates a combinatorial optimization problem for
+the matching between unserved passengers and idle drivers.
+In a ride-sourcing system, when a passenger raises an on-
+demand ride request, he or she will be placed in a queue (or
+matching pool) and wait for being matched with a driver
+through the platform. The time from raising a request to
+being matched is referred to as the waiting time. After the
+passenger is matched with a driver, the driver should drive to
+the location of the passenger and pick him/her up (the time
+
+3
+wasted in this process is denoted as pick-up time). When
+a passenger drops-on a vehicle and reaches the destination,
+or cancels his/her request halfway (during the waiting time
+or the pick-up time), the life cycle of his/her request is
+viewed as terminated. On the supply side, at each instant,
+each registered ride-sourcing driver has three status: off-line,
+occupied, and available (idle). Off-line status means that a
+driver closes his/her APP and is not willing to be dispatched
+by the platform, occupied status indicates that a driver has
+been already dispatched to a passenger (on the road to pick-
+up the passenger or to take the passenger to the destination),
+while the available status implies that a driver waits for being
+dispatched.
+With no doubt, the major concerns of the online matching
+are the unserved passengers, and available drivers. The goal
+of the online matching can be formulated as a bipartite
+matching problem between the unserved passengers and
+available drivers in the matching pool at each match time
+interval. To be speciﬁc, during each time interval, given I
+unserved passengers (i = 1, 2, . . . , I) and J idle drivers
+(j = 1, 2, . . . , J), the objective function and constraints for
+optimizing the online matching can be formulated as:
+min
+aij
+I
+X
+i=1
+J
+X
+j=1
+[c(i, j) −B]aij
+s.t.
+I
+X
+i=1
+aij ≤1, j = 1, 2, . . . , J
+J
+X
+j=1
+aij ≤1, i = 1, 2, . . . , I
+(1)
+where c(i, j) is the cost of assigning driver j to passenger i,
+which is equal to the pick-up time from driver j to passenger
+i in this study. aij are the index variables to be optimized,
+with the following deﬁnitions:
+aij =
+(
+1,
+if passenger i is matched with driver j
+0,
+if passenger i is not matched with driver j
+And, B is a large number which ensures at least one of
+the two constraints in Eq. 1 is binding. It implies that: if the
+number of available drivers is greater than the number of
+unserved passengers, then every unserved passenger will
+be matched (the ﬁrst constraint is binding while the second
+constraint is non-binding); otherwise, then every available
+driver will be matched (the ﬁrst constraint is non-binding
+while the second constraint is binding).
+As aforementioned, a passenger request may experience
+a lower cost if its matching is delayed for a few match time
+intervals. Unlike most of the previous studies that focused
+on developing efﬁcient bipartite graph matching algorithms
+or using reinforcement learning to control drivers’ decisions,
+the main goal of this study is to propose a method that
+automatically determine the delayed time of each unserved
+passenger request, for better balancing the trade-offs among
+pick-up time, waiting time and matching success rate. Our
+proposed method is established on top of the bipartite graph
+matching and determines the time when each unserved
+request enters the matching pool to be matched with an idle
+driver. Fig. 2 illustrates the online matching procedure of
+Fig. 2. Online matching of a ride-sourcing system.
+a ride-sourcing system, which ﬁrst determines the delayed
+time for each passenger and then implements the bipartite
+graph matching.
+3
+A MULTI-AGENT LEARNING FRAMEWORK
+This section ﬁrst builds an MMDP in which each passenger
+request represents an agent, and the action of each agent
+during each match time interval is simpliﬁed as a binary
+choice - delayed or not delayed. Then the two reinforcement
+learning methods for optimal policy learning are presented.
+3.1
+Problem formulation
+The problem of determining each passenger’s delayed time is
+modelled as an MMDP Game, with the agents, states, actions,
+state transitions, and rewards deﬁned as follows.
+Agent: we regard each passenger request as an agent,
+who emerges when it is raised and terminates when it
+is successfully matched with a driver or cancelled by the
+passenger. Clearly, the number of agents in each match time
+interval, denoted as Nt, may vary across different match
+time intervals t. This multi-agent based deﬁnition can greatly
+reduce the magnitude of the action space in comparison to
+the way that deﬁnes the centralized platform as an agent.
+State: states in each match time interval are spatio-
+temporal patterns of supply and demand that the agents
+observe. To be speciﬁc, the state for agent i in match time
+interval t, si
+t, consists of two components: the global-view
+state si
+t,(G), and the local-view state si
+t,(L). Suppose the
+whole examined area is partitioned into M small grids
+(such as squares and hexagons), then global-view state vector
+si
+t,(G) includes four types of spatio-temporal supply-demand
+features: 1) the number of remaining unserved passengers
+left from the previous match time interval in each grid; 2)
+the number of remaining idle drivers left from the previous
+match time interval in each grid; 3) the expected arrival rate
+of new unserved passengers in each grid; 4) the expected
+arrival rate of new idle drivers in each grid;
+The latter two types of features can be predicted with
+historical and real-time data. Clearly, global-view state vector
+is of M × 4 dimensions, i.e. si
+t,(G) ∈RM×4. Evidently, the
+global-view state is shared by all agents in match time
+interval t. Note that more relevant spatio-temporal features
+can be incorporated into the global-view state vector. The
+local-view state vector si
+t,(L) includes three components:
+
+4
+1) the location of agent i that is represented with one-
+hot encoding; 2) agent i’s cumulative waiting time; 3) the
+expected distance from agent i to its matched driver ˆT i
+t ,
+which is estimated according to a combinatorial optimization
+program shown in Eq. 1. Note that here the optimization
+program is run virtually for getting the features, i.e. ˆT i
+t
+for all agents, rather than for actually matching unserved
+passengers and idle drivers.
+Clearly, the local-view state is different across agents
+and has a dimensionality of M + 2. Therefore, the state
+for agent i during match time interval t can be written as
+si
+t =
+st,(G), st,(L)
+ ∈RM×5+2, then the joint state of all
+agents in match time interval t can be represented st =
+n
+s1
+t, s2
+t, . . . , sNt
+t
+o
+.
+Action: agent i in match time interval t has two available
+actions, ai
+t ∈{0, 1}, where ai
+t = 1 denotes that the agent
+enters the matching pool where a bipartite matching is
+implemented, while ai
+t = 0 indicates that the agent choose to
+not enter the matching pool and be delayed to the next match
+time interval. Then the joint action of all agents in match
+time interval t can be written as at =
+n
+a1
+t, a2
+t, . . . , aNt
+t
+o
+.
+State Transition: When time moves from time interval t
+to time interval t + 1, the state of each agent gets updated
+according to the interactions between the agents’ actions
+and environment. First, the agents at time interval t with
+action equal to 1 are assigned to idle drivers based on a
+combinatorial optimization algorithm. Clearly, some old
+agents are matched and leave the system. Second, the
+environment changes according to the simulator (which will
+be presented in the next section), and particularly, some new
+agents (passenger requests) may enter the system. Third,
+the states of the agents at time interval t + 1 (including
+those unmatched agents and new agents) are calculated
+based on the current environments. It is worthy mentioned
+that the dimensionality of st is not necessarily equal to the
+dimensionality of s(t + 1), in other words, the number of
+agents in match time interval t is not necessarily identical to
+that in match time interval t + 1. This is because the number
+of matched agents at time interval t is not necessarily equal
+to the number of newly coming agents at time interval t + 1.
+Reward: to examine the trade-offs on cooperation and
+competition among agents, two types of reward, i.e. global
+reward and individual reward, are considered. The individ-
+ual reward of agent i in match time interval t, denoted as ˜ri
+t,
+is designed as follows.
+˜ri
+t =
+(
+0,
+if t < Ti
+V −c(i, j),
+if t = Ti
+(2)
+where Ti is the last match time interval of agent i
+(the life of an agent is terminated when it is matched or
+cancelled by the passenger). V refers to the positive reward
+(beneﬁt) for successfully matching one pair of passenger
+and driver. Although this positive reward can depend on
+the characteristics of the request, such as the trip fare and
+expected trip time, we do not consider request discrimination
+and set a constant value V for all successfully matched agents.
+To encourage agents to cooperate with each other, we further
+introduce a notion of global reward, which is deﬁned as the
+average reward of all agents. Formally, the global reward
+assigned to agent i in match time interval t, denoted as ¯ri
+t,
+equals to:
+¯ri
+t =
+(
+0,
+if t < Ti
+1
+N
+PN
+i [V −c(i, j)] ,
+if t = Ti
+(3)
+where N refers to the number of agents that have
+appeared in the whole epoch. Notice that the average reward
+of all agents, i.e.
+1
+N
+PN
+i [V −c(i, j)], is calculated at the
+end of the epoch (when the life of some agents has already
+terminated) and then assigned to the terminal match time
+interval Ti for each agent. The ﬁnal reward assigned to agent
+i in match time interval t can be written as:
+ri
+t = ρ · ˜ri
+t + (1 −ρ) · ¯ri
+t
+(4)
+where ρ ∈[0, 1] is a weighted factor that balance the
+tradeoff between the individual reward ˜ri
+t and global reward
+¯ri
+t. Clearly, ρ = 1 indicates that each agent aims to optimize
+its own reward instead of considering other agents’ reward,
+while ρ = 0 implies that each agent tries to maximize the total
+reward of all agents. The goal of each agent i is to maximize
+its own total expected discounted return Ri = PTi
+t=0 γtri
+t
+where γt is a discount factor.
+3.2
+Simulator
+One of the most important component for applying deep
+reinforcement learning methods is the learning environment,
+with which the agents interact. For training multi-agent
+reinforcement learning algorithms, many hand-crafted envi-
+ronments are designed [11] [12], such as cooperative naviga-
+tion where agents cooperate to reach various landmarks
+while avoiding colliding with each other, and predator-
+prey where some slower agents cooperate to chase the
+faster adversary. Multi-agent reinforcement learning methods
+are shown to achieve great performance in these human-
+designed games. However, implementation of these methods
+on real-world applications is much more difﬁcult, due to the
+high dimensionality of action and state space, non-stationary
+environment, and improper reward design. The real-world
+environment is of high stochasticity and randomness, which
+makes the training and evaluation for the reinforcement
+learning algorithms difﬁcult. Moreover, the training of
+reinforcement learning algorithms requires a large number
+of epochs, which may not be supported by limited historical
+data. One common solution is to build simulators which are
+calibrated with real historical data.
+In this section, we design a simulator that explicitly
+describes the dynamics in an online matching system. As
+shown in Algorithm 1, each match time interval includes the
+following steps: policy implementation of DRL that separates
+agents into two groups (entering the matching pool or being
+delayed to the next interval), bipartite matching between
+unserved passengers and idle drivers in the matching
+pool, update of drivers’ status due to completed trip and
+online/ofﬂine activities, and generation of new requests,
+etc. In essence, the simulator iteratively updates the waiting
+list of unserved requests and the status of drivers (“idle”,
+“occupied” or “ofﬂine”). When a new request is generated, it
+is appended to the waiting list; when an unserved request is
+matched with an idle driver, it is removed from the waiting
+
+5
+list. When a driver gets online (or ofﬂine), his/her status
+changes from “ofﬂine” to “idle” (or from “idle” to “ofﬂine”),
+respectively. When a driver is matched with a request or
+completes his/her trip, his/her status changes from “idle”
+to “occupied” (or from “occupied” to “idle”). Note that
+the number of agents N t may change with the match time
+interval since new agents join and some old agents may leave
+the waiting list of unserved requests. This setting is different
+from most of the previous studies related to multi-agent
+reinforcement learning, in which the number of agents is
+unchanged. It makes the design of the multi-agent learning
+algorithms more intractable. It is also worthy mentioned that
+the bipartite matching is executed virtually for estimating
+the expected pickup distance for agent i while preparing the
+joint states for the next match time interval.
+Algorithm 1 Simulator for an online matching system
+1: Input: information of the historical passenger requests
+and distributions of drivers’ online/ofﬂine time.
+2: Initialize joint states st.
+3: for every match time interval of the online dispatching
+system (t = 0 to T) do
+4:
+Implement policies of DRL: Execute the joint actions
+at = π(st) according to the policies of multi-agent
+DRL algorithms, where at determines whether
+each agent i should enter the matching pool or be
+delayed to t + 1.
+5:
+Bipartite matching: Collect unserved passenger re-
+quests with action equal to 1 (i.e. entering the
+matching pool) and idle drivers, and execute
+bipartite matching according to Eq. 1.
+6:
+Update matching outcomes: The matched requests
+are removed from the waiting list of unserved
+passenger requests; the status of the matched
+drivers are updated from “idle” to “occupied”.
+7:
+Completed trips update: Update the status of drivers
+who completes their trips from “occupied” to
+“idle”.
+8:
+Request generation: new passenger requests are boot-
+strapped from historical requests occurred in the
+same time period. The new requests are appended
+to the waiting list of unserved requests. Note that
+the number of agents Nt changes after this step.
+9:
+Online/ofﬂine status update: update the status of
+drivers who become online (available to serve)
+or ofﬂine (unavailable to serve) in the current
+interval, according to real historical distributions.
+10:
+Generate next states: collect the spatio-temporal
+demand-supply conditions and update the state
+for each agent, outputting st+1. Particularly, for
+estimating the expected distance from each agent
+i to its matched driver, we execute Eq. 1 with the
+input of all unserved agents and idle drivers.
+11: end for
+3.3
+Reinforcement learning methods
+The objective of reinforcement learning is to identify a
+policy π that achieves optimal accumulated reward for
+one agent or multiple agents. For single-agent applications,
+Q-learning is one widely used method. It estimates the
+expected total discounted rewards of state-action pairs,
+which can be approximated by a Q-function table that is
+solved with Bellman equation. A recent extension of Q-
+learning is Deep Q-network (DQN) which uses a neural
+network for approximating the Q-function table. DQN tries
+to minimize the difference between predicted Q-values
+and target Q-values that combines the current reward and
+estimated value of next state. The adaptation of Q-learning
+to multi-agent settings has been examined in the literature
+[13], however, it is still an open question and the theoretical
+guarantees for multi-agent DQN remain unsolved. There are
+two main solutions: decentralized and centralized methods.
+In decentralized methods, each agent is characterized with
+separate neural network, and the only interaction among
+agents is the environment. For example, [14] established a
+decentralized DQN in Pong game environment where two
+(players) agents try to beat each other (in competition setting)
+or keep the ball bouncing between them (in cooperative
+setting).
+However, the decentralized methods are not well adapted
+to our problem for the two reasons below. First, the number
+of agents change with intervals, thus it is hard to identify
+the number of neural networks to be constructed ex ante.
+Second, there are numerous requests popping up and disap-
+pearing dynamically, indicating that the number of agents is
+extremely large. Modelling each agent with one neural net-
+work must require high amount of computational resources.
+Therefore, in this paper, we resort to centralized methods,
+which use one neural network to model the behaviors of
+all agents, in other words, the weights of the centralized
+neural network is shared by all agents. The parameter of the
+centralized network θ is updated by minimizing the total
+difference between the predicted value of the Q-networks
+and the target Q values, as shown in Eq. 5, in terms of
+the transitions of all agents
+ si
+t, ai
+t, ri
+t, si
+t+1, di
+t
+
+. As shown
+in Eq. 6, the target Q values are estimated by the obtained
+reward if the current state is the terminated state, and by the
+sum of the obtained reward and the discounted estimated
+value of next state otherwise.
+L(θ) = Esi
+t,ai
+t,ri
+t,si
+t+1
+h
+(Q(si
+t, ai
+t | θ) −y)2i
+(5)
+y =
+(
+ri
+t,
+if di
+t = 1
+ri
+t + γ maxai
+t+1 Q(si
+t+1, ai
+t+1),
+if di
+t = 0
+(6)
+The details of the algorithm of the proposed ST-M-DQN
+are shown in Algorithm 2. To avoid instable training, the
+replay memory is used. In each match time interval, we ﬁrst
+sample action for each agent with ϵ-greedy policy based on
+the centralized Q network, then execute the joint actions
+in the simulator. The simulator will re-compute the spatio-
+temporal patterns of supply and demand and then returns
+rewards and next states for all agents, then the transitions of
+each agent
+ si
+t, ai
+t, ri
+t, si
+t+1, di
+t
+
+are stored in the reply memory.
+For training the centralized Q-network, we randomly sample
+a mini-batch of transitions from the reply memory each time,
+and update the network parameter θ by minimizing the loss
+function in Eq. 5.
+
+6
+Algorithm 2 ST-M-DQN
+1: Initialize replay memory D;
+2: Use random weights θ to initialize the action-value
+function.
+3: for k = 1 to number of epochs do
+4:
+Reset the environment and obtain the initial joint
+states s0.
+5:
+for every match time interval (t = 0 to T) do
+6:
+for i = 1 to Nt do
+7:
+Sample action of each agent, ai
+t, according to
+ϵ-greedy policy: ai
+t = arg maxai
+t Q(si
+t, ai
+t)
+with probability 1 −ϵ otherwise choose a
+random action.
+8:
+end for
+9:
+Execute the simulator (Algorithm 1) with the
+input of the joint actions at, then observe joint
+reward rt and next joint state st+1. For agent
+i, we denote di
+t = 1 if its life is terminated, i.e.
+t = Ti, and di
+t = 0 otherwise.
+10:
+Store transitions of all agents
+ si
+t, ai
+t, ri
+t, si
+t+1, di
+t
+
+,
+∀i = 1, . . . , Nt in the replay memory D.
+11:
+end for
+12:
+for m = 1 to M1 do
+13:
+Sample
+a
+mini-batch
+of
+transitions
+ si
+t, ai
+t, ri
+t, si
+t+1, di
+t
+
+, ∀i
+=
+1, . . . , Nt
+from
+replay memory D.
+14:
+Calculate target value according to Eq. 6.
+15:
+Update the parameters of Q-network by: θ ←
+θ + β1∇θL(θ)2.
+16:
+end for
+17: end for
+The second reinforcement learning method is the spatio-
+temporal multi-agent actor-critic (ST-M-A2C). Actor-critic
+(A2C) is a popular policy gradient method for reinforcement
+learning tasks. A2C establishes two networks, one policy
+network (known as critic and used to output policy) and
+one value network (known as actor and used to evaluate
+the performance of the policy network). It updates the
+parameters of the policy network θp, and that of the value
+network θv iteratively. Similar to the DQN, due to the large
+and dynamically changing number of agents, we design a
+centralized multi-agent A2C. The weights of the centralized
+value network θv are shared across all agents, and the update
+of θv can be achieved by minimizing a loss function presented
+in Eq. 7, where Vθv(Si
+t) is the predicted value of value
+network and Vtarget(Si
+t+1; θ′
+v, π) is the target value constituted
+of immediate reward and discounted estimated value of next
+state, as shown in Eq. 8.
+L(θv) =
+h
+Vθv(Si
+t) −Vtarget(Si
+t+1; θ′
+v, π)
+i
+(7)
+Vtarget(si
+t+1; θ′
+v, π) =
+X
+ai
+t
+π(ai
+t | si
+t)
+h
+ri
+t + γVθ′v(si
+t+1)
+i
+(8)
+With the parameters of the value network θv, ST-M-
+A2C updates the parameters of the policy network θp by
+a gradient descent rule θp ←θp + β2∇θpJ(θp), where β2
+is the learning rate for actor, and the gradient ∇θpJ(θp) is
+given by Eq. 9. To reduce high variability of value functions,
+an advantage function estimated by the TD-error deﬁned in
+Eq. 10 rather is used for calculating the policy gradient.
+∇θpJ(θp) = ∇θp log πθp(ai
+t | ai
+t)A(si
+t, ai
+t)
+(9)
+A(si
+t, ai
+t) = ai
+t+1 + γVθ′v(si
+t+1) −Vθv(si
+t)
+(10)
+The details of the ST-M-A2C is illustrated in Algorithm 3.
+Algorithm 3 ST-M-A2C
+1: Initialize replay memory D;
+2: Use random weights θv to initialize the value network.
+3: for k = 1 to number of epochs do
+4:
+Reset the environment and obtain the initial joint
+states s0.
+5:
+for every match time interval (t = 0 to T) do
+6:
+for i = 1 to Nt do
+7:
+Sample action of each agent, ai
+t based on the
+action probability P(si
+t).
+8:
+end for
+9:
+Execute the simulator (Algorithm 1) with the
+input of the joint actions at, then observe joint
+reward rt and next joint state st+1.
+10:
+Store transitions of all agents
+ si
+t, ai
+t, si
+t+1
+
+, ∀i =
+1, . . . , Nt in the replay memory D.
+11:
+end for
+12:
+for m = 1 to M2 do
+13:
+Sample a mini-batch of transitions
+ si
+t, ai
+t, si
+t+1
+
+,
+from the replay memory D.
+14:
+Update the parameters of value network θv by
+maximizing Eq. 7.
+15:
+Compute the advantage A(si
+t, ai
+t) by Eq. 10 and
+update the parameters of policy network θp
+by θp ←θp + β2∇θpL(θp), where ∇θpL(θp) is
+calculated with Eq. 9.
+16:
+end for
+17: end for
+4
+EXPERIMENTS
+In this section, extensive experiments and sensitivity analyses
+are conducted to evaluate the performance of the proposed
+methods and investigate the impacts of the key parameters.
+4.1
+Experiments on a customized environment
+Here we ﬁrst design a customized environment for illustrat-
+ing the effectiveness of the proposed methods. We consider
+an 4 km × 4 km area with 30 match time intervals (each
+interval equals 1 s), and a simpliﬁed scenario the waiting
+passengers arrival at a rate of qd (in unit/s), while the idle
+drivers arrival at a rate of qs (in unit/s). Meanwhile, new
+arrival waiting passengers’ and idle drivers’ are generated
+based on a two-component mixture of Gaussians in each
+match time interval. The mean and standard deviation of
+arrival locations of waiting passengers are (1.2 km, 1.2 km)
+and (0.8 km, 0.8 km), while the mean and standard deviation
+of arrival locations of idle drivers are (2.8 km, 2.8 km) and
+(0.8 km, 0.8 km). Without considering the trafﬁc congestions,
+we assume a constant vehicle speed as 25 km/h. The
+road distance between any two points is estimated by the
+
+7
+Manhattan distance, and given the constant vehicle speed,
+then the pickup time between each pair of waiting passenger
+and idle driver can be identiﬁed. The whole examined area
+is uniformly partitioned into 10 × 10 zones. Then the spatio-
+temporal features or states can be extracted by counting the
+number of idle drivers and waiting passengers in each zone
+during each time interval. Note that the partitioned zones
+are only used for perceiving the spatio-temporal features.
+Other features, such as the agent’s expected pickup distance,
+are calculated based on a continuous space.
+The two proposed approaches, ST-M-DQN and ST-M-
+A2C, are compared with two benchmarks: pure optimization
+strategy and tabular Q-learning. Pure optimization strategy
+matches idle drivers and waiting passengers immediately
+without considering any delayed matching with a combi-
+natorial optimization depicted in Eq. 1. In this simpliﬁed
+customized environment, we do not consider the request
+cancelling behaviors of passengers, and thus the answer rate
+(proportion of the successfully matched passengers) is always
+equal to 1 if supply (idle drivers) is larger than or equal to
+demand (waiting passengers). The tabular Q-learning learns
+a Q-table that maps the states to action, with ϵ-greedy policy.
+In tabular Q-learning, the state only includes the location and
+time of the agents, and thus the Q-table has a dimension of
+T × N × 2, where N is the total number of separated zones.
+Three metrics are used for comparing the effectiveness of
+the proposed models and benchmarks: mean reward of each
+agent (Ri for agent i), answer rate and mean pickup time.
+The reward function is speciﬁed as follows. Let the positive
+reward (beneﬁt) for successfully matching one passenger-
+driver pair, V = 800s. It is noteworthy that V is a decision
+variable determined by the platform and reﬂects the trade-
+offs between different objectives. A large V indicates that the
+platform focuses more on successfully matching drivers and
+passengers with less considerations on the cost of pickup
+time, and vice versa. Therefore, the decision variable V
+can be adjusted according to the objectives of different
+platforms. To compare the effectiveness of the models under
+different environments, three environmental settings are
+implemented: qd=qs=1 unit/s, qd=qs=2 unit/s, and qd=qs=3
+unit/s. Both the value function approximation networks
+and policy networks are three-layer networks, with 512, 256,
+and 128 neurons from the ﬁrst to last hidden layer. The
+activations of all hidden units are ReLu, while output layers
+of the value function approximation networks and policy
+networks use Linear and Softmax activations, respectively.
+All the experiments are repeated by 5 times to ensure the
+robustness of the results.
+Fig. 3 shows the resulting mean reward of each agent,
+answer rate, and mean pickup time of Pure optimization, Q-
+learning, ST-M-DQN, ST-M-A2C on the three environments.
+The results show that the mean reward of each agent
+increases with the arrival rate of drivers and passengers.
+This is intuitive since a better bipartite matching (with
+lower mean pickup time) becomes available as the increase
+of the density (dominated by the arrival rates) of drivers
+and passengers. In addition, it can be observed that the
+two proposed reinforcement learning methods signiﬁcantly
+outperform the pure optimization and the tabular Q-learning
+methods in terms of the mean reward of each agent (which
+is the objective of the algorithms). The ST-M-A2C achieves
+the best performance in all environmental settings, which
+demonstrates its robustness. From Fig. 3 (b)-(c), we ﬁnd
+that the delayed matching controlling by the two deep
+multi-agent reinforcement learning methods can signiﬁcantly
+reduce the mean pickup time of passenger-driver pairs with
+little loss on the answer rate. For example, when qd=qs=1
+unit/s, the implementation of ST-M-A2C reduced the mean
+pickup time by 14.3% while decreasing the mean answer
+rate by 3.8%, resulting in 19.1% of increase in agents’ mean
+reward.
+Fig. 4 shows the trends of average reward of agents with
+respect to training epochs of the three examined reinforce-
+ment learning models under different environment settings.
+Results show that ST-M-A2C and ST-M-DQN signiﬁcantly
+outperform Tabular Q-learning in terms of converging speed,
+converged agents’ reward, and robustness. In general, ST-M-
+A2C shows more robust training curves and achieves higher
+converged agents’ reward than ST-M-DQN.
+4.2
+Sensitivity analysis in terms of reward weighted
+factor
+Next we conduct sensitivity analysis to look at the effects
+of reward weighted factor ρ for the training of the pro-
+posed deep multi-agent reinforcement learning methods. As
+aforementioned, ρ measures the tradeoff between individual
+reward ˜ri
+t and total reward ¯ri
+ti. The higher the ρ, the more
+emphasis that each agent pays to its individual reward
+versus total reward of all agents. It is naturally expected that
+using the total reward as signals for agents has potential to
+achieve better overall system performance. However, as [15]
+mentioned, the use of total reward generates weak incentives
+to each agent, and may make some agents “lazy” to obtain
+rewards. Consequently, the resulting total rewards of all
+agents can be even worse than the algorithms using individ-
+ual reward for each agent. Here, we train and test ST-M-A2C
+under the environmental settings of qd = qs = 1 unit/s,
+given ﬁve groups of reward weighted factor ρ (from 0.0 to
+1.0 with a step of 0.25).
+Table 1 demonstrates the answer rate, average pickup
+time and average agents’ reward of ST-M-A2C given different
+reward weighted factor ρ. Fig. 5 further plots the training
+trends of the agents’ average reward with episodes under
+different reward weighted factors. The results show that the
+effectiveness and robustness of ST-M-A2C increases with the
+reward weighted factor ρ, indicating that the multi-agent
+framework behaves better when they are rewarded by their
+individual rewards in our problem. The possible reason is
+that the global reward (the sum of rewards of all agents) may
+be not strong enough to guide each agent and may encourage
+the “lazy” behaviors of agents. Those “lazy” agents do not
+learn from trial and error but simply select action 1 (not-
+delayed action) when they interact with any environment
+states. This observation is also consistent to the previous
+studies in the domain of taxi order dispatching or ﬂeet
+management [1] [4] which normally use individual rewards
+as incentives for each agent in the multi-agent environments.
+4.3
+Model performances on a real environment
+Apart from the customized environment, we further evaluate
+the performances of the proposed methods based on a
+
+8
+(1,1)
+(2,2)
+(3,3)
+Driver and Passenger Arrival rates (unit/s)
+280
+300
+320
+340
+360
+380
+400
+Mean Episode Reward for Each Agent
+Pure optimization
+Q-learning
+ST-M-DQN
+ST-M-A2C
+(a) Mean reward of agent
+(1,1)
+(2,2)
+(3,3)
+Driver and Passenger Arrival rates (unit/s)
+300
+350
+400
+450
+500
+550
+Mean Pickup Time
+Pure optimization
+Q-learning
+ST-M-DQN
+ST-M-A2C
+(b) Mean pickup time
+(1,1)
+(2,2)
+(3,3)
+Driver and Passenger Arrival rates (unit/s)
+0.80
+0.85
+0.90
+0.95
+1.00
+1.05
+1.10
+Mean Answer Rate
+Pure optimization
+Q-learning
+ST-M-DQN
+ST-M-A2C
+(c) Answer rate
+Fig. 3. Model comparisons on a customized environment.
+0
+250
+500
+750
+1000
+1250
+1500
+1750
+Epoches
+320
+330
+340
+350
+360
+370
+Mean reward of agents
+Tabular Q-learning
+ST-M-DQN
+ST-M-A2C
+(a) Arrival rates qd = qs = 1 unit/s
+0
+250
+500
+750
+1000
+1250
+1500
+1750
+Epoches
+330
+340
+350
+360
+370
+Mean reward of agents
+Tabular Q-learning
+ST-M-DQN
+ST-M-A2C
+(b) Arrival rates qd = qs = 2 unit/s
+0
+250
+500
+750
+1000
+1250
+1500
+1750
+Epoches
+350
+355
+360
+365
+370
+375
+380
+385
+Mean reward of agents
+Tabular Q-learning
+ST-M-DQN
+ST-M-A2C
+(c) Arrival rates qd = qs = 3 unit/s
+Fig. 4. Convergence curves of different models.
+0
+250
+500
+750
+1000
+1250
+1500
+1750
+Episodes
+280
+300
+320
+340
+360
+380
+Episode Mean Reward
+= 0.0
+= 0.25
+= 0.5
+= 0.75
+= 1.0
+Fig. 5. Evolution of episode mean reward under different reward weighted
+factor ρ
+simulator calibrated with real mobility data. The dataset,
+provided by the largest ride-sourcing platform in China, Didi
+Chuxing, includes four-week orders and drivers’ information
+in the downtown area (20km × 20km) of a city of China. As
+shown in Algorithm 1, the input of the simulator includes
+a table of passenger requests and a table of drivers’ status.
+The former table contains the following trip-based attributes:
+TABLE 1
+Model performances under different reward weighted factors
+Model
+Weighted
+factor ρ
+Answer
+rate
+Mean pickup
+time (s)
+Average
+reward (s)
+ST-M-A2C
+0
+0.997
+494.68
+302.36
+ST-M-A2C
+0.25
+1.000
+474.34
+323.88
+ST-M-A2C
+0.5
+0.986
+439.11
+352.70
+ST-M-A2C
+0.75
+0.986
+436.37
+355.70
+ST-M-A2C
+1
+0.944
+405.65
+371.13
+Pure Optimization
+-
+1.000
+495.56
+302.17
+the time and location (longitude and latitude) at which the
+passenger requests her order, the destination location, and
+the trip duration (from the time at which the passenger gets
+aboard to the time at which she drops off), and passenger ID.
+These attributes are extracted from the real-happened trips.
+The later table records the following driver-based attributes:
+the time and location at which the driver gets online and
+starts listening to orders, the time at which she gets ofﬂine
+and terminates her work, and driver ID. These attributes
+of drivers are also retrieved from the actual ride-sourcing
+drivers who register with the platform. With these two
+calibrated tables as input, the simulator with Algorithm 1 can
+be executed. The performances in terms of average pickup
+time, answer rate and reward are evaluated on the four
+models, including the two proposed models, ST-M-DQN, ST-
+M-A2C, and two baselines, Pure optimization, Q-learning. In
+terms of spatio-temporal features, we partition the examined
+
+9
+TABLE 2
+Effectiveness of models in comparison to pure optimization
+Agent
+Increases in
+answer rate
+Increases in
+mean pickup time
+Increases in
+average reward
+Tabular Q-learning
+-0.78%
+-1.408%
+0.098%
+ST-M-DQN
+-0.508%
+-1.318%
+0.108%
+ST-M-A2C
+-0.468%
+-12.938%
+6.028%
+0
+250
+500
+750
+1000
+1250
+1500
+1750
+Epoches
+0%
+20%
+40%
+60%
+80%
+100%
+Scaled reward
+Tabular Q-learning
+ST-M-DQN
+ST-M-A2C
+Fig. 6. Evolution of episode scaled reward in real environment
+area into 20 × 20 zones, each of which occupies an area of
+1 square kilometer. At each step, the number of idle drivers
+and the number of waiting passengers within each zone
+are counted and fed into the deep reinforcement models as
+spatio-temporal features.
+Table 2 shows the performance measures (answer rate,
+mean pickup time and mean reward of agents) of the
+three reinforcement learning models compared to pure
+optimization. Fig. 6 shows the evolution of the mean reward
+of agents (which is scaled to a range from 0 to 1 due to
+privacy concerns) with episodes. It can be observed ST-M-
+A2C has the best performance; it signiﬁcantly reduces the
+mean pickup time by 12.93% with minor decrease on answer
+rate (by 0.46%), and as a result achieves 6.02% higher mean
+reward of agents than pure optimization. However, neither of
+ST-M-DQN and Tabular Q-learning has a good performance
+in an environment calibrated by real historical data. From Fig.
+6, we can also observe that the training of ST-M-A2C is more
+robust and effective than ST-M-DQN and Tabular Q-learning.
+As a supplement to the experiments on a customized
+environment, this experiment on a simulator calibrated by
+real mobility data further evaluates the effectiveness of the
+proposed methods.
+5
+RELATED WORK
+Taxi dispatch: Taxi dispatch, or driver dispatch, is a term
+usually referring to the process of matching vacant drivers
+with passengers’ requests using some algorithms to maxi-
+mize the system’s performance. Traditional dispatch systems
+maximize the driver acceptance rate for each individual order
+by sequentially dispatching taxis to riders. [16] proposed to
+dispatch taxis to server multiple bookings at the same time
+thus to maximize the global success rate. [17] considered the
+individual participant’s beneﬁt and proposed a notion of a
+stable match. [18] constructed an end-to-end framework to
+predict the future supply and demand in order to optimally
+schedule the drivers in advance. [16] investigated the pre-
+ferred service and proposed a recommendation system to
+enhance the prediction accuracy and reduce the user’s effort
+in ﬁnding the desired service.
+[1] proposed an order dispatch algorithm that combined
+an ofﬂine learning step and an online planning step. The
+ofﬂine learning step estimated the value functions for
+the spatio-temporal patterns of passenger demand and
+taxi supply, then the online planning step executed an
+optimal matching between drivers and orders with the
+learned value functions. Their main focus was to enhance
+the traditional combinatorial optimization algorithm, such
+as Kuhn-Munkres (KM) algorithm, by adding the action-
+space values to the objective function. [4] proposed a multi-
+agent reinforcement learning framework to tackle the ﬂeet
+management problem that relocated the idle taxis to improve
+taxi utilization rate. [9] proposed a Mean Field Multi-Agent
+Reinforcement Learning for order dispatching in Didi’s
+platform. They found that the mean ﬁeld approximation was
+able to globally capture the demand and supply dynamics by
+propagating many local interactions between agents and the
+environment. [10] combined a deep Q-network with transfer
+learning techniques in a large-scale online order dispatching
+system. They showed that the strategies learned by knowl-
+edge transfer from sources city to target cities remarkably
+improved the system efﬁciencies, compared to strategies
+without transfer learning. However, as aforementioned, none
+of these studies have investigated the impacts of matching
+time intervals as well as the potential beneﬁts of delayed
+matching.
+Deep Reinforcement Learning: Deep Reinforcement
+Learning (DRL) is a rapidly developed ﬁeld which has
+attracted great attention especially since the emergence of
+AlfaGo [19], [20]. DRL combines the advantages of both
+deep learning (DL) and reinforcement learning (RL), where
+DL learns abstract or hidden features from large-scale data
+with the capability of using multiple processing layers
+[21] and RL enables agent learning by interacting with
+its environment. Regarding the application of DRL in the
+transportation system, it is a multi-agent problem in the
+high-dimensional and non-stationary space. The powerful
+DRL provides a possible way to solve the multi-agent system
+problem, which is conventionally encountered in a variety of
+domains including robotics, control and communication [22].
+[14] evaluated the cooperation and competition between
+different agents when they share same environment. [23]
+investigated the wireless sensor networks using a multi-agent
+framework and found that cooperative neighbors effectively
+help the sensor to relay packets.
+6
+CONCLUSIONS
+This study proposes a two-stage framework for online
+matching in ride-sourcing systems. The lower part contains a
+traditional convex combinatorial optimization algorithm that
+matches idle drivers and waiting passengers in the matching
+
+10
+pool with minimum cost measured by pickup time. The
+upper part establishes two multi-agent deep reinforcement
+learning models, named ST-M-DQN and ST-M-A2C, which
+serve as multiple gates to control whether an agent should
+enter the matching pool in each matching time interval.
+These reinforcement learning models essentially determine
+the delayed time of each agent and help improve the effec-
+tiveness of the matching process, while the potential beneﬁts
+of delayed matching are discussed in the literature. Through
+extensive experiments, we show that the proposed ST-M-
+DQN and ST-M-A2C well balance the trade-off between
+pickup time and matching rate and signiﬁcantly improve the
+matching effectiveness in comparison to pure optimization
+and other benchmarks. It shows that the delayed matching
+controlled by the reinforcement learning methods can indeed
+remarkably reduces the average pickup time by incurring
+little loss on answer rate. This paper provides a novel frame-
+work that combines reinforcement learning and bipartite
+matching and evaluate its effectiveness in a ride-sourcing
+online matching system.
+ACKNOWLEDGMENTS
+The work described in this paper was supported by
+Hong Kong Research Grants Council under projects
+HKUST16222916, NHKUST627/18 and the National Nat-
+ural Science Foundation of China under projects 71622007,
+7181101024.
+REFERENCES
+[1] Z. Xu, Z. Li, Q. Guan, D. Zhang, Q. Li, J. Nan, ... and J. Ye.
+"Large-Scale Order Dispatch in On-Demand Ride-Hailing Platforms:
+A Learning and Planning Approach". In the 24th ACM SIGKDD
+International Conference on Knowledge Discovery & Data Mining, 2018.
+[2] H. Yang, J. Ke, and J. Ye. "A universal distribution law of network
+detour ratios". Transportation Research Part C: Emerging Technologies,
+96, 22-37, 2018.
+[3] R. S. Sutton, and A. G. Barto. "Introduction to reinforcement
+learning". Cambridge: MIT press, 1998.
+[4] K. Lin, R. Zhao, Z. Xu, and J. Zhou. "Efﬁcient Large-Scale Fleet
+Management via Multi-Agent Deep Reinforcement Learning". In the
+24th ACM SIGKDD International Conference on Knowledge Discovery
+and Data Mining (KDD), 2018.
+[5] T. Oda, and C. Joe-Wong. "MOVI: A Model-Free Approach to
+Dynamic Fleet Management". arXiv preprint arXiv:1804.04758, 2018.
+[6] H. Wei, G. Zheng, H. Yao, and Z. Li. "Intellilight: A reinforcement
+learning approach for intelligent trafﬁc light control". In the 24th
+ACM SIGKDD International Conference on Knowledge Discovery & Data
+Mining, 2018.
+[7] C. Mao and Z. Shen. "A reinforcement learning framework for the
+adaptive routing problem in stochastic time-dependent network".
+Transportation Research Part C: Emerging Technologies, 93, 179-197,
+2018.
+[8] I. Jindal, Z. T. Qin, X. Chen, M. Nokleby, and J. Ye. "Optimizing Taxi
+Carpool Policies via Reinforcement Learning and Spatio-Temporal
+Mining". In 2018 IEEE International Conference on Big Data (Big Data)
+(pp. 1417-1426). IEEE, 2018.
+[9] M. Li, Y. Jiao, Y. Yang, Z. Gong, J. Wang, C. Wang, ... and J. Ye.
+"Efﬁcient Ridesharing Order Dispatching with Mean Field Multi-
+Agent Reinforcement Learning". In ACM WWW (Web Conference
+2019), May 2019, San Francisco, USA, 2019.
+[10] Z. Wang, Z. Qin, X. Tang, J. Ye, and H. Zhu. "Deep Reinforcement
+Learning with Knowledge Transfer for Online Rides Order Dispatch-
+ing". In 2018 IEEE International Conference on Data Mining (ICDM)
+(pp. 617-626). IEEE, 2018.
+[11] R. Lowe, Y. Wu, A. Tamar, J. Harb, O. P. Abbeel, and I. Mordatch.
+"Multi-agent actor-critic for mixed cooperative-competitive environ-
+ments". In Advances in Neural Information Processing Systems, 2017.
+[12] I. Mordatch, and P. Abbeel. "Emergence of grounded composi-
+tional language in multi-agent populations". In Thirty-Second AAAI
+Conference on Artiﬁcial Intelligence, 2018.
+[13] H. M. Schwartz. "Multi-agent machine learning: A reinforcement
+approach". John Wiley & Sons, 2014.
+[14] A. Tampuu, T. Matiisen, D. Kodelja, I. Kuzovkin, K. Korjus, J. Aru,
+... and R. Vicente. "Multiagent cooperation and competition with
+deep reinforcement learning". PloS one, 12(4), e0172395, 2017.
+[15] P. Sunehag, G. Lever, A. Gruslys, W. M. Czarnecki, V. Zambaldi,
+M. Jaderberg, ... and T. Graepel. "Value-decomposition networks for
+cooperative multi-agent learning". arXiv preprint arXiv:1706.05296,
+2017.
+[16] L. Zhang, T. Hu, Y. Min, G. Wu, J. Zhang, P. Feng, ... and J. Ye. "A
+taxi order dispatch model based on combinatorial optimization". In
+the 23rd ACM SIGKDD International Conference on Knowledge Discovery
+and Data Mining, 2017.
+[17] X. Wang, N. Agatz, and A. Erera. "Stable matching for dynamic
+ride-sharing systems". Transportation Science, 2017.
+[18] D. Wang, W. Cao, J. Li, and J. Ye. "DeepSD: supply-demand predic-
+tion for online car-hailing services using deep neural networks". In
+2017 IEEE 33rd International Conference on Data Engineering (ICDE),
+2017.
+[19] D. Silver, A. Huang, C. J. Maddison, A. Guez, L. Sifre, G. Van Den
+Driessche, ... and S. Dieleman. "Mastering the game of Go with deep
+neural networks and tree search". nature, 529(7587), 484, 2016.
+[20] D. Silver, J. Schrittwieser, K. Simonyan, I. Antonoglou, A. Huang,
+A. Guez, T. Hubert, L. Baker, M. Lai, A. Bolton and Y. Chen.
+"Mastering the game of Go without human knowledge." Nature,
+550(7676), 354, 2017.
+[21] Y. LeCun, Y. Bengio, and G. Hinton. "Deep learning". nature,
+521(7553), 436, 2015.
+[22] L. Busoniu, R. Babuska, and B. De Schutter. "A comprehensive
+survey of multiagent reinforcement learning". IEEE Transactions on
+Systems, Man, And Cybernetics-Part C: Applications and Reviews, 38 (2),
+2008.
+[23] D. Ye, M. Zhang, and Y. Yang. "A multi-agent framework for packet
+routing in wireless sensor networks". sensors, 15(5), 10026-10047,
+2015.

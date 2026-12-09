@@ -1,0 +1,3694 @@
+--- PAGE 1 ---
+arXiv:2404.16468v2 [cs.LG] 25 Apr 2025
+A Dual Perspective of Reinforcement Learning for
+Imposing Policy Constraints
+Bram De Cooman( ), and Johan Suykens
+Abstract. Model-free reinforcement learning methods lack an
+inherent mechanism to impose behavioural constraints on the
+trained policies. Although certain extensions exist, they remain
+limited to specific types of constraints, such as value constraints
+with additional reward signals or visitation density constraints.
+In this work we unify these existing techniques and bridge the gap
+with classical optimization and control theory, using a generic
+primal-dual framework for value-based and actor-critic reinforce-
+ment learning methods. The obtained dual formulations turn
+out to be especially useful for imposing additional constraints on
+the learned policy, as an intrinsic relationship between such dual
+constraints (or regularization terms) and reward modifications in
+the primal is revealed. Furthermore, using this framework, we
+are able to introduce some novel types of constraints, allowing
+to impose bounds on the policy’s action density or on costs as-
+sociated with transitions between consecutive states and actions.
+From the adjusted primal-dual optimization problems, a practical
+algorithm is derived that supports various combinations of pol-
+icy constraints that are automatically handled throughout train-
+ing using trainable reward modifications. The proposed DualCRL
+method is examined in more detail and evaluated under differ-
+ent (combinations of) constraints on two interpretable environ-
+ments. The results highlight the efficacy of the method, which
+ultimately provides the designer of such systems with a versatile
+toolbox of possible policy constraints.
+Impact Statement. For complex control tasks it is often hard
+to design a suitable, scalar reward signal that leads to desirable
+controller behaviour for all relevant states. Manual tuning of the
+reward function to accommodate certain behaviour in a partic-
+ular region of interest can be very time consuming and error-
+prone, as it can lead to unexpected or undesirable behaviour in
+other parts of the state-action space. A more practical and natu-
+ral approach would thus be to keep the reward function as simple
+as possible, while imposing some additional constraints on the
+policy’s behaviour. In this work we focus on dual formulations
+of popular reinforcement learning methods, where it is often eas-
+ier to enforce such additional constraints. The proposed DualCRL
+algorithms can therefore lower the burden on designers of such
+systems, allowing them to specify policy constraints that are au-
+tomatically taken care of throughout training.
+Keywords. Model-Free Reinforcement Learning, Constraint
+Handling, Lagrange Duality, Linear Programming
+1 Introduction
+The field of convex optimization has a rich body of work
+on duality theory. Depending on the application, optimiza-
+tion problems can be simplified or more easily solved in ei-
+ther their primal or dual formulations and it is often more
+straightforward to extend the problem — by adding ex-
+tra regularization terms to the objective function or extra
+constraints — in certain representations. Duality has also
+been explored in reinforcement learning literature, however
+it remains limited to applications within certain domains,
+such as constrained [1, 2, 3, 4], offline [5, 6, 7, 8] or density
+constrained [9, 10] reinforcement learning.
+Research Objective In this paper, we aim at putting
+forward a more generic and complete primal-dual frame-
+work applicable to both value-based and actor-critic rein-
+forcement learning methods. We show how the dual formu-
+lation is particularly useful to impose additional constraints
+on the learned policies and how this framework unifies seem-
+ingly different reinforcement learning fields. Figure 1 gives
+a general overview of the framework and its relation to di-
+verse domains.
+The research leading to these results has received funding from
+the European Research Council under the European Union’s Horizon
+2020 research and innovation program / ERC Advanced Grant E-
+DUALITY (787960). This paper reflects only the authors’ views and
+the Union is not liable for any use that may be made of the contained
+information.
+This research received funding from the Flemish Government (AI
+Research Program). Johan Suykens and Bram De Cooman are also
+affiliated to Leuven.AI - KU Leuven institute for AI, B-3000, Leuven,
+Belgium.
+B. De Cooman ( bram.decooman@esat.kuleuven.be) and J.
+Suykens ( johan.suykens@esat.kuleuven.be) are with STADIUS Cen-
+ter for Dynamical Systems, Signal Processing and Data Analytics, De-
+partment of Electrical Engineering (ESAT), KU Leuven, 3001 Leuven,
+Belgium.
+Contributions Our main contributions can be summa-
+rized as follows. We provide a clear derivation of opti-
+mization problems for both value-based and actor-critic
+reinforcement learning methods under various policy con-
+straints. Using this unifying primal-dual framework, we can
+provide novel insights into the intrinsic relationship between
+learnable reward modifications in the primal and policy con-
+straints in the dual. Additionally, we extend the scala of
+policy constraints by introducing novel transition and ac-
+tion density constraints. This offers the designer a broad
+toolbox of policy constraints, acting on different scopes in
+the trajectory, bridging the gap between value and visita-
+tion constraints (Figure 1). Our results closely align with
+some existing methods in the entropy regularized and con-
+strained reinforcement learning settings. However, to the
+best of our knowledge, our DualCRL algorithm is the first
+to seamlessly combine different constraint types.
+1
+--- PAGE 2 ---
+Figure 1: Overview of the introduced framework’s struc-
+ture and the discussed optimization problems with their
+relation to different reinforcement learning domains. The
+base primal-dual formulations are combined with any con-
+straint(s) using DualCRL. Novel contributions are high-
+lighted in bold.
+Organization The necessary reinforcement learning es-
+sentials are briefly revised in Section 2, after which the
+basic optimization problems that are used as the building
+blocks of our framework are introduced in Section 3. These
+are then built upon and extended using various policy con-
+straints in Section 4. This is followed by the introduction
+of the practical DualCRL algorithm in Section 5. Finally, in
+Section 6 the presented methods and constraints are inves-
+tigated in more detail on two interpretable environments.
+The related work is discussed before the conclusion in Sec-
+tion 7. Appendix A provides a proof for all Theorems, Lem-
+mas and Propositions.
+2 Background
+In this section we briefly revise the basic concepts of Re-
+inforcement Learning (RL) used throughout this work, for
+a more in-depth introduction the reader is referred to Sut-
+ton and Barto [11] and Altman [12]. Table 1 summarizes
+the most important symbols and notations used throughout
+this work.
+Reinforcement Learning We consider the Markov De-
+cision Process (MDP) [13] M= (S,A,ι,τ,r,γ) with state
+space S, action space A, initial-state distribution ι(s0),
+state-transition distribution τ(st+1|st,at), reward function
+r(st,at,st+1) and discount factor γ ∈ [0,1); and a pol-
+icy π(a|s) acting in this MDP. The expected discounted
+return of a policy π(a|s) acting in this MDP is given by
+νπ = Eι,π,τ[∞
+t=0 γtr(st,at,st+1)], where the expectation
+is taken over s0 ∼ι(·), at ∼π(·|st) and st+1 ∼τ(·|st,at)
+for all timesteps. The goal in reinforcement learning is
+then to find the optimal policy π∗, maximizing this ex-
+pected discounted return, or (equivalently) the average re-
+ward ¯rπ = (1−γ)νπ
+,
+π
+∗= arg max
+π
+max
+π
+ι,π,τ
+E
+∞
+t=0
+γtr(st,at,st+1). (1)
+Constrained Reinforcement Learning Additional re-
+ward functions rk(st,at,st+1), with k an integer from the
+set [K] = {1,...,K}, can be added to enforce K addi-
+tional constraints on the policy. This leads to a Constrained
+Markov Decision Process (CMDP) [12], where the objective
+is to find an optimal policy π∗, maximizing the expected dis-
+counted return, subject to the K extra constraints νπ
+k ≥Vk,
+i.e.
+ι,π,τ
+E
+s.t. E
+ι,π,τ
+∞
+t=0
+∞
+t=0
+γtr(st,at,st+1)
+γtrk(st,at,st+1) ≥Vk ∀k
+(2)
+Entropy Regularized Reinforcement Learning The
+average reward objective can be extended with an extra
+regularization term, such as the learned (student) policy’s
+entropy or the cross-entropy with another (teacher) policy
+πt. The goal is still to maximize the average reward, while
+either acting as randomly as possible for the former max-
+imum entropy methods [14], or extracting as much knowl-
+edge from the teacher as possible for the latter policy distil-
+lation methods [15]. Both objectives can also be combined
+by minimizing the KL-divergence between teacher and stu-
+dent policies, as KL[p||q] = H(p,q)−H(p), yielding the
+entropy regularized objective
+ι,π,τ
+E
+∞
+t=0
+γtr(st,at,st+1)−αKL π(·|st) πt(·|st).(3)
+Value Function The value of a policy π acting in
+the MDP for a certain state or state-action pair is
+given by vπ(s) = Eπ,τ[∞
+k=0 γkr(st+k,at+k,st+k+1) |
+st = s] and qπ(s,a) = Eπ,τ[∞
+k=0 γkr(st+k,at+k,st+k+1) |
+st = s, at = a]. From these value functions, the ex-
+pected discounted return can be easily obtained as νπ =
+Es0∼ι(·)[vπ(s0)] = Es0∼ι(·),a0∼π(·|s0)[qπ(s0,a0)]. Both value
+functions satisfy recursive relationships, also known as
+the Bellman equations, vπ(s) = Eπ,τ[r(st,at,st+1) +
+γvπ(st+1) |st = s] and qπ(s,a) = Eπ,τ[r(st,at,st+1) +
+γqπ(st+1,at+1) |st = s, at = a]. The value functions
+for the optimal policy π∗ are denoted by v∗ and q∗
+and satisfy the Bellman optimality equations v∗(s) =
+maxaEτ[r(st,at,st+1) + γv∗(st+1) |st = s, at = a] and
+q∗(s,a) = Eτ[r(st,at,st+1) + γmaxa′q∗(st+1,a′) |
+st = s, at = a].
+Visitation Density The visitation density (also referred
+to as the occupation or frequency) of a policy π acting
+in the MDP for a certain state is defined as dπ(s) =
+(1−γ)∞
+t=0 γtP st = s s0 ∼ι(·),∀t: at ∼π(·|st),st+1 ∼
+τ(·|st,at) , providing the discounted probability (density)
+max
+π
+2
+--- PAGE 3 ---
+of visiting state s at any possible timestep. Using this
+definition, the average reward can be expressed as ¯rπ =
+Es∼dπ(·),a∼π(·|s),s′∼τ(·|s,a)[r(s,a,s′)]. The visitation den-
+sity also satisfies a recursive relation dπ(s) = (1−γ)ι(s) +
+γ s′∈S a′∈Adπ(s′)π(a′|s′)τ(s|s′
+,a′), and the visitation
+density of a policy for state-action pairs can be written as
+pπ(s,a) = dπ(s)π(a|s). To refer to the set of states visited
+by a policy π, we use the notation Sπ = {s∈S|dπ(s) >0},
+whereas the set of actions taken by a policy in a certain state
+sis denoted by Aπ(s) = {a∈A|π(a|s) >0}.
+Model-Free Reinforcement Learning In the model-
+free RL setting, several parameters of the optimization
+problem (1), such as ι, τ and r are unknown, but we
+assume access to samples from these unknown distribu-
+tions and functions. More specifically, a replay buffer Bis
+available, containing experience samples {(st,at,rt,st+1)},
+where st ∼ dβ(·), at ∼ β(·|st), st+1 ∼ τ(·|st,at) and
+rt = r(st,at,st+1). For on-policy methods, the behavioral
+policy βis equal to the policy being learned π; for off-policy
+methods they might differ, for example to encourage suffi-
+cient exploration.
+3 Optimization Perspective
+In this work we analyze two optimization problems related
+to the various existing reinforcement learning algorithms to
+solve (1). More specifically, a Linear Programming (LP)
+formulation used for value learning and a minimax formu-
+lation used for policy learning are analyzed. The former
+formulation is related to the value iteration scheme and
+value-based RL methods, whereas the latter formulation is
+related to the policy iteration scheme and actor-critic RL
+methods. To simplify the derivations, only discrete and
+finite-dimensional state and action spaces are considered in
+this work, i.e. S= [S] and A= [A]. The experiments in
+Section 6 illustrate the application to continuous state and
+action spaces. Appendix A provides a proof for all Theo-
+rems and Lemmas.
+3.1 Value Learning LP
+Value-based reinforcement learning methods solve (1) indi-
+rectly by first finding the optimal value function q∗(s,a)
+and then obtaining an optimal (deterministic) policy as
+π(a|s) = IA∗(s)(a)/|A∗(s)|with A∗(s) = arg maxaq∗(s,a)
+the set of optimal actions for state s. The popular DQN
+method [16] (and its later extensions) follow such a strategy.
+This approach can be written as the following LP
+min
+E
+v(s)
+s0∼ι(·)
+(1−γ)v(s0)
+q(s,a)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + γv(s′) ∀s∀a
+(VL·P)
+and has as dual
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+(VL·D)
+d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+This formulation is a slightly extended version of the pri-
+mal and dual formulations commonly referred to as the V-
+LP [13]. The extra q(s,a) and d(s) primal and dual decision
+variables, introduced here, could easily be eliminated but
+will prove to be useful when altering the optimization prob-
+lems in Section 4. The following properties can be proven
+for this LP, using the optimality (KKT) conditions.
+Theorem 1. The policy that can be derived from the opti-
+mal dual variables, is an optimal policy for the considered
+MDP.
+Lemma 1. The optimal primal variables satisfy the Bell-
+man optimality equation and are thus equivalent to the op-
+timal value functions v∗ and q∗ of the considered MDP.
+Appendix A.1 provides a proof and derivation of the La-
+grangian objective LVL. The primal and dual objectives
+of (VL) clearly show the two equivalent formulations for
+the average reward (or expected discounted return) of the
+optimal policy
+¯
+r∗= (1−γ)ν∗
+= E
+s∼ι(·)
+(1−γ)v∗(s) = E
+(s,a)∼p
+′
+s
+∼τ(·|s,a)
+r(s,a,s′).
+∗(·
+,·)
+Note that it can be written as an equality because strong
+duality holds for LPs (there is no duality gap).
+3.2 Policy Evaluation LP
+A closely related linear optimization problem can be defined
+for the task of policy evaluation, where the goal is to find
+the value function qπ of a given (fixed) policy π. This can
+be done by solving the following LP
+min
+E
+v(s)
+s0∼ι(·)
+(1−γ)v(s0)
+q(s,a)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a) ∀s
+(PE·P)
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + γv(s′) ∀s∀a
+with dual
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t. d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+(PE·D)
+3
+--- PAGE 4 ---
+Table 1: Overview of the most important symbols and notations.
+Description Notation
+Description Notation
+Description Notation
+State space S
+Action space A
+State at timestep t st ∈S
+Action at timestep t at ∈A
+Reward function r(st,at,st+1)
+Reward at timestep t rt
+Initial state distribution ι(s0)
+State transition
+distribution τ(st+1|st,at)
+Experience tuple (st,at,rt,st+1)
+Policy π(at|st)
+Behavioural policy β(at|st)
+Replay buffer B
+Discount factor γ
+Expected discounted return νπ
+Average reward ¯rπ
+State value function vπ(s)
+State-action value function qπ(s,a)
+State visitation density dπ(s)
+State-action visitation
+density pπ(s,a)
+KL-divergence KL[p||q]
+Cross-entropy H(p,q)
+Entropy H(p)
+Expectation Ex∼p[f(x)]
+Indicator function IX(x)
+Lagrangian L(x,λ,µ)
+{1,...,N}⊂N [N]
+Parameter vector θi
+Loss Li(θi)
+Learning rate ηi
+The following properties can be proven for this LP, using
+the optimality (KKT) conditions.
+Lemma 2. The optimal dual variables are the visitation
+densities of the given policy π for the considered MDP.
+Lemma 3. The optimal primal variables satisfy the Bell-
+man equation and are equivalent to the value functions vπ
+and qπ of the given policy π for the considered MDP.
+Appendix A.2 provides a proof and derivation of the La-
+grangian objective LPE. Because of strong duality (no du-
+ality gap for LPs), the average reward (or expected dis-
+counted return) of policy π can be written as the solution
+of the constrained primal or dual LPs
+¯
+rπ = (1−γ)νπ
+= E
+s∼ι(·)
+(1−γ)vπ(s) = E
+[r(s,a,s′)],
+(s,a)∼pπ(·
+,·)
+′
+s
+∼τ(·|s,a)
+or as the solution of the unconstrained Lagrangian opti-
+mization problem
+¯
+rπ = (1−γ)νπ = max
+d(s)
+p(s,a)
+min
+v(s)
+q(s,a)
+LPE = min
+max
+v(s)
+d(s)
+q(s,a)
+p(s,a)
+LPE.
+3.3 Policy Optimization
+The optimal policy π∗for the considered MDP (1) can also
+be found iteratively using a two-step scheme called gener-
+alized policy iteration (GPI). In the first policy evaluation
+step, the value of a current policy π is determined, which
+is then used in the second policy improvement step to find
+a better policy. Repeatedly iterating over the two steps,
+eventually results in an optimal policy. Some popular meth-
+ods in this category are TD3 [17] and SAC [18]. The GPI
+scheme can be written as a nested optimization problem,
+where the first policy evaluation step corresponds to an in-
+ner policy evaluation LP (PE), and the second policy im-
+provement step corresponds to an outer policy optimization
+problem (PO).
+max
+¯
+rπ
+π(a|s)
+s.t.
+a∈A
+π(a|s) = 1 ∀s
+(PO)
+π(a|s) ≥0 ∀s∀a
+Appendix A.3 provides more details and derivations for this
+nested optimization problem. The most important result is
+summarized below.
+Theorem 2. The optimal solution of the nested Policy Op-
+timization (PO) and Policy Evaluation (PE) problems, is
+the optimal policy π∗ for the considered MDP.
+4 Extending the Primal-Dual For-
+mulations
+We are now ready to alter the dual optimization problems
+described in the previous section and reveal the effect on the
+primal formulations and optimal solutions. The dual formu-
+lations (VL·D) and (PE·D) are especially useful for impos-
+ing additional constraints on the policy. For example, the
+addition of an extra regularization term to the dual objec-
+tive, reveals a link with the policy distillation and maximum
+entropy RL setting. Furthermore, extra dual constraints
+allow us to solve constrained RL problems (CMDPs) or to
+bound visitation and action densities to ensure that the pol-
+icy does (not) visit certain states or actions. Alternatively,
+we can impose transition constraints to prevent or encour-
+age the agent to transition between two consecutive states
+or actions. Derivations and proofs for the various Theo-
+rems, Lemmas and Propositions introduced in this section
+are provided in Appendices A.4 - A.8.
+4.1 Entropy Regularization
+To mimic a given teacher policy πt and encourage explo-
+ration, the entropy regularized objective (3) can be used.
+By expressing this objective in terms of the visitation den-
+sities dπ and pπ, it can replace the policy evaluation dual
+objective of (PE·D). The resulting regularized dual LP is
+thus obtained as
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)−αE
+,·)
+s∼d(·)
+KL π(·|s) πt(·|s)
+s.t. d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+(ER·D)
+4
+--- PAGE 5 ---
+corresponding to the modified primal
+min
+v(s)
+q(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a)−αlog π(a|s)
+πt(a|s) ∀s
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + γv(s′) ∀s∀a
+(ER·P)
+Lemma 2 still holds for this regularized Policy Evaluation
+problem, so the optimal dual variables again correspond to
+the visitation densities dπ and pπ of the considered policy.
+Notice how the extra regularization term in the dual, leads
+to a modified reward
+rER(s,a,s′) = r(s,a,s′)−αlog π(a|s)
+πt(a|s) (4)
+in the primal. Lemma 3 can be modified accordingly, taking
+the entropy regularization into account through adjusted
+value functions using this modified reward.
+Lemma 4. The optimal primal variables satisfy the entropy
+regularized Bellman equation and are equivalent to the en-
+tropy regularized value functions vπ
+ER and qπ
+ER of the given
+policy π for the considered MDP.
+The optimal (Boltzmann) policy π∗
+ER can then be found
+by plugging this regularized policy evaluation problem in
+the policy optimization problem (PO), resulting in a Soft
+Policy Iteration scheme [14].
+Theorem 3. The optimal solution of the nested Policy Op-
+timization (PO) and Entropy-Regularized Policy Evaluation
+(ER) problems, is a conditional Boltzmann policy π∗
+ER.
+The resulting optimal policy maximizes the reward while
+staying close to the teacher policy. Schulman et al. [19]
+showed the link between policy gradient methods and soft
+Q-learning in this entropy-regularized setting. Such regu-
+larized learning objectives for policy distillation were also
+investigated in the context of transfer and multitask learn-
+ing [20, 21, 15].
+For the special case of a uniform teaching policy
+πt(a|s) = 1/|A|, the dual’s regularization term effectively
+simplifies to +αEs∼d(·)[H(π(·|s))] (up to a neglected con-
+stant αlog|A|), which corresponds to the (plain) maximum
+entropy RL case [14]. A popular deep RL algorithm in this
+field is ‘Soft Actor-Critic’ (SAC) [18].
+The temperature parameter α determines how much in-
+fluence the teacher policy has on the learned student policy.
+High temperatures lead to policies remaining closer to the
+teacher policy (or more random in the special maximum
+entropy case), whereas lower temperatures lead to policies
+moving closer to the optimal policy π∗ for the considered
+MDP. As αgoes to 0, the “softmax” Boltzmann policy thus
+becomes a “hardmax” greedy policy, and the primal and
+dual formulations become equivalent to the non-regularized
+Policy Evaluation LP (PE). Typically the value of the tem-
+perature is decreased throughout training, ensuring that
+the policy gradually becomes more independent from the
+teacher and more deterministic.
+4.2 Constrained Reinforcement Learning
+The K additional constraints of the CMDP (2) can be
+expressed in terms of the visitation density pπ(s,a) as
+(1−γ)−1 E(s,a)∼pπ(·
+,·),s′∼τ(·|s,a)[rk(s,a,s′)] ≥Vk. In this
+form, the constraints can be readily added to the dual for-
+mulations (VL·D) and (PE·D). The constrained dual LP
+for value learning is then obtained as
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+(1−γ)Vk ≤ E
+[rk(s,a,s′)] ∀k
+(s,a)∼p(·
+,·)
+′
+s
+∼τ(·|s,a)
+(CRL·D)
+and corresponds to the altered primal
+min
+v(s),wk
+q(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)−
+K
+k=0
+wk(1−γ)Vk
+(CRL·P)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) +
+K
+wkrk(s,a,s′)
+k=0
++ γv(s′) ∀s∀a
+wk ≥0 ∀k
+In this primal formulation, the reward is modified to
+K
+rCRL(s,a,s′) = r(s,a,s′) +
+wkrk(s,a,s′) (5)
+k=0
+with learnable parameters wk ≥0. If a feasible policy ex-
+ists, satisfying all additional constraints, the following prop-
+erties can be proven, extending Theorem 1 and Lemma 1.
+Theorem 4. The policy that can be derived from the op-
+timal dual variables is an optimal policy for the considered
+CMDP.
+Lemma 5. The optimal primal variables satisfy the Bell-
+man optimality equation and are thus equivalent to the op-
+timal adjusted value functions v∗
+CRL and q∗
+CRL for the con-
+sidered MDP with optimal modified reward r∗
+CRL.
+These optimal adjusted value functions and optimal re-
+ward modifications also satisfy following properties.
+Theorem 5. The optimal policy is greedy with respect to
+the optimal adjusted value functions v∗
+CRL and q∗
+CRL.
+Proposition 1. The optimal modified reward is only al-
+∗
+tered by the tight constraints Vk = νπ
+k.
+On the other hand, if there is no policy that can satisfy
+all additional K constraints, the dual problem effectively
+becomes infeasible and the primal becomes unbounded,
+5
+--- PAGE 6 ---
+caused by the wk of the infeasible constraints approaching
+infinity.
+Remark that the simplified version of this constrained
+value learning LP was also covered by Altman [12] in the
+context of CMDPs, where the primal and dual formula-
+tions are typically swapped. More recently, the Lagrangian
+method for solving constrained RL tasks has also been used
+to derive several actor-critic algorithms [1, 2, 4], such as
+RCPO [3]. Such approaches can be related to an equivalent
+constrained formulation for policy evaluation (PE) to de-
+rive constrained GPI schemes. This is illustrated next for
+visitation density bounds.
+4.3 Visitation Density Bounds
+To ensure that the optimal policy does (not) visit certain
+states or state-action pairs with a certain (discounted) prob-
+ability, visitation density bounds can be added to the dual
+formulations (VL·D) or (PE·D). Such bounds can be im-
+posed both on the state-action visitation density, pl(s,a) ≤
+pπ(s,a) ≤pu(s,a), and on the (marginal) state-visitation
+density, dl(s) ≤dπ(s) ≤du(s). As dπ(s) and pπ(s,a) are
+proper probability density functions, the lower and upper
+bounds should satisfy s∈Sdl(s) ≤1, s∈Sdu(s) ≥1,
+s∈S a∈Apl(s,a) ≤ 1 and s∈S a∈Apu(s,a) ≥ 1.
+These conditions on the bounds are however not sufficient to
+guarantee feasibility of the constrained optimization prob-
+lems, as this depends on the dynamics of the considered
+MDP.
+Appendix A.6 provides primal and dual formulations of
+(VL) with bounds on the marginal state visitation density,
+whereas here we focus on the primal and dual formula-
+tions of (PE) with state-action visitation density bounds.
+Both types of constraints can however be applied to ei-
+ther optimization problem. The idea of imposing bounds
+on the state visitation density was also explored by Chen
+and Ames [9], who related it to optimal control, and Qin
+et al. [10]. The formulations in this and the following sec-
+tion, where bounds on the conditional action density are
+imposed, can be regarded as an extension of the (density)
+constrained RL field (Figure 1).
+The primal and dual formulations of (PE) with state-
+action visitation density bounds are given by
+min
+v(s)
+q(s,a)
+rl(s,a)
+ru(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)−
+s∈Sa∈A
+rl(s,a)pl(s,a)
++
+s∈Sa∈A
+ru(s,a)pu(s,a)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a) ∀s
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + rl(s,a)
+−ru(s,a) + γv(s′) ∀s∀a
+rl(s,a) ≥0 ∧ru(s,a) ≥0 ∀s∀a
+(VDB·P)
+and
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t. d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+pl(s,a) ≤p(s,a) ≤pu(s,a) ∀s∀a
+(VDB·D)
+As before, the reward is modified in the primal and becomes
+rVDB(s,a,s′) = r(s,a,s′) + rl(s,a)−ru(s,a). (6)
+Remark the automatic adjustment of the reward sig-
+nal, through the learnable decision variables rl(s,a) and
+ru(s,a). Intuitively, this modified reward can be under-
+stood as follows: to ensure a minimum visitation of a
+state-action pair, the reward can be increased by rl(s,a);
+whereas to ensure a maximum visitation of a state-action
+pair, the reward can be decreased by ru(s,a).
+Let us first consider the case of a feasible policy, satisfying
+all imposed density constraints. Then, Lemma 2 still holds
+for this constrained Policy Evaluation problem, so the op-
+timal dual variables again correspond to the visitation den-
+sities dπ and pπ of the considered policy. Lemma 3 can be
+modified to take the visitation density constraints into ac-
+count through adjusted value functions using the modified
+reward.
+Lemma 6. The optimal primal variables satisfy the Bell-
+man equation and are equivalent to the adjusted value func-
+tions vπ
+VDB and qπ
+VDB of the given policy πfor the considered
+MDP with optimal modified reward r∗
+VDB.
+These optimal reward modifications satisfy following
+property.
+Proposition 2. The optimal modified reward is only al-
+tered by the tight bounds pl(s,a) = pπ(s,a) and pπ(s,a) =
+pu(s,a).
+In the other case, if the policy does not satisfy all addi-
+tional constraints, the dual problem effectively becomes in-
+feasible and the primal becomes unbounded, caused by the
+rl(s,a) and ru(s,a) of the infeasible constraints approach-
+ing infinity. It might thus seem that this altered Policy
+Evaluation LP is not really useful on its own. Its utility,
+however, becomes clear when combining it with the Policy
+Optimization problem to find optimal constrained policies.
+Theorem 6. The optimal solution of the nested Policy Op-
+timization (PO) and constrained Policy Evaluation (VDB)
+problems, is the optimal policy π∗ for the considered MDP
+with visitation density bounds.
+The resulting nested optimization problem can be seen
+as a Constrained GPI scheme, in which the policy, ad-
+justed value functions and reward modifications are jointly
+learned. Although the inner Policy Evaluation problem di-
+verges for an infeasible policy, violating the visitation den-
+sity bounds, the directions in which the learnable reward
+6
+--- PAGE 7 ---
+parameters rl and ru are updated, remain useful for the
+combined policy iteration scheme: the reward is effectively
+increased for undervisited state-action pairs, while it is de-
+creased for overvisited state-action pairs. As a result, dur-
+ing subsequent policy optimization steps, there is an in-
+creased incentive for the policy to visit the undervisited
+states and actions, while staying away from the overvisited
+states and actions. The reward is thus modified in such a
+way that constraint-violating policies are no longer optimal
+or greedy with respect to the adjusted value functions.
+4.4 Action Density Bounds
+With a similar trick, one can also impose bounds on the
+conditional action density of the learned policy. In this case,
+the introduced constraints are dπ(s)πl(a|s) ≤pπ(s,a) ≤
+dπ(s)πu(a|s) and the restrictions on the bounds become
+a∈Aπl(a|s) ≤1, a∈Aπu(a|s) ≥1. The altered dual
+formulation for the value learning problem (VL) is then
+given by
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+d(s)πl(a|s) ≤p(s,a) ≤d(s)πu(a|s) ∀s∀a
+(ADB·D)
+and has the corresponding primal formulation
+min
+v(s),q(s,a)
+rl(s,a),ru(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)
+(ADB·P)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + rl(s,a)−ru(s,a)
+−
+rl(s,˜
+a)πl(˜
+a|s)
+˜
+a∈A
++
+ru(s,˜
+a)πu(˜
+a|s)
+˜
+a∈A
++ γv(s′) ∀s∀a
+rl(s,a) ≥0 ∧ru(s,a) ≥0 ∀s∀a
+The reward modifications in the primal are more complex
+in this case
+rADB(s,a,s′) = r(s,a,s′) + rl(s,a)−
+rl(s,˜
+a)πl(˜
+a|s)
+˜
+a∈A
+−ru(s,a) +
+˜
+a∈A
+ru(s,˜
+a)πu(˜
+a|s),
+(7)
+and have learnable decision variables rl(s,a) and ru(s,a).
+For feasible problems, following properties can be derived,
+extending Theorem 1 and Lemma 1.
+Theorem 7. The policy that can be derived from the op-
+timal dual variables is an optimal policy for the considered
+MDP with action density bounds.
+Lemma 7. The optimal primal variables satisfy the Bell-
+man optimality equation and are thus equivalent to the op-
+timal adjusted value functions v∗
+VDB and q∗
+VDB for the con-
+sidered MDP with optimal modified reward r∗
+VDB.
+Additionally, these optimal adjusted value functions and
+optimal reward modifications satisfy following properties.
+Theorem 8. The optimal policy is greedy with respect to
+the optimal adjusted value functions v∗
+ADB and q∗
+ADB.
+Proposition 3. The optimal modified reward is only al-
+tered by the tight bounds πl(a|s) = π⋆(a|s) and π⋆(a|s) =
+πu(a|s).
+On the other hand, if there is no policy that can satisfy all
+additional constraints, the dual problem effectively becomes
+infeasible and the primal becomes unbounded, caused by
+the rl(s,a) and ru(s,a) of the infeasible constraints ap-
+proaching infinity.
+Similar derivations are possible for the policy evaluation
+problem (PE), leading to a Constrained GPI scheme that
+is comparable to the one for the visitation density bounds.
+4.5 Transition Constraints
+In control applications, one often wants to prevent abrupt
+changes in the applied controls and/or in the state. This can
+improve user comfort and lead to more smooth control. To
+enforce such constraints, typically a cost is associated with
+the variation of states and inputs, which can then be upper
+bounded. The dual formulations (VL·D) and (PE·D) allow
+us to do a similar thing for reinforcement learning policies.
+We denote by c(st,at,st+1) : S×A×S→R the cost of
+transitioning to state st+1 from state st by taking action at.
+The expected transition cost of a certain state-action pair
+can then be written as ¯c(s,a) = Es′∼τ(·|s,a) c(s,a,s′) .
+To ensure that this average transition cost remains upper
+bounded for states and actions that are visited by the pol-
+icy, constraints of the form pπ(s,a)¯c(s,a) ≤0 can then be
+added to the dual. Note that this could be easily extended
+to multiple such constraints with different cost functions
+and upper bounds, as was done for the constrained RL for-
+mulation (CRL). The altered value learning dual with av-
+erage transition constraints then becomes
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s)
++ γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+0 ≥p(s,a)E
+s′∼τ(·|s,a)
+c(s,a,s′) ∀s∀a
+(ATC·D)
+7
+--- PAGE 8 ---
+with corresponding primal
+min
+v(s),q(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)
+(ATC·P)
+rc(s,a)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′)−rc(s,a)c(s,a,s′)
++ γv(s′) ∀s∀a
+rc(s,a) ≥0 ∀s∀a
+The reward modifications in the primal have a slightly
+different form now, combining a learnable reward weight
+rc(s,a) with the given cost c(s,a,s′) in what looks to be
+a mixture of the (CRL) and (VDB) formulations
+rATC(s,a,s′) = r(s,a,s′)−rc(s,a)c(s,a,s′). (8)
+For feasible problems, following properties hold, extending
+Theorem 1 and Lemma 1.
+Theorem 9. The policy that can be derived from the op-
+timal dual variables is an optimal policy for the considered
+MDP with average transition constraints.
+Lemma 8. The optimal primal variables satisfy the Bell-
+man optimality equation and are thus equivalent to the op-
+timal adjusted value functions v∗
+ATC and q∗
+ATC for the con-
+sidered MDP with optimal modified reward r∗
+ATC.
+Furthermore, following properties hold for these optimal
+adjusted value functions and optimal reward modifications.
+Theorem 10. The optimal policy is greedy with respect to
+the optimal adjusted value functions v∗
+ATC and q∗
+ATC.
+Proposition 4. The optimal modified reward is only
+altered by nonvisited state-action pairs or tight bounds
+¯
+c(s,a) = 0.
+On the other hand, if there is no policy that can satisfy all
+additional constraints, the dual problem effectively becomes
+infeasible and the primal becomes unbounded, caused by
+the rc(s,a) of the infeasible constraints approaching infin-
+ity.
+Once again, a similar derivation is also possible for the
+policy evaluation problem (PE). Such a formulation has
+the added benefit that action transition constraints can
+be enforced, as shown in Appendix A.8. In this appendix
+an alternative immediate transition constraint of the form
+pπ(s,a)τ(s′|s,a)c(s,a,s′) ≤0 is also examined, which is
+much stricter than the average transition constraints con-
+sidered here.
+4.6 Overview and Discussion
+All altered optimization problems discussed in this section
+have in common that the effect of extra constraints or reg-
+ularization terms in the dual leads to reward modifications
+(4)-(8) and sometimes objective modifications in the pri-
+mal. Table 2 gives an overview of the effect on the primal
+for each of the discussed extensions.
+Except for the entropy regularized case, the reward mod-
+ifications in the primal are automatically learned, as they
+depend on extra decision variables (Lagrange multipliers)
+associated with each of the introduced constraints in the
+dual. These reward modifications also make sense intu-
+itively: state-action pairs that need to be visited more fre-
+quently by the policy in order to satisfy the constraints get
+a (positive) reward bonus; whereas states that need to be
+visited less frequently get a (negative) reward penalty.
+Propositions 1, 2, 3, 4 additionally show that the “small-
+est possible” modifications are typically optimal. More pre-
+cisely, the optimal reward modifications are zero for states
+and actions where the corresponding inequalities are not
+tight. In theory, this means that the optimal policy for
+the problem without these constraints would also satisfy
+the strict inequalities. In practice, the constraints are still
+useful as they can guide the policy towards the desirable
+regions in state-action space throughout learning.
+If there is no policy that can satisfy all additional con-
+straints, the dual problems effectively become infeasible,
+and the primal problems become unbounded, caused by
+the reward modification terms associated with the infea-
+sible constraints approaching infinity.
+Remark. In summary, the reward is modified in such a
+way that constraint-violating policies can no longer be opti-
+mal or greedy with respect to the adjusted value functions,
+whereas policies that are greedy with respect to the optimal
+adjusted value functions are optimal solutions to the con-
+strained RL problems (Theorems 5, 8, 10).
+Although the modified policy evaluation LPs can thus
+become infeasible for certain policies, the optimal feasible
+policy can still be found when it is used as the inner op-
+timization problem in a GPI scheme. The reward modi-
+fications (and hence also the adjusted value functions and
+objective) never reach ±∞, as the policy learns to avoid the
+unwanted regions in state-action space and to move towards
+the wanted regions in state-action space.
+To conclude, the various problems summarized in Ta-
+ble 2 provide the designer with a versatile toolbox of policy
+constraints, acting on different scopes in the trajectory. In
+particular, there are constraints acting on individual visited
+states and actions (VDB), (ADB), on transitions between
+consecutively visited states (ATC), and on whole trajecto-
+ries of visited states (CRL). While presented as individual
+optimization problems, the different constraints and cor-
+responding reward modifications can be straightforwardly
+combined, as is also shown in the experiments (Section 6).
+5 Practical Implementations
+The previously introduced optimization problems cannot
+be solved directly, as the distributions ι and τ and the
+reward function r are unknown in the general model-free
+reinforcement learning setup. Using parameterized mod-
+els and experience samples from the replay buffer, they
+can be approximately solved though, leading to practical
+value-based and actor-critic algorithms, referred to as ‘Dual
+8
+--- PAGE 9 ---
+Table 2: Overview of the altered primal problems. Novel constraint types are indicated with an asterisk (∗).
+Problem Extra Decision Variables Reward Modifications Objective Modifications
+Policy Distillation &
+Maximum Entropy (ER) [19, 14] /−αlogπ(a|s)
+πt(a|s) /
+Constrained RL (CRL) [12] wk ≥0 + K
+k=0 wkrk(s,a,s′)−
+K
+k=0 wkVk
+Visitation Density Bounds (VDB) rl(s,a) ≥0 + rl(s,a)−
+s∈S a∈Arl(s,a)pl(s,a)
+[9, 10] ru(s,a) ≥0−ru(s,a) + s∈S a∈Aru(s,a)pu(s,a)
+Action Density Bounds (ADB) ∗ rl(s,a) ≥0 + rl(s,a)−
+a∈Arl(s,˜
+˜
+a)πl(˜
+a|s) /
+ru(s,a) ≥0−ru(s,a) +˜
+a∈Aru(s,˜
+a)πu(˜
+a|s)
+Transition Constraints (ATC) ∗ rc(s,a) ≥0−rc(s,a)c(s,a,s′) /
+Constrained Reinforcement Learning’ (DualCRL) methods.
+The introduced parameterizations are denoted as q(s,a; θq)
+for the state-action value function (or critic), π(a|s; θπ) for
+the policy (or actor), d(s; θd) for the state visitation den-
+sity and ˜r(s,a,s′; θr) for the reward modifications. For
+small and discrete state and action spaces, tabular models
+can be used, whereas for larger dimensions neural networks
+are more suitable. Generic pseudocode for training each of
+the models required for solving the various constrained RL
+tasks is given in Algorithm 1.
+Algorithm 1 DualCRL with Learnable Reward Modifica-
+tions
+Initialize θq,θπ,θd,θr and collect experience in B
+for each gradient step do
+Sample batch E= {(st,at,rt,st+1)b}b∈[B] from B
+θq ←θq−ηq∇θq
+Lq(θq; E) ▷ Subsections 5.1, 5.2
+θπ ←θπ−ηπ∇θπ
+Lπ(θπ; E) ▷ Subsection 5.2
+θd ←θd−ηd∇θdLd(θd; E) ▷ Subsection 5.4
+θr ←θr−ηr∇θr
+Lr(θr; E) ▷ Subsection 5.5
+end for
+5.1 Value-Based
+The Value Learning LP (VL) and its extensions dis-
+cussed in the previous section can be turned into value-
+based algorithms, resembling Q-learning. Because the
+optimal q∗ should satisfy the Bellman optimality equa-
+tion, it can be learned by minimizing the squared
+Bellman residual (or temporal difference error) et =
+q(st,at)−Est+1∼τ(·|st,at)[r(st,at,st+1) + ˜r(st,at,st+1) +
+γmaxa′q(st+1,a′)] for all st and at. This can be approxi-
+mated using samples from the replay buffer, leading to the
+critic loss Lq(θq) = E(st,at,rt,st+1)∼B (q(st,at; θq)−yt)2
+with yt = rt + ˜r(st,at,st+1; θr) + γmaxa′q(st+1,a′; θ′
+q).
+There is no explicit policy model in this algorithm,
+but the policy can be implicitly derived as π(a|s) =
+IA∗(s)(a)/|A∗(s)|with A∗(s) = arg maxaq(s,a; θq). The
+optimal state value function can similarly be obtained as
+v∗(s) = maxaq(s,a; θ∗
+q).
+Note that the value-based algorithm always learns a de-
+terministic policy, which is generally not applicable to con-
+strained RL problems, for which the optimal policy might
+be stochastic. Hence, if it is unknown beforehand whether
+the optimal policy can be deterministic for a certain prob-
+lem, the actor-critic algorithm is typically the better choice,
+as it is capable of learning stochastic policies.
+The stochastic estimate of the true gradient ∇θL(θ)
+using a batch of experience samples E is denoted by
+∇θL(θ; E). Following state-of-the-art deep RL algorithms,
+additional independent parameterizations and target net-
+works (denoted with a prime, e.g. θ′
+q) can be introduced as
+well to further improve stability and performance [22, 17].
+Tuning the various learning rates η(and strides) for each
+model is an important, yet difficult and problem depen-
+dent, task. Generally, the visitation density models should
+be updated on a faster timescale than the actor and reward
+modification models, such that the used density estimates
+properly reflect the learned policy’s behaviour. Otherwise,
+a high bias in the visitation density estimates could lead to
+erroneous updates of the reward modifications and eventu-
+ally to suboptimal policies. For the reward modifications
+there is a certain trade-off. If ηr is too low (or the stride
+too high), policies are only slowly forced to comply with
+constraints, leading to many constraint violating iterations.
+On the other hand, if ηr is too high (or the stride too low),
+reward modifications might oscillate or overshoot, before
+being properly reflected in the value estimates, destabiliz-
+ing the learning process.
+5.2 Actor-Critic
+The GPI scheme, based on the outer Policy Optimization
+problem (PO) and inner Policy Evaluation LP (PE), and its
+alterations can be turned into actor-critic algorithms. The
+optimal q∗ should satisfy the Bellman equation, and can
+thus be learned by minimizing the squared Bellman resid-
+ual (or temporal difference error), leading to the critic loss
+Lq(θq) = E(st,at,rt,st+1)∼B (q(st,at; θq)−yt)2 with yt =
+rt + ˜r(st,at,st+1; θr) + γEa′∼π(·|st+1;θπ)[q(st+1,a′; θ′
+q)].
+During Policy Evaluation steps, this loss is minimized,
+which moves q towards the value function of the current
+policy π. The state value function can be approximated as
+v(s) = Ea∼π(·|s;θπ)[q(s,a; θq)].
+The optimal π∗ should maximize the average re-
+ward, and can thus be learned by minimizing the actor
+loss (derived from the Lagrangian objective) Lπ(θπ) =
+−Est∼B,a∼π(·|st;θπ)[q(st,a; θq)]. During Policy Improve-
+ment steps, this loss is minimized, which moves π towards
+the greedy policy with respect to the current value function
+9
+--- PAGE 10 ---
+q. Note that for certain extensions, this objective contains
+some additional terms (originating from the Lagrangian ob-
+jective). For example for the entropy regularized case the
+extra term αlogπ(a|st;θπ)
+πt(a|st) appears. Depending on the cho-
+sen parametric distribution for π, calculating the gradient
+of Lπ typically involves using the reparametrization trick
+or implicit reparametrization gradients [23, 24].
+5.3 Policy-Based
+The actor loss expression Lπ is consistent with the pol-
+icy gradient theorem [11]. The same Policy Optimization
+problem (PO) could thus also be used to derive policy-based
+methods, in which a Monte Carlo estimate is used for deter-
+mining the value qπ(s,a) instead of a separate critic model.
+This setup is however not further investigated in this work.
+5.4 Visitation Density Estimation
+Samples from the visitation densities can be easily obtained
+from the replay buffer, as is done in the evaluation of the ac-
+tor and critic losses. However, for certain updates of the re-
+ward modification models, actual density probabilities need
+to be estimated. Having access to accurate visitation den-
+sity estimates is crucial for correctly learning such reward
+modifications and ultimately for obtaining optimal policies.
+For discrete, finite-dimensional state spaces, (discounted)
+counting of the visited states in tabular density mod-
+els is possible. For larger (or continuous) state spaces,
+other tractable density estimation techniques — such as
+(Gaussian) mixture models or normalizing flows [25] —
+can be leveraged to train the parameterized visitation den-
+sity model d(s; θd) using samples from the replay buffer.
+Such density models are trained by maximizing the av-
+erage log likelihood, leading to the density loss Ld(θd) =
+−Es∼B[log d(s; θd)]. Alternatively, for smaller dimensional
+state spaces, non-parametric density estimation methods,
+such as Kernel Density Estimation (KDE) [26], could be
+applied on the most recently visited states in the replay
+buffer.
+The state-action visitation density can either be esti-
+mated in a similar way or calculated as p(s,a; θp) =
+d(s; θd)π(a|s; θπ).
+5.5 Learnable Reward Modifications
+The reward modification models ˜r (see also third column
+of Table 2) are updated by minimizing the reward loss
+Lr, which is derived from the Lagrangian objective and
+hence depends on the specific constraints that are enforced.
+For tabular parameterizations, a projected gradient descent
+step is applied to ensure that the reward modifications (or
+weights wk for the constrained RL case) remain nonneg-
+ative. For neural parameterizations, this property can be
+enforced on the network architecture itself, for example by
+using a softplus activation function (log[1 + exp(x)]) in the
+output layer.
+For the value constraints of (CRL), we have Lr(θr) =
+K
+k=0 wkE(s,a,s′)∼B[rk(s,a,s′)−(1−γ)Vk] with θr =
+w1;...; wK . The visitation density bounds of (VDB)
+lead to Lr(θr) = E(s,a)∼B rl(s,a; θrl ) 1−
+pl(s,a)
+p(s,a;θp) +
+ru(s,a; θru ) pu(s,a)
+p(s,a;θp)
+−1 with θr = θrl ; θru . This is
+very similar to the reward loss for action density bounds
+(ADB), given by Lr(θr) = E(s,a)∼B rl(s,a; θrl ) 1−
+d(s;θd)πl(a|s)
+p(s,a;θp) +ru(s,a; θru ) d(s;θd)πu(a|s)
+p(s,a;θp)
+−1 . Finally, for
+the average transition costs of (ATC), we obtain Lr(θr) =
+−E(s,a,s′)∼B[rc(s,a; θr)c(s,a,s′)].
+Remark that for the specific case of individual policy con-
+straints, the derived algorithm is practically equivalent to
+some existing state-of-the-art actor-critic methods, such as
+SAC [14] in the entropy regularized setting, RCPO [3] in
+the CMDP setting and DCRL [10] in the visitation density
+constrained setting. Nevertheless, our unifying framework
+allows to seamlessly combine multiple kinds of constraints,
+by simply adding the reward modifications for each type of
+constraint (and likewise for the corresponding losses).
+6 Experiments
+The presented DualCRL algorithm is applied to two environ-
+ments to demonstrate its utility and the effect of different
+types of constraints discussed in this work. Both the value-
+based and actor-critic implementations are first evaluated
+on the CliffWalking environment with discrete state and
+action spaces, using tabular models. The actor-critic imple-
+mentation is afterwards used in the Pendulum environment
+with continuous state and action spaces, using neural net-
+works. The choice for these relatively simple environments
+is twofold. First of all, the small dimensions of their state
+and action spaces, allow to visualize the effect of the var-
+ious constraints and reward modifications on the learned
+policy’s behaviour. Secondly, their simple reward structure
+leads to well-known controller behaviour, which can be eas-
+ily extended using the various policy constraints introduced
+here to obtain more complex behaviour. We specifically fo-
+cus on a combination of different types of policy constraints
+in these experiments, as individual types of constraints have
+been extensively studied already in the entropy regularized
+and constrained RL domains [14, 3, 10] — including also
+more challenging environments with higher dimensions.
+An implementation of the DualCRL method in PyTorch
+is made available here1. Hyperparameter values were em-
+pirically determined and are summarized in Appendix B.
+6.1 Cliff Walking
+In the CliffWalking environment [11], the goal is to move
+from the lower left corner of a rectangular grid to the lower
+right corner, while avoiding the dangerous squares on the
+bottom row (the cliff). The state space S= [S] enumerates
+all squares of the grid and the action space A= {↑,→,↓,←}
+provides the possible movements to neighbouring squares.
+1https://github.com/dcbr/dualcrl
+10
+--- PAGE 11 ---
+Figure 2: CliffWalking with state visitation density bounds
+and transition constraints. The red labels and ∩indi-
+cate the unstable squares and ridges respectively. Top: re-
+sulting policy and estimated visitation density after 20 000
+timesteps. Bottom: learned adjusted value function after
+50 000 timesteps.
+The reward is−1 for each state, except for the cliff states
+where it is−100.
+As a first extension to this problem, we examine the effect
+of state-visitation density bounds and transition constraints
+using the value-based method. Suppose we know that two
+squares near the cliff edge are unstable. Then we can avoid
+Figure 3: CliffWalking with entropy regularization and ac-
+tion density bounds. The learned policy and estimated
+visitation density are shown after 4000, 8000 and 50 000
+timesteps (from top to bottom).
+these by imposing d(s) ≤ϵ with ϵ a small, strictly positive
+number. Additionally, if there are two ridges making hor-
+izontal movements more difficult, we can assign a strictly
+positive transition cost c(s,a,s′) >0 for all states sand s′
+on the ridge and horizontal movements a ∈{→,←}. Af-
+ter some initial exploration and training, Figure 2 shows the
+learned adjusted value function, the resulting policy and es-
+timated visitation density. It is immediately clear that the
+policy has learned to avoid the two unstable squares and
+ridges by going around them. This behaviour is also clearly
+reflected in the learned adjusted value function, which as-
+signs more negative values to the state-action pairs that
+need to be avoided. Remark that while the imposed visi-
+tation bounds lead to a reward penalty for the unwanted
+states, this also affects the value for state-action pairs of
+neighbouring states moving towards these (unstable) states.
+On the other hand, the imposed transition constraints only
+penalize the costly state-action pairs associated with hori-
+zontal movements across the ridge, while leaving the verti-
+cal movements unaffected (for this particular setup, a sim-
+ilar result could also be obtained using state-action visita-
+tion density bounds).
+In a second experiment, the entropy regularization and
+action density bounds are combined. As the teacher policy,
+we choose a safe policy, moving as far away as possible from
+the cliff. The action density bounds are chosen to “oppose”
+the teacher policy, by imposing π(↓|s) ≥0.5 for all states
+in the top row (except the first and last column). The tem-
+perature parameter α is exponentially decayed throughout
+training. Figure 3 summarizes the results of this experi-
+ment. At the start of training the learned policy clearly
+mimics the teacher policy in all states. As training goes
+on, and the temperature α is lowered, the policy gains
+more freedom to deviate from the teacher’s behaviour, while
+the importance of the action density bounds also increases
+through updated reward modifiers. These bounds push the
+policy away from the top row, allowing it to further ex-
+plore the state-action space and find more efficient paths
+towards the goal. Finally, at the end of training, the policy
+has found the more efficient path towards the goal, which
+remains closer to the cliff. This example illustrates how the
+learned policy behaviour can be influenced by the temper-
+ature parameter α, controlling the relative importance of
+the (conflicting) entropy regularization and average reward
+maximization objective with policy constraints.
+6.2 Pendulum
+In the Pendulum environment, the goal is to swing up and
+stabilize a pendulum around the upward position. The
+continuous state consists of the angle θ and angular ve-
+˙
+locity
+θ of the pendulum and the agent receives this infor-
+mation through observations x,y,
+˙
+θ with x = cos(θ) and
+y = sin(θ). The continuous action is the torque applied
+to the pendulum. The reward penalizes deviations from
+the upward position and, to a lesser degree, high angular
+velocity or applied torque.
+The experiments conducted in this environment use the
+actor-critic algorithm with entropy regularization to en-
+courage exploration (similar to SAC [18]) with an expo-
+11
+--- PAGE 12 ---
+Figure 4: Visualization of the estimated state visitation
+density on a (natural) logarithmic scale for the Pendulum
+experiments after 50 000 timesteps. The angle θ and an-
+˙
+gular velocity
+θ are shown on the angular and radial axis
+respectively. Left: Entropy regularization. Right: Entropy
+regularization, state-visitation density bounds and value
+constraints.
+nentially decreasing temperature. The state visitation den-
+sity is estimated using Gaussian Kernel Density Estima-
+tion (KDE) [26] using the last 5000 visited states of the
+behavioural policy.
+The problem is extended by imposing state-visitation
+density bounds of the form d(s) ≤ϵfor all states in the up-
+per right quadrant, and adding a value constraint with ad-
+˙
+ditional reward rV(s,a,s′) =−
+θ2 (for all states). The aim
+of these additional constraints is to avoid swing-ups along
+the right side and avoid high angular velocities. Figure 4
+visualizes the estimated visitation density of the learned
+policy and compares it with a baseline policy trained with-
+out such constraints. The shown visitation densities are
+estimated using KDE on states collected from 10 indepen-
+dently trained models in 4 evaluation episodes with 200
+timesteps each. From those visitation plots, we can clearly
+see the constrained policy chooses the left side for swingups
+and stabilization, while avoiding the highest angular veloc-
+ities. The right side is only used for gaining momentum
+(lower right quadrant) and stabilizing around the upward
+position (upper right quadrant). Note that some visitations
+of the upper right quadrant are still visible, as random ini-
+tializations can still put the pendulum in such a state.
+7 Related Work
+Linear Programming (LP) formulations of Markov Decision
+Processes (MDP) or Reinforcement Learning (RL) have
+been analyzed by Puterman [13] and Altman [12]. When
+the environment dynamics and reward function are known,
+the value learning LP can be used to approximately solve
+MDPs [27, 28]. However, this is not easy in practice, when
+dealing with unknown dynamics and large state and ac-
+tion spaces. In this work, the LPs form the basis of our
+framework to derive primal-dual formulations of various
+constrained RL tasks, from which practical algorithms can
+then be deduced.
+Various primal-dual algorithms for solving different RL
+tasks have already been proposed. Some of those an-
+alyze the “pure” setting, without additional policy con-
+straints [29, 30, 31], whereas others investigate one spe-
+cific type of constraint. For example, there is a sig-
+nificant amount of research related to value constraints
+(CMDPs) [1, 32, 3, 2, 4, 33, 34, 35, 36]. Other work covers
+visitation density constraints [9, 10] and entropy regulariza-
+tion [37]. The intent of this paper is to provide a unifying
+framework for these seemingly different subdomains and de-
+rive a practical algorithm that can handle and combine dif-
+ferent kinds of policy constraints. Moreover, by separately
+treating the value iteration and generalized policy iteration
+schemes, the impact of additional policy-dependent regular-
+ization terms or constraints can be straightforwardly ana-
+lyzed in our framework. This is in contrast to other existing
+derivations for practical primal-dual algorithms, which in-
+troduce the policy in the dual or Lagrangian representation
+of (VL). As this results in a bilinear dual problem, with-
+out clear primal representation, such analyses are no longer
+possible.
+Nachum and Dai [7] also used primal and dual for-
+mulations of the Value Learning LP to derive off-policy
+and offline RL algorithms, such as DualDICE [5] and Al-
+gaeDICE [6]. By replacing the dual objective with an f-
+divergence, they derived suitable offline formulations. In-
+stead of replacing the objective, we add a KL-divergence
+regularization term to the dual objective, which then leads
+to the maximum entropy and policy distillation subdo-
+mains. For the theoretical derivations in this paper, we
+assume on-policy experience samples are available. An ex-
+tension of our proposed framework to offline RL would be
+an interesting future path of research, as Polosky et al. [8]
+have shown that LP formulations for offline policy evalua-
+tion can be combined with value constraints.
+Our work can be related to convex RL literature [38, 39,
+40], where the dual reward maximization objective is gen-
+eralized to any concave utility function of the policy visi-
+tation. All of the discussed optimization problems in this
+work also fit in this convex RL framework. For example,
+our entropy regularization formulations can be seen as a
+hybrid combination of the standard RL objective with the
+imitation learning and pure exploration objectives. This
+is similar to the objective of Zhang et al. [41] with a con-
+vex regularizer for finding optimal caution-sensitive poli-
+cies. We specifically focus on a subset of convex RL prob-
+lems, for which primal and dual formulations can be easily
+derived and modified, with a focus on constraining the pol-
+icy. For these problems, we show an intrinsic relationship
+between dual constraints and primal reward modifications.
+Our work could be further extended to other convex RL
+problems, or leverage some of the proposed game-theoretic
+solution strategies [42, 39, 40].
+Finally, there are various approaches that try to learn or
+finetune the reward in the field of inverse and automated
+RL. This is however not the focus of this work, where the
+learned reward modifications in the primal have a particu-
+lar structure that is directly related to certain policy con-
+straints in the dual.
+12
+--- PAGE 13 ---
+8 Conclusion
+In this paper we outlined a generic primal-dual frame-
+work for value-based and actor-critic reinforcement learn-
+ing methods. The dual formulations allowed us to easily
+plug in and impose additional constraints on the learned
+policy, unifying several reinforcement learning subdomains.
+Furthermore, the derivations revealed that these dual pol-
+icy constraints correspond to learnable reward modifica-
+tions in the primal. A practical DualCRL method was de-
+rived and investigated in more detail with different combi-
+nations of constraints on two interpretable environments.
+Ultimately the presented algorithm aims to lower the bur-
+den on reinforcement learning designers, allowing them to
+naturally divide the problem at hand in a primary objec-
+tive, through the reward function, and additional policy
+constraints. With a carefully selected reward and set of con-
+straints, the design remains simple and easy to understand,
+while retaining the ability to learn complex behaviour.
+For future work, it would be interesting to apply the pre-
+sented methods in more complex environments with higher
+dimensional state and action spaces. As this was already
+done for individual constraint types [14, 3, 10], we expect
+no major difficulties when scaling up the DualCRL algorithm
+using similar techniques. Furthermore, the effect of the
+learning rates for the various models could be further in-
+vestigated, as they can have a significant impact on train-
+ing speed and performance, especially in more challenging
+setups. Finally, a more thorough analysis of the introduced
+approximation errors for the practical algorithm (due to
+the introduction of parameterized models) would be use-
+ful, similar to the work of Paternain et al. [2, 35] for the
+constrained RL case. Alternatively, function approximators
+that are convex in their parameters, such as kernel meth-
+ods (with feature map representations w⊤ϕ(x)) can be used
+without introducing a duality gap.
+References
+[1] S. Bhatnagar and K. Lakshmanan, “An Online Actor–
+Critic Algorithm with Function Approximation for
+Constrained Markov Decision Processes,” Journal of
+Optimization Theory and Applications, vol. 153, no. 3,
+pp. 688–708, Jun. 2012.
+[2] S. Paternain, L. Chamon, M. Calvo-Fullana, and
+A. Ribeiro, “Constrained Reinforcement Learning Has
+Zero Duality Gap,” in Advances in Neural Information
+Processing Systems 32, NeurIPS 2019, vol. 32.
+Curran Associates, Inc., 2019. [Online]. Available:
+https://proceedings.neurips.cc/paper/2019/hash/
+c1aeb6517a1c7f33514f7ff69047e74e-Abstract.html
+[3] C. Tessler, D. J. Mankowitz, and S. Mannor, “Reward
+Constrained Policy Optimization,” in 7th International
+Conference on Learning Representations, ICLR 2019,
+Sep. 2018.
+[4] A. Stooke, J. Achiam, and P. Abbeel, “Responsive
+Safety in Reinforcement Learning by PID Lagrangian
+Methods,” in Proceedings of the 37th International
+Conference on Machine Learning, ICML 2020, vol. 119.
+PMLR, Nov. 2020, pp. 9133–9143. [Online]. Available:
+https://proceedings.mlr.press/v119/stooke20a.html
+[5] O. Nachum, Y. Chow, B. Dai, and L. Li, “DualDICE:
+Behavior-Agnostic Estimation of Discounted Station-
+ary Distribution Corrections,” in Advances in Neural
+Information Processing Systems 32, NeurIPS 2019,
+vol. 32. Curran Associates, Inc., 2019. [Online].
+Available: https://papers.nips.cc/paper/2019/hash/
+cf9a242b70f45317ffd281241fa66502-Abstract.html
+[6] O. Nachum, B. Dai, I. Kostrikov, Y. Chow, L. Li, and
+D. Schuurmans, “AlgaeDICE: Policy Gradient from
+Arbitrary Experience,” Dec. 2019.
+[7] O. Nachum and B. Dai, “Reinforcement Learning via
+Fenchel-Rockafellar Duality,” Jan. 2020.
+[8] N. Polosky, B. C. D. Silva, M. Fiterau, and J. Ja-
+gannath, “Constrained Offline Policy Optimization,”
+in Proceedings of the 39th International Conference
+on Machine Learning, ICML 2022, vol. 162. PMLR,
+Jun. 2022, pp. 17 801–17 810. [Online]. Available:
+https://proceedings.mlr.press/v162/polosky22a.html
+[9] Y. Chen and A. D. Ames, “Duality between density
+function and value function with applications in
+constrained optimal control and Markov Decision
+Process,” Nov. 2019. [Online]. Available: http:
+//arxiv.org/abs/1902.09583
+[10] Z. Qin, Y. Chen, and C. Fan, “Density Constrained
+Reinforcement Learning,” in Proceedings of the 38th
+International Conference on Machine Learning, ICML
+2021, vol. 139. PMLR, Jul. 2021, pp. 8682–8692.
+[Online]. Available: https://proceedings.mlr.press/
+v139/qin21a.html
+[11] R. S. Sutton and A. G. Barto, Reinforcement Learning:
+An Introduction, 2nd ed., ser. A Bradford Book. MIT
+Press, Nov. 2018, vol. 258. [Online]. Available: https:
+//books.google.be/books?id=uWV0DwAAQBAJ
+[12] E. Altman, Constrained Markov Decision Processes,
+1st ed. CRC Press, Mar. 1999. [Online]. Available:
+https://books.google.be/books?id=3X9S1NM2iOgC
+[13] M. L. Puterman, Markov Decision Processes: Discrete
+Stochastic Dynamic Programming. John Wiley &
+Sons, Jan. 1994. [Online]. Available: https://books.
+google.com/books?id=VvBjBAAAQBAJ
+[14] T. Haarnoja, A. Zhou, P. Abbeel, and S. Levine,
+“Soft Actor-Critic: Off-Policy Maximum Entropy
+Deep Reinforcement Learning with a Stochastic
+Actor,” in Proceedings of the 35th International
+Conference on Machine Learning, ICML 2018, vol. 80.
+PMLR, Jul. 2018, pp. 1861–1870. [Online]. Available:
+https://proceedings.mlr.press/v80/haarnoja18b.html
+13
+--- PAGE 14 ---
+[15] W. M. Czarnecki, R. Pascanu, S. Osindero, S. Jayaku-
+mar, G. Swirszcz, and M. Jaderberg, “Distilling
+Policy Distillation,” in Proceedings of the 22nd
+International Conference on Artificial Intelligence
+and Statistics, AISTATS 2019, vol. 89. PMLR,
+Apr. 2019, pp. 1331–1340. [Online]. Available:
+https://proceedings.mlr.press/v89/czarnecki19a.html
+[16] V. Mnih, K. Kavukcuoglu, D. Silver, A. A. Rusu,
+J. Veness, M. G. Bellemare, A. Graves, M. Riedmiller,
+A. K. Fidjeland, G. Ostrovski, S. Petersen, C. Beat-
+tie, A. Sadik, I. Antonoglou, H. King, D. Kumaran,
+D. Wierstra, S. Legg, and D. Hassabis, “Human-level
+control through deep reinforcement learning,” Nature,
+vol. 518, no. 7540, pp. 529–533, Feb. 2015.
+[17] S. Fujimoto, H. Van Hoof, and D. Meger, “Address-
+ing Function Approximation Error in Actor-Critic
+Methods,” in Proceedings of the 35th International
+Conference on Machine Learning, ICML 2018, vol. 80.
+PMLR, Jul. 2018, pp. 1587–1596. [Online]. Available:
+https://proceedings.mlr.press/v80/fujimoto18a.html
+[18] T. Haarnoja, A. Zhou, K. Hartikainen, G. Tucker,
+S. Ha, J. Tan, V. Kumar, H. Zhu, A. Gupta, P. Abbeel,
+and S. Levine, “Soft Actor-Critic Algorithms and Ap-
+plications,” Jan. 2019.
+[19] J. Schulman, X. Chen, and P. Abbeel, “Equivalence
+Between Policy Gradients and Soft Q-Learning,” Oct.
+2018.
+[20] E. Parisotto, J. L. Ba, and R. Salakhutdinov, “Actor-
+Mimic: Deep Multitask and Transfer Reinforcement
+Learning,” in 4th International Conference on Learn-
+ing Representations, ICLR 2016. arXiv, Feb. 2016.
+[21] S. Schmitt, J. J. Hudson, A. Zidek, S. Osindero, C. Do-
+ersch, W. M. Czarnecki, J. Z. Leibo, H. Kuttler, A. Zis-
+serman, K. Simonyan, and S. M. A. Eslami, “Kick-
+starting Deep Reinforcement Learning,” Mar. 2018.
+[22] H. Van Hasselt, A. Guez, and D. Silver, “Deep Rein-
+forcement Learning with Double Q-Learning,” in Pro-
+ceedings of the 30th AAAI Conference on Artificial In-
+telligence, AAAI 2016, vol. 30, Mar. 2016, pp. 2094–
+2100.
+[23] D. P. Kingma, T. Salimans, and M. Welling, “Vari-
+ational Dropout and the Local Reparameterization
+Trick,” in Advances in Neural Information Processing
+Systems 28, NIPS 2015, vol. 28. Curran Associates,
+Inc., 2015, pp. 2575–2583. [Online]. Available:
+https://proceedings.neurips.cc/paper/2015/hash/
+bc7316929fe1545bf0b98d114ee3ecb8-Abstract.html
+[24] M. Figurnov, S. Mohamed, and A. Mnih, “Im-
+plicit Reparameterization Gradients,” in Advances
+in Neural Information Processing Systems 31,
+NeurIPS 2018, vol. 31. Curran Associates, Inc.,
+2018, pp. 441–452. [Online]. Available: https://
+proceedings.neurips.cc/paper files/paper/2018/hash/
+92c8c96e4c37100777c7190b76d28233-Abstract.html
+[25] D. Rezende and S. Mohamed, “Variational Inference
+with Normalizing Flows,” in Proceedings of the 32nd
+International Conference on Machine Learning, ICML
+2015, vol. 37. PMLR, Jun. 2015, pp. 1530–1538.
+[Online]. Available: https://proceedings.mlr.press/
+v37/rezende15.html
+[26] E. Parzen, “On Estimation of a Probability Density
+Function and Mode,” The Annals of Mathematical
+Statistics, vol. 33, no. 3, pp. 1065–1076, Sep. 1962.
+[27] D. P. de Farias and B. Van Roy, “The Linear Pro-
+gramming Approach to Approximate Dynamic Pro-
+gramming,” Operations Research, vol. 51, no. 6, pp.
+850–865, Dec. 2003.
+[28] R. Cogill, “Primal-dual algorithms for discounted
+Markov decision processes,” in 2015 European Control
+Conference (ECC), Jul. 2015, pp. 260–265.
+[29] M. Yang, Y. Li, and D. Schuurmans, “Dual
+Temporal Difference Learning,” in Proceedings of
+the 12th International Conference on Artificial
+Intelligence and Statistics, AISTATS 2009, vol. 5.
+PMLR, Apr. 2009, pp. 631–638. [Online]. Available:
+https://proceedings.mlr.press/v5/yang09a.html
+[30] M. Wang and Y. Chen, “An online primal-dual
+method for discounted Markov decision processes,” in
+2016 IEEE 55th Conference on Decision and Control
+(CDC), Dec. 2016, pp. 4516–4521.
+[31] B. Dai, A. E. Shaw, N. He, L. Li, and L. Song, “Boost-
+ing the Actor with Dual Critic,” in 6th International
+Conference on Learning Representations, ICLR 2018,
+Vancouver, BC, Canada, 2018. [Online]. Available:
+https://openreview.net/forum?id=BkUp6GZRW
+[32] J. Achiam, D. Held, A. Tamar, and P. Abbeel,
+“Constrained Policy Optimization,” in Proceedings
+of the 34th International Conference on Machine
+Learning, ICML 2017, vol. 70. PMLR, Jul. 2017, pp.
+22–31. [Online]. Available: https://proceedings.mlr.
+press/v70/achiam17a.html
+[33] D. Ding, K. Zhang, T. Basar, and M. Jovanovic,
+“Natural Policy Gradient Primal-Dual Method
+for Constrained Markov Decision Processes,” in
+Advances in Neural Information Processing Systems
+33, NeurIPS 2020, vol. 33. Curran Associates,
+Inc., 2020, pp. 8378–8390. [Online]. Available:
+https://proceedings.neurips.cc/paper/2020/hash/
+5f7695debd8cde8db5abcb9f161b49ea-Abstract.html
+[34] Y. Chen, J. Dong, and Z. Wang, “A Primal-
+Dual Approach to Constrained Markov Decision
+Processes,” Jan. 2021. [Online]. Available: http:
+//arxiv.org/abs/2101.10895
+[35] S. Paternain, M. Calvo-Fullana, L. F. O. Chamon, and
+A. Ribeiro, “Safe Policies for Reinforcement Learning
+14
+--- PAGE 15 ---
+via Primal-Dual Methods,” IEEE Transactions on Au-
+tomatic Control, vol. 68, no. 3, pp. 1321–1336, Mar.
+2023.
+[36] Y. Li, M. Zhao, W. Chen, and Z. Wen, “A Stochastic
+Composite Augmented Lagrangian Method for Rein-
+forcement Learning,” SIAM Journal on Optimization,
+vol. 33, no. 2, pp. 921–949, Jun. 2023.
+[37] G. Neu, A. Jonsson, and V. G´omez, “A unified view of
+entropy-regularized Markov decision processes,” May
+2017. [Online]. Available: http://arxiv.org/abs/1705.
+07798
+[38] J. Zhang, A. Koppel, A. S. Bedi, C. Szepesvari, and
+M. Wang, “Variational Policy Gradient Method for
+Reinforcement Learning with General Utilities,” in
+Advances in Neural Information Processing Systems
+33, NeurIPS 2020, vol. 33. Curran Associates,
+Inc., 2020, pp. 4572–4583. [Online]. Available:
+https://proceedings.neurips.cc/paper/2020/hash/
+30ee748d38e21392de740e2f9dc686b6-Abstract.html
+[39] T. Zahavy, B. O’ Donoghue, G. Desjardins, and
+S. Singh, “Reward is enough for convex MDPs,”
+in Advances in Neural Information Processing
+Systems, vol. 34. Curran Associates, Inc., 2021,
+pp. 25 746–25 759. [Online]. Available: https://
+proceedings.neurips.cc/paper files/paper/2021/hash/
+d7e4cdde82a894b8f633e6d61a01ef15-Abstract.html
+[40] M. Geist, “Concave Utility Reinforcement Learn-
+ing: The Mean-Field Game Viewpoint,” in Pro-
+ceedings of the 20th International Conference on
+Autonomous Agents and Multiagent Systems, AAMAS
+2022. Auckland, NZ: IFAAMAS, 2022, pp. 489–
+497. [Online]. Available: https://www.ifaamas.org/
+Proceedings/aamas2022/pdfs/p489.pdf
+[41] J. Zhang, A. S. Bedi, M. Wang, and A. Koppel, “Be-
+yond Cumulative Returns via Reinforcement Learning
+over State-Action Occupancy Measures,” in Proceed-
+ings of the 2021 American Control Conference (ACC),
+May 2021, pp. 894–901.
+[42] S. Miryoosefi, K. Brantley, H. Daume III,
+M. Dudik, and R. E. Schapire, “Reinforcement
+Learning with Convex Constraints,” in Ad-
+vances in Neural Information Processing Systems
+32, NeurIPS 2019, vol. 32. Curran Asso-
+ciates, Inc., 2019. [Online]. Available: https://
+proceedings.neurips.cc/paper files/paper/2019/hash/
+873be0705c80679f2c71fbf4d872df59-Abstract.html
+[43] S. P. Boyd and L. Vandenberghe, Convex Opti-
+mization. Cambridge, UK ; New York: Cambridge
+University Press, Mar. 2004. [Online]. Available:
+https://books.google.be/books?id=mYm0bLd3fcoC
+[44] D. Bertsekas, Convex Optimization Theory. Belmont,
+Mass: Athena Scientific, Jun. 2009. [Online]. Available:
+https://books.google.be/books?id=lC1EEAAAQBAJ
+15
+--- PAGE 16 ---
+Appendices
+A
+In this appendix, the derivations of all discussed primal and
+dual optimization problems are given, together with opti-
+mality conditions. Our derivations align with the standard
+practices in the convex optimization field, thoroughly de-
+scribed by Boyd and Vandenberghe [43] and Bertsekas [44].
+Furthermore, it is assumed the initial state distribution
+ι(s0) is strictly nonzero for all states, as commonly done
+in MDP literature. This means every state gets visited,
+i.e. Sπ = Sfor any policy π. If this is not the case, suf-
+ficient exploration is needed to ensure that every state can
+be visited. Remark that optimal solutions to the given op-
+timization problems are denoted by a star x⋆ to distinguish
+them from optimal solutions to the considered reinforce-
+ment learning task, which are denoted by an asterisk x∗
+.
+A.1 Value Learning
+Starting from the primal formulation of the Value Learning
+problem (VL·P)
+min
+E
+v(s)
+s0∼ι(·)
+(1−γ)v(s0)
+q(s,a)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + γv(s′) ∀s∀a
+the Lagrangian can be obtained as
+LVL(v(s),q(s,a),µ(s,a),λ(s,a))
+=
+ι(s)(1−γ)v(s)−
+s∈S
+s∈Sa∈A
+µ(s,a)[v(s)−q(s,a)]
+−
+s∈Sa∈A
+λ(s,a) q(s,a)−
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv(s′)
+=
+s∈Sa∈A
+λ(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
+−
+s∈S
+v(s)
+a∈A
+µ(s,a)−(1−γ)ι(s)
+−γ
+s′∈Sa′∈A
+λ(s′
+,a′)τ(s|s′
+,a′)
+−
+s∈Sa∈A
+q(s,a) λ(s,a)−µ(s,a).
+The optimality (KKT) conditions are given by
+• Stationarity of respectively q and v, introducing auxil-
+iary d
+p⋆(s,a) = λ⋆(s,a) = µ⋆(s,a) d⋆(s) =
+p⋆(s,a)
+a∈A
+= (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ∀s
+∀s∀a
+• Primal feasibility
+v⋆(s) ≥q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′) ∀s∀a
+s′∈S
+• Dual feasibility p⋆(s,a) ≥0 ∀s∀a
+• Complementary slackness
+v⋆(s) = q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′)
+s′∈S
+∨p⋆(s,a) = 0 ∀s∀a
+and the dual can be derived as
+max
+E
+d(s)
+(s,a)∼p(·
+p(s,a)
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+From the optimality conditions we can prove the follow-
+ing properties of the feasible or optimal primal and dual
+solutions of the Value Learning LP.
+Proposition 5. All feasible dual variables dand pare prob-
+ability distributions over S and S×Arespectively. Fur-
+thermore, they are the visitation densities of the policy
+π(a|s) = p(s,a)
+d(s) for the considered MDP.
+Proof. From the equality constraints (or stationar-
+ity conditions), we can derive that s∈Sd(s) =
+s∈S a∈Ap(s,a) = 1. Combined with the inequality
+constraints (or dual feasibility conditions), which imply
+p(s,a) ≥0 and d(s) ≥0 for all sand a, this means p(s,a)
+is a probability distribution over S×A, with marginal dis-
+tribution d(s). This allows to define a policy πas the condi-
+tional distribution π(a|s) = p(s,a)/d(s). The equality con-
+straints (or stationarity conditions) can then be rewritten as
+d(s) = (1−γ)ι(s)+γ s′∈S a′∈Ad(s′)π(a′|s′)τ(s|s′
+,a′),
+which is equivalent to the definition of the visitation density
+dπ. From any feasible solution, we can thus extract a policy
+π with corresponding visitation densities d(s) = dπ(s) and
+p(s,a) = pπ(s,a). ■
+Theorem 1. The policy π⋆ that can be derived from the
+optimal dual variables d⋆ and p⋆ is an optimal policy for
+the considered MDP.
+Proof. From Proposition 5, we know that the optimal
+dual variables correspond to the visitation densities of a
+policy π⋆ with p⋆(s,a) = dπ
+⋆(s)π⋆(a|s). Furthermore,
+the optimal dual variables maximize the dual objective,
+which can be rewritten in terms of the policy π⋆ as
+Es∼dπ⋆(·),a∼π⋆(·|s),s′∼τ(·|s,a)[r(s,a,s′)] = ¯rπ
+⋆. The optimal
+dual variables d⋆ and p⋆ are thus the visitation densities of
+the optimal policy π∗for the considered MDP, maximizing
+the average reward (or expected discounted return). ■
+Lemma 1. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman optimality equation and are thus equivalent
+to the optimal value functions v∗ and q∗ of the considered
+MDP.
+Proof. The complementary slackness conditions imply that
+for each visited state s ∈Sπ
+⋆, the primal feasibility con-
+straints become tight for all actions a ∈Aπ
+⋆(s) taken by
+the policy, as p⋆(s,a) > 0 for such states and actions.
+Combined with the primal feasibility conditions, we thus
+16
+--- PAGE 17 ---
+have v⋆(s) = maxa s′∈Sτ(s′|s,a) r(s,a,s′)+γv⋆(s′) or
+Aπ
+⋆(s) = A∗(s) = arg maxa s′∈Sτ(s′|s,a) r(s,a,s′) +
+γv⋆(s′) . Satisfying the Bellman optimality equation, v⋆ is
+thus equivalent to the optimal value function v∗ for the
+considered MDP. From the primal feasibility conditions
+q⋆(s,a) = s′∈Sτ(s′|s,a) r(s,a,s′) + γv⋆(s′) , we can
+then conclude that q⋆ is also equivalent to the optimal value
+function q∗for the considered MDP. ■
+A.2 Policy Evaluation
+The primal formulation of the Policy Evaluation problem
+(PE·P) is given by
+min
+E
+v(s)
+s0∼ι(·)
+(1−γ)v(s0)
+q(s,a)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a) ∀s
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + γv(s′) ∀s∀a
+from which the Lagrangian can be written as
+LPE(v(s),q(s,a),d(s),p(s,a))
+=
+s∈S
+ι(s)(1−γ)v(s)−
+s∈S
+d(s) v(s)−
+a∈A
+π(a|s)q(s,a)
+−
+s∈Sa∈A
+p(s,a) q(s,a)−
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv(s′)
+=
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
+−
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+s∈Sa∈A
+q(s,a) p(s,a)−d(s)π(a|s).
+The optimality (KKT) conditions can be derived as
+• Stationarity of respectively v and q
+d⋆(s) = (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ∀s
+p⋆(s,a) = d⋆(s)π(a|s) ∀s∀a
+• Primal feasibility
+v⋆(s) ≥
+a∈A
+q⋆(s,a) =
+s′∈S
+π(a|s)q⋆(s,a) ∀s
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′) ∀s∀a
+• Dual feasibility d⋆(s) ≥0 ∀s
+• Complementary slackness
+v⋆(s) =
+a∈A
+π(a|s)q⋆(s,a) ∨d⋆(s) = 0 ∀s
+and the dual is given by
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t. d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+From the optimality conditions, the following properties of
+the optimal primal and dual solutions of the Policy Evalu-
+ation LP can be proven.
+Lemma 2. The optimal dual variables d⋆ and p⋆ are prob-
+ability distributions over Sand S×Arespectively. Further-
+more, they are the visitation densities of the given policy π
+for the considered MDP.
+Proof. From the stationarity conditions, we can derive that
+s∈S a∈Ap⋆(s,a) = s∈Sd⋆(s) = 1. Combined with
+the dual feasibility conditions, which imply d⋆(s) ≥ 0
+and p⋆(s,a) ≥ 0 for all s and a, this means the opti-
+mal p⋆(s,a) is a probability distribution over S×A, with
+marginal distribution d⋆(s). Substituting p⋆, the stationar-
+ity conditions can be rewritten as d⋆(s) = (1−γ)ι(s) +
+γ s′∈S a′∈Ad⋆(s′)π(a′|s′)τ(s|s′
+,a′), which is equiva-
+lent to the definition of the visitation density dπ. It fol-
+lows that p⋆(s,a) = d⋆(s)π(a|s) is also equivalent to the
+visitation density pπ
+. ■
+Lemma 3. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman equation and are equivalent to the value
+functions of the given policy π for the considered MDP.
+Proof. The complementary slackness conditions imply that
+for each visited state s ∈Sπ
+⋆, the primal feasibility con-
+straints become tight, as d⋆(s) > 0 for such states. Using
+the primal feasibility conditions to substitute q⋆, we then
+have v⋆(s) = a∈Aπ(a|s) s′∈Sτ(s′|s,a) r(s,a,s′) +
+γv⋆(s′) . Satisfying the Bellman equation, v⋆ is thus equiv-
+alent to the value function vπ of the given policy for the
+considered MDP. From the primal feasibility conditions
+q⋆(s,a) = s′∈Sτ(s′|s,a) r(s,a,s′) + γv⋆(s′) , we can
+then conclude that q⋆ is also equivalent to the value func-
+tion qπ of the given policy for the considered MDP. ■
+A.3 Policy Optimization
+The outer Policy Optimization problem (PO) of the Gen-
+eralized Policy Iteration (GPI) scheme can be written as
+¯
+max
+rπ
+π(a|s)
+s.t.
+a∈A
+π(a|s) = 1 ∀s
+π(a|s) ≥0 ∀s∀a
+and has as Lagrangian
+LPO(π(a|s),λ(s),µ(s,a))
+¯
+=−
+rπ
+−
+s∈S
+λ(s) 1−
+a∈A
+π(a|s)−
+s∈Sa∈A
+µ(s,a)π(a|s)
+=−
+s∈S
+λ(s)−
+¯
+rπ
+−
+s∈Sa∈A
+π(a|s) µ(s,a)−λ(s).
+The optimality (KKT) conditions are given by
+• Stationarity of π
+λ⋆(s) = µ⋆(s,a) + ∂¯
+rπ
+∂π(a|s) π⋆
+∀s∀a
+17
+--- PAGE 18 ---
+• Primal feasibility
+π⋆(a|s) = 1 ∧π⋆(a|s) ≥0 ∀s∀a
+a∈A
+• Dual feasibility µ⋆(s,a) ≥0 ∀s∀a
+• Complementary slackness
+µ⋆(s,a) = 0 ∨π⋆(a|s) = 0 ∀s∀a
+From these optimality conditions, we can derive following
+property of the optimal solution to the Policy Optimization
+problem.
+Proposition 6. The optimal solution π⋆ is a conditional
+probability distribution over Agiven S, and actions taken
+by this policy maximize the partial derivative of the average
+reward¯
+rπ with respect to the action sampling probability.
+Proof. From the primal feasibility conditions, it immedi-
+ately follows that π⋆ is a conditional probability distribu-
+tion over Agiven S. Combining the dual feasibility and sta-
+tionarity conditions, we can derive that λ⋆(s) ≥ ∂¯
+rπ
+∂π(a|s) π⋆
+for all s and a. The complementary slackness conditions
+then imply that this inequality becomes tight for all ac-
+tions a ∈ Aπ
+⋆(s) taken by the policy, i.e. Aπ
+⋆(s) =
+arg maxa
+∂¯
+rπ
+∂π(a|s) π⋆
+. ■
+More interesting properties can be derived when integrat-
+ing an inner Policy Evaluation problem, resulting in a GPI
+scheme. The partial derivative of the average reward ¯rπ can
+then typically be evaluated using Danskin’s theorem.
+Theorem 2. The optimal solution π⋆ of the nested Policy
+Optimization (PO) and Policy Evaluation (PE) problems,
+is the optimal policy π∗ for the considered MDP.
+Proof. The partial derivative of the expected discounted
+return ¯rπ can be evaluated using Danskin’s theorem as
+∂¯
+rπ
+∂π(a|s) π⋆
+=
+∂LPE
+∂π(a|s) π⋆,d⋆,q⋆
+= dπ
+⋆(s)qπ
+⋆(s,a). From
+the optimality conditions and Proposition 6, we then have
+λ⋆(s) ≥ dπ
+⋆(s)qπ
+⋆(s,a) for all s and a, and Aπ
+⋆(s) =
+arg maxadπ
+⋆(s)qπ
+⋆(s,a). Hence, π⋆ is a greedy policy with
+respect to its own value function qπ
+⋆. This means qπ
+⋆
+sat-
+isfies the Bellman optimality equation and π⋆ is an optimal
+policy for the considered MDP. ■
+A.4 Entropy Regularization
+The altered policy evaluation dual with added KL-
+divergence regularization term is given by
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)−αE
+,·)
+s∼d(·)
+KL π(·|s) πt(·|s)
+s.t. d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+The Lagrangian of this regularized LP is given by
+LER(d(s),p(s,a),v(s),q(s,a),µ(s))
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+d(s)
+π(a|s)αlog π(a|s)
+πt(a|s)
+s∈S
+a∈A
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+µ(s)d(s) +
+s∈S
+s∈Sa∈A
+q(s,a) p(s,a)−d(s)π(a|s)
+=−
+ι(s)(1−γ)v(s)
+s∈S
++
+s∈S
+d(s) v(s)−µ(s)−
+π(a|s) q(s,a)−αlog π(a|s)
+a∈A
+πt(a|s)
++
+s∈Sa∈A
+p(s,a) q(s,a)−
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv(s′).
+The optimality (KKT) conditions can then be written as
+• Stationarity of respectively d and p
+µ⋆(s) = v⋆(s)−
+π(a|s) q⋆(s,a)−αlog π(a|s)
+πt(a|s) ∀s
+a∈A
+q⋆(s,a) =
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′) ∀s∀a
+• Dual feasibility
+d⋆(s) = (1−γ)ι(s)
++ γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ≥0 ∀s
+p⋆(s,a) = d⋆(s)π(a|s) ∀s∀a
+• Primal feasibility
+v⋆(s) ≥
+π(a|s) q⋆(s,a)−αlog π(a|s)
+πt(a|s) ∀s
+a∈A
+• Complementary slackness
+v⋆(s) =
+π(a|s) q⋆(s,a)−αlog π(a|s)
+πt(a|s)
+a∈A
+∨d⋆(s) = 0 ∀s
+and the primal formulation is given by
+min
+v(s)
+q(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a)−αlog π(a|s)
+πt(a|s) ∀s
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + γv(s′) ∀s∀a
+Lemma 2 can be proven for this regularized Policy Evalua-
+tion problem without major changes. Lemma 3 also holds,
+albeit with a modified definition of the reward (4) and value
+functions, taking the entropy regularization into account.
+Lemma 4. The optimal primal variables v⋆ and q⋆ satisfy
+the entropy regularized Bellman equation and are equivalent
+to the entropy regularized value functions of the given policy
+π for the considered MDP.
+18
+--- PAGE 19 ---
+Proof. Following similar arguments as in Lemma 3, we
+obtain v⋆(s) = a∈Aπ(a|s) s′∈Sτ(s′|s,a) r(s,a,s′)−
+αlogπ(a|s)
+πt(a|s) + γv⋆(s′) . Denoting by rER(s,a,s′) =
+r(s,a,s′)−αlogπ(a|s)
+πt(a|s) the entropy-regularized reward, we
+see that v⋆ satisfies the Bellman equation using this mod-
+ified reward. We can thus conclude that v⋆ (and q⋆) are
+equivalent to the entropy-regularized value function vπ
+ER
+(and qπ
+ER) of the given policy for the considered MDP. ■
+When plugging this entropy regularized policy evaluation
+LP in the Policy Optimization problem, we can prove the
+following property.
+Theorem 3. The optimal solution π⋆ of the nested Policy
+Optimization (PO) and Entropy-Regularized Policy Evalua-
+tion (ER) problems, is a conditional Boltzmann policy with
+as energy function the negation of the sum of the entropy-
+regularized value function q⋆
+ER and the teacher policy’s log
+probability.
+Proof. The partial derivative of the average reward ¯rπ can
+be evaluated using Danskin’s theorem as ∂¯
+rπ
+∂π(a|s) π⋆
+=
+−
+∂LER
+∂π(a|s) π⋆,d⋆,q⋆
+= dπ
+⋆(s) qπ
+⋆
+ER(s,a)−α−αlogπ
+⋆(a|s)
+πt(a|s).
+From the optimality conditions and Proposition 6, we then
+have λ⋆(s) ≥dπ
+⋆(s) qπ
+⋆
+ER(s,a)−α−αlogπ
+⋆(a|s)
+πt(a|s) for all
+s and a, and the equality holds for all actions taken by
+the policy Aπ
+⋆(s) = arg maxa qπ
+⋆
+ER(s,a)−αlogπ
+⋆(a|s)
+πt(a|s).
+This means that π⋆(a|s) > 0 for all actions; as otherwise
+the maximum would become unbounded and be reached
+for the actions that are not taken. Hence αlogπ
+⋆(a|s)
+πt(a|s)=
+⋆
+qπ
+ER(s,a)−
+λ⋆(s)
+dπ⋆(s)
+−α holds for all states and actions, im-
+plying that π⋆(a|s) ∝πt(a|s) exp qπ⋆
+ER(s,a)
+α . The optimal
+policy π⋆ is thus a conditional Boltzmann distribution with
+⋆
+energy function−qπ
+ER(s,a)−αlog πt(a|s) and temperature
+α. ■
+The resulting nested optimization problem can be seen
+as a Soft Policy Iteration scheme, for which convergence
+proofs can be derived, e.g. by Haarnoja et al. [14] for the
+case of maximum entropy RL (or a uniform teacher policy).
+A.5 Constrained Reinforcement Learning
+The constrained dual value learning problem can be written
+as
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+(1−γ)Vk ≤ E
+[rk(s,a,s′)] ∀k
+(s,a)∼p(·
+,·)
+′
+s
+∼τ(·|s,a)
+The Lagrangian of this altered dual problem can be ob-
+tained as
+LCRL(d(s),p(s,a),λ(s),v(s),µ(s,a),wk)
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+s∈S
+λ(s)
+a∈A
+p(s,a)−d(s)
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+s∈Sa∈A
+µ(s,a)p(s,a)
+−
+K
+k=0
+wk
+s∈Sa∈A
+p(s,a)
+s′∈S
+τ(s′|s,a)rk(s,a,s′)−(1−γ)Vk
+=−
+ι(s)(1−γ)v(s) +
+K
+wk(1−γ)Vk
+s∈S
+k=0
++
+d(s)[v(s)−λ(s)]
+s∈S
++
+s∈Sa∈A
+p(s,a) λ(s)−µ(s,a)
+−
+τ(s′|s,a) r(s,a,s′) + γv(s′)
+s′∈S
++
+K
+k=0
+wkrk(s,a,s′),
+resulting in following optimality (KKT) conditions
+• Stationarity of respectively d and p
+λ⋆(s) = v⋆(s) ∀s
+µ⋆(s,a) = v⋆(s)−
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′)
+s′∈S
++
+K
+w⋆
+krk(s,a,s′) ∀s∀a
+k=0
+• Dual feasibility
+p⋆(s,a) = d⋆(s) ∀s
+a∈A
+d⋆(s) = (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ∀s
+p⋆(s,a) ≥0 ∀s∀a
+(1−γ)Vk ≤
+s∈Sa∈A
+p⋆(s,a)
+τ(s′|s,a)rk(s,a,s′) ∀k
+s′∈S
+• Primal feasibility, introducing auxiliary q
+v⋆(s) ≥q⋆(s,a) ∀s∀a
+q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′) +
+K
+w⋆
+krk(s,a,s′)
+s′∈S
+k=0
++ γv⋆(s′) ∀s∀a
+w⋆
+k ≥0 ∀k
+• Complementary slackness
+v⋆(s) = q⋆(s,a) ∨p⋆(s,a) = 0 (1−γ)Vk =
+s∈Sa∈A
+p⋆(s,a)
+s′∈S
+∀s∀a
+τ(s′|s,a)rk(s,a,s′)
+∨w⋆
+k = 0 ∀k
+19
+--- PAGE 20 ---
+The corresponding primal formulation is thus derived as
+min
+v(s),wk
+q(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)−
+K
+wk(1−γ)Vk
+k=0
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) +
+K
+wkrk(s,a,s′) + γv(s′) ∀s∀a
+k=0
+wk ≥0 ∀k
+From the optimality conditions, it is immediately clear
+Proposition 5 still holds for this constrained variant and
+it can be extended as follows.
+Proposition 7. The policy π(a|s) that can be derived from
+any feasible dual variables d and p is a feasible policy for
+the considered CMDP.
+Proof. From Proposition 5, we know that the dual variables
+correspond to the visitation densities of a policy π with
+p(s,a) = dπ(s)π(a|s). The K additional dual constraints
+can hence be rewritten in terms of the policy π as Vk ≤
+(1−γ)−1 Es∼dπ(·),a∼π(·|s),s′∼τ(·|s,a)[rk(s,a,s′)] = νπ
+k. The
+dual variables d and p are thus the visitation densities of a
+policy satisfying the CMDP constraints. ■
+As a result, Theorem 1 can also be straightforwardly
+adapted as follows.
+Theorem 4. The policy π⋆ that can be derived from the
+optimal dual variables d⋆ and p⋆ is an optimal policy for
+the considered CMDP.
+Proof. Combine the results from the previous Proposition
+with the proof of Theorem 1. ■
+Lemma 1 also holds, albeit for the modified reward func-
+tion rCRL (5), with learnable parameters wk, and corre-
+sponding value functions.
+Lemma 5. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman optimality equation and are thus equiv-
+alent to the optimal adjusted value functions v∗
+CRL and
+q∗
+CRL for the considered MDP with optimal modified reward
+r⋆
+CRL(s,a,s′) = r(s,a,s′) + K
+k=0 w⋆
+krk(s,a,s′).
+Proof. Following the same arguments as in Lemma 1,
+we obtain v⋆(s) = maxa s′∈Sτ(s′|s,a) r⋆
+CRL(s,a,s′) +
+γv⋆(s′) . Satisfying the Bellman optimality equa-
+tion, v⋆ is thus equivalent to the optimal value func-
+tion v∗
+CRL for the considered MDP with altered reward
+r⋆
+CRL. From the primal feasibility conditions q⋆(s,a) =
+s′∈Sτ(s′|s,a) r⋆
+CRL(s,a,s′) + γv⋆(s′) , we then also ob-
+tain the equivalency between q⋆ and q∗
+CRL. ■
+Finally, these optimal adjusted value functions and opti-
+mal reward modifications satisfy following properties.
+Theorem 5. The optimal policy π⋆ is greedy with respect
+to the optimal adjusted value functions v∗
+CRL and q∗
+CRL.
+Proof. Following the same arguments as in the proof
+for Lemma 1, we obtain Aπ
+⋆(s) = A∗(s) =
+arg maxa s′∈Sτ(s′|s,a) r⋆
+CRL(s,a,s′) + γv⋆(s′) . From
+the previous Lemma, it then follows that Aπ
+⋆(s) =
+arg maxaq∗
+CRL(s,a), showing the greediness of π⋆ with re-
+spect to the optimal adjusted value function. ■
+Proposition 1. The optimal modified reward r⋆
+CRL is only
+⋆
+altered by the tight constraints Vk = νπ
+k.
+Proof. This follows immediately from the complementary
+slackness conditions, as w⋆
+k = 0 (and hence the correspond-
+ing rk does not influence the modified reward rCRL) for the
+⋆
+strictly satisfied constraints Vk <νπ
+k. ■
+A.6 Visitation Density Bounds
+A.6.1 Value Learning
+The altered dual value learning problem with state-
+visitation density bounds is given by
+max
+E
+d(s)
+(s,a)∼p(·
+p(s,a)
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+dl(s) ≤d(s) ≤du(s) ∀s
+for which the Lagrangian can be derived as
+LVDB(d(s),p(s,a),λ(s),v(s),µ(s,a),rl(s),ru(s))
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+s∈S
+λ(s)
+a∈A
+p(s,a)−d(s)
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+s∈Sa∈A
+µ(s,a)p(s,a)
+−
+rl(s)[d(s)−dl(s)]−
+ru(s)[du(s)−d(s)]
+s∈S
+s∈S
+=−
+ι(s)(1−γ)v(s) +
+rl(s)dl(s)−
+ru(s)du(s)
+s∈S
++
+s∈S
+d(s)[v(s)−λ(s)−rl(s) + ru(s)]
+s∈S
+s∈S
++
+s∈Sa∈A
+p(s,a) λ(s)−µ(s,a)
+−
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv(s′),
+resulting in following optimality (KKT) conditions
+• Stationarity of respectively d and p
+λ⋆(s) = v⋆(s)−r⋆
+l (s) + r⋆
+u(s) ∀s
+µ⋆(s,a) = v⋆(s)−r⋆
+l (s) + r⋆
+u(s)
+−
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′) ∀s∀a
+s′∈S
+20
+--- PAGE 21 ---
+• Dual feasibility
+p⋆(s,a) = d⋆(s) ∀s
+a∈A
+d⋆(s) = (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ∀s
+p⋆(s,a) ≥0 ∀s∀a
+dl(s) ≤d⋆(s) ≤du(s) ∀s
+• Primal feasibility, introducing auxiliary q
+v⋆(s) ≥q⋆(s,a) ∀s∀a
+q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′) + r⋆
+l (s)−r⋆
+u(s)
+s′∈S
++ γv⋆(s′) ∀s∀a
+r⋆
+l (s) ≥0 ∧r⋆
+u(s) ≥0 ∀s
+• Complementary slackness
+v⋆(s) = q⋆(s,a) ∨p⋆(s,a) = 0 ∀s∀a
+d⋆(s) = dl(s) ∨r⋆
+l (s) = 0 ∀s
+d⋆(s) = du(s) ∨r⋆
+u(s) = 0 ∀s
+and primal formulation
+min
+E
+v(s),q(s,a)
+s0∼ι(·)
+(1−γ)v(s0)−
+rl(s)dl(s) +
+ru(s)du(s)
+rl(s),ru(s)
+s∈S
+s∈S
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + rl(s)−ru(s) + γv(s′) ∀s∀a
+rl(s) ≥0 ∧ru(s) ≥0 ∀s
+From the optimality conditions, it is immediately clear
+Proposition 5 still holds for this constrained variant and
+it can be extended as follows.
+Proposition 8. The policy π(a|s) that can be derived from
+any feasible dual variables d and p is a feasible policy for
+the considered MDP with visitation density bounds.
+Proof. From Proposition 5, we know that the dual vari-
+ables correspond to the visitation densities of a policy
+π. The additional constraints can thus be rewritten as
+dl(s) ≤dπ(s) ≤du(s). The dual variables d and p are
+thus the visitation densities of a policy satisfying those vis-
+itation density bounds. ■
+Consequently, Theorem 1 can also be straightforwardly
+adapted as follows.
+Lemma 9. The policy π⋆ that can be derived from the op-
+timal dual variables d⋆ and p⋆ is an optimal policy for the
+MDP with visitation density bounds.
+Proof. Combine the results from the previous Proposition
+with the proof of Theorem 1. ■
+Lemma 1 also holds, albeit for the modified reward func-
+tion rVDB(s,a,s′) = r(s,a,s′) + rl(s)−ru(s), with learn-
+able parameters rl and ru, and corresponding value func-
+tions.
+Lemma 10. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman optimality equation and are thus equiv-
+alent to the optimal adjusted value functions v∗
+VDB and
+q∗
+VDB for the considered MDP with optimal modified reward
+r⋆
+VDB(s,a,s′) = r(s,a,s′) + r⋆
+l (s)−r⋆
+u(s).
+Proof. Following the same arguments as in Lemma 1,
+we obtain v⋆(s) = maxa s′∈Sτ(s′|s,a) r⋆
+VDB(s,a,s′) +
+γv⋆(s′) . Satisfying the Bellman optimality equation,
+v⋆ is thus equivalent to the optimal value function
+v∗
+VDB for the considered MDP with altered reward
+r⋆
+VDB. From the primal feasibility conditions q⋆(s,a) =
+s′∈Sτ(s′|s,a) r⋆
+VDB(s,a,s′)+γv⋆(s′) , we then also ob-
+tain the equivalency between q⋆ and q∗
+VDB. ■
+Finally, these optimal adjusted value functions and opti-
+mal reward modifications satisfy following properties.
+Lemma 11. The optimal policy π⋆ is greedy with respect
+to the optimal adjusted value functions v∗
+VDB and q∗
+VDB.
+Proof. Following the same arguments as in the proof
+for Lemma 1, we obtain Aπ
+⋆(s) = A∗(s) =
+arg maxa s′∈Sτ(s′|s,a) r⋆
+VDB(s,a,s′) + γv⋆(s′) . From
+the previous Lemma, it then follows that Aπ
+⋆(s) =
+arg maxaq∗
+VDB(s,a), showing the greediness of π⋆ with re-
+spect to the optimal adjusted value functions. ■
+Lemma 12. The optimal modified reward r⋆
+VDB is only
+altered by the tight bounds dl(s) = dπ
+⋆(s) and dπ
+⋆(s) =
+du(s).
+Proof. This follows immediately from the complementary
+slackness conditions, as r⋆
+l (s) = 0 for the strictly satisfied
+constraints dl(s) <dπ
+⋆(s), while r⋆
+u(s) = 0 for the strictly
+satisfied constraints dπ
+⋆(s) <du(s). ■
+In case there is no policy that satisfies all additional con-
+straints, the dual problem effectively becomes infeasible and
+the primal becomes unbounded, caused by the rl(s,a) and
+ru(s,a) of the infeasible constraints approaching infinity.
+A.6.2 Policy Iteration
+The altered dual policy evaluation problem with state-
+action-visitation density bounds can be written as
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t. d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+pl(s,a) ≤p(s,a) ≤pu(s,a) ∀s∀a
+21
+--- PAGE 22 ---
+The Lagrangian of this altered LP is given by
+LVDB(d(s),p(s,a),v(s),q(s,a),µ(s),rl(s,a),ru(s,a))
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+µ(s)d(s) +
+s∈S
+s∈Sa∈A
+q(s,a) p(s,a)−d(s)π(a|s)
+−
+s∈Sa∈A
+rl(s,a)[p(s,a)−pl(s,a)]
+−
+s∈Sa∈A
+ru(s,a)[pu(s,a)−p(s,a)]
+=−
+ι(s)(1−γ)v(s)
+s∈S
++
+s∈Sa∈A
+rl(s,a)pl(s,a)−
+s∈Sa∈A
+ru(s,a)pu(s,a)
++
+s∈S
+d(s) v(s)−µ(s)−
+a∈A
+π(a|s)q(s,a)
++
+s∈Sa∈A
+p(s,a) q(s,a)−rl(s,a) + ru(s,a)
+−
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv(s′),
+from which following optimality (KKT) conditions can be
+derived
+• Stationarity of respectively d and p
+µ⋆(s) = v⋆(s)−
+π(a|s)q⋆(s,a) ∀s
+a∈A
+q⋆(s,a) = r⋆
+l (s,a)−r⋆
+u(s,a)
++
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′) ∀s∀a
+s′∈S
+• Dual feasibility
+d⋆(s) = (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′) ≥0 ∀s
+p⋆(s,a) = d⋆(s)π(a|s) ∀s∀a
+pl(s,a) ≤p⋆(s,a) ≤pu(s,a) ∀s∀a
+• Primal feasibility
+v⋆(s) ≥
+π(a|s)q⋆(s,a) ∀s
+a∈A
+r⋆
+l (s,a) ≥0 ∧r⋆
+u(s,a) ≥0 ∀s∀a
+• Complementary slackness
+v⋆(s) =
+π(a|s)q⋆(s,a) ∨d⋆(s) = 0 ∀s
+a∈A
+p⋆(s,a) = pl(s,a) ∨r⋆
+l (s,a) = 0 ∀s∀a
+p⋆(s,a) = pu(s,a) ∨r⋆
+u(s,a) = 0 ∀s∀a
+The corresponding primal formulation can be written as
+min
+v(s),q(s,a)
+rl(s,a)
+ru(s,a)
+E
+s0∼ι(·)
+(1−γ)v(s0)−
+s∈Sa∈A
+rl(s,a)pl(s,a)
++
+s∈Sa∈A
+ru(s,a)pu(s,a)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a) ∀s
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + rl(s,a)−ru(s,a) + γv(s′) ∀s∀a
+rl(s,a) ≥0 ∧ru(s,a) ≥0 ∀s∀a
+Lemma 2 can be proven for this constrained Policy Evalua-
+tion problem without major changes. Lemma 3 also holds,
+albeit for the modified reward function rVDB (6), with learn-
+able parameters rl and ru, and corresponding value func-
+tions.
+Lemma 6. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman equation and are equivalent to the ad-
+justed value functions of the given policy π for the con-
+sidered MDP with optimal modified reward r⋆
+VDB(s,a,s′) =
+r(s,a,s′) + r⋆
+l (s,a)−r⋆
+u(s,a).
+Proof. Following similar arguments as
+in Lemma 3, we obtain v⋆(s) =
+a∈Aπ(a|s) s′∈Sτ(s′|s,a) r⋆
+VDB(s,a,s′) + γv⋆(s′)
+and q⋆(s,a) = s′∈Sτ(s′|s,a) r⋆
+VDB(s,a,s′) + γv⋆(s′) .
+From the former equality it is clear that v⋆ satisfies the
+Bellman equation and is thus equivalent to the adjusted
+value function vπ
+VDB of the given policy for the considered
+MDP with altered reward r⋆
+VDB. From the latter equality
+we can then obtain the equivalency between q⋆ and
+qπ
+VDB. ■
+Furthermore, these optimal reward modifications satisfy
+following property.
+Proposition 2. The optimal modified reward r⋆
+VDB is
+only altered by the tight bounds pl(s,a) = pπ(s,a) and
+pπ(s,a) = pu(s,a).
+Proof. This follows immediately from the complementary
+slackness conditions, as r⋆
+l (s,a) = 0 for the strictly satisfied
+constraints pl(s,a) < pπ(s,a), while r⋆
+u(s,a) = 0 for the
+strictly satisfied constraints pπ(s,a) <pu(s,a). ■
+By plugging this altered policy evaluation LP in the Pol-
+icy Optimization problem, we can prove the following prop-
+erty.
+Theorem 6. The optimal solution π⋆ of the nested Pol-
+icy Optimization (PO) and constrained Policy Evaluation
+(VDB) problems, is the optimal policy π∗for the considered
+MDP with visitation density bounds.
+Proof. The partial derivative of the average reward ¯rπ can
+be evaluated using Danskin’s theorem as ∂¯
+rπ
+∂π(a|s) π⋆
+=
+−
+∂LVDB
+∂π(a|s) π⋆,d⋆,q⋆
+= dπ
+⋆(s)qπ
+⋆
+VDB(s,a). From the op-
+timality conditions and Proposition 6, we then have
+λ⋆(s) ≥dπ
+⋆(s)qπ
+⋆
+VDB(s,a) for all s and a, and the equal-
+ity holds for all actions taken by the policy Aπ
+⋆(s) =
+⋆
+arg maxaqπ
+VDB(s,a). Hence, π⋆ is a greedy policy with re-
+⋆
+spect to its own adjusted value function qπ
+VDB. This means
+⋆
+⋆
+vπ
+VDB and qπ
+VDB satisfy the Bellman optimality equation
+and are equivalent to the optimal adjusted value functions
+v∗
+VDB and q∗
+VDB. Combining the results from Lemma 9
+and Lemma 11, we can then conclude that π⋆ is an opti-
+mal policy for the considered MDP with visitation density
+bounds. ■
+22
+--- PAGE 23 ---
+A.7 Action Density Bounds
+The altered dual value learning problem with action density
+bounds can be written as
+max
+E
+d(s)
+(s,a)∼p(·
+p(s,a)
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+d(s)πl(a|s) ≤p(s,a) ≤d(s)πu(a|s) ∀s∀a
+The Lagrangian of this altered dual problem is given by
+LADB(d(s),p(s,a),λ(s),v(s),µ(s,a),rl(s,a),ru(s,a))
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+s∈S
+λ(s)
+a∈A
+p(s,a)−d(s)
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+s∈Sa∈A
+µ(s,a)p(s,a)
+−
+s∈Sa∈A
+rl(s,a)[p(s,a)−d(s)πl(a|s)]
+−
+s∈Sa∈A
+ru(s,a)[d(s)πu(a|s)−p(s,a)]
+=−
+ι(s)(1−γ)v(s)
+s∈S
++
+s∈S
+d(s) v(s)−λ(s) +
+a∈A
+rl(s,a)πl(a|s)
+−ru(s,a)πu(a|s)
++
+s∈Sa∈A
+p(s,a) λ(s)−µ(s,a)−rl(s,a) + ru(s,a)
+−
+s′∈S
+τ(s′|s,a) r(s,a,s′) + γv(s′),
+resulting in following optimality (KKT) conditions
+• Stationarity of respectively d and p
+λ⋆(s) = v⋆(s) +
+a∈A
+r⋆
+l (s,a)πl(a|s)−r⋆
+u(s,a)πu(a|s) ∀s
+µ⋆(s,a) = v⋆(s) +
+a∈A
+r⋆
+l (s,˜
+a)πl(˜
+a|s)−r⋆
+u(s,˜
+a)πu(˜
+a|s)
+˜
+−r⋆
+l (s,a) + r⋆
+u(s,a)
+−
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′) ∀s∀a
+s′∈S
+• Dual feasibility
+p⋆(s,a) = d⋆(s) ∀s
+a∈A
+d⋆(s) = (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ∀s
+p⋆(s,a) ≥0 ∀s∀a
+d(s)πl(a|s) ≤p⋆(s,a) ≤d(s)πu(a|s) ∀s
+• Primal feasibility, introducing auxiliary q
+v⋆(s) ≥q⋆(s,a)
+q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′) + r⋆
+l (s,a)−r⋆
+u(s,a)
+s′∈S
+−
+r⋆
+l (s,˜
+a)πl(˜
+a|s)
+˜
+a∈A
++
+˜
+a∈A
+r⋆
+u(s,˜
+a)πu(˜
+a|s)
++ γv⋆(s′) ∀s∀a
+r⋆
+l (s,a) ≥0 ∧r⋆
+u(s,a) ≥0 ∀s∀a
+• Complementary slackness
+v⋆(s) = q⋆(s,a) ∨p⋆(s,a) = 0 ∀s∀a
+p⋆(s,a) = d⋆(s)πl(a|s) ∨r⋆
+l (s,a) = 0 ∀s∀a
+p⋆(s,a) = d⋆(s)πu(a|s) ∨r⋆
+u(s,a) = 0 ∀s∀a
+The primal formulation is obtained as
+min
+E
+v(s),q(s,a)
+s0∼ι(·)
+(1−γ)v(s0)
+rl(s,a),ru(s,a)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′) + rl(s,a)−
+rl(s,˜
+a)πl(˜
+a|s)
+˜
+a∈A
+−ru(s,a) +
+ru(s,˜
+a)πu(˜
+a|s)
+˜
+a∈A
++ γv(s′) ∀s∀a
+rl(s,a) ≥0 ∧ru(s,a) ≥0 ∀s∀a
+From the optimality conditions, it is immediately clear
+Proposition 5 still holds for this constrained variant and
+it can be extended as follows.
+Proposition 9. The policy π(a|s) that can be derived from
+any feasible dual variables d and p is a feasible policy for
+the considered MDP with action density bounds.
+Proof. From Proposition 5, we know that the dual vari-
+ables correspond to the visitation densities of a policy π,
+i.e. d(s) = dπ(s) and p(s,a) = dπ(s)π(a|s). The addi-
+tional constraints can thus be rewritten as dπ(s)πl(a|s) ≤
+dπ(s)π(a|s) ≤dπ(s)πu(a|s), implying πl(a|s) ≤π(a|s) ≤
+πu(a|s) for all visited states. The dual variables d and p
+are thus the visitation densities of a policy satisfying those
+action density bounds. ■
+Consequently, Theorem 1 can also be straightforwardly
+adapted as follows.
+Theorem 7. The policy π⋆ that can be derived from the
+optimal dual variables d⋆ and p⋆ is an optimal policy for
+the considered MDP with action density bounds.
+Proof. Combine the results from the previous Proposition
+with the proof of Theorem 1. ■
+Lemma 1 also holds, albeit for the modified reward func-
+tion rADB (7), with learnable parameters rl and ru, and
+corresponding value functions.
+Lemma 7. The optimal primal variables v⋆ and q⋆
+satisfy the Bellman optimality equation and are thus
+equivalent to the optimal adjusted value functions v∗
+VDB
+and q∗
+VDB for the considered MDP with optimal mod-
+ified reward r⋆
+VDB(s,a,s′) = r(s,a,s′) + r⋆
+l (s,a)−
+a∈Arl(s,˜
+˜
+a)πl(˜
+a|s)−r⋆
+u(s,a) +˜
+a∈Aru(s,˜
+a)πu(˜
+a|s).
+23
+--- PAGE 24 ---
+Proof. Following the same arguments as in Lemma 1,
+we obtain v⋆(s) = maxa s′∈Sτ(s′|s,a) r⋆
+ADB(s,a,s′) +
+γv⋆(s′) . Satisfying the Bellman optimality equation,
+v⋆ is thus equivalent to the optimal value function
+v∗
+ADB for the considered MDP with altered reward
+r⋆
+ADB. From the primal feasibility conditions q⋆(s,a) =
+s′∈Sτ(s′|s,a) r⋆
+ADB(s,a,s′)+γv⋆(s′) , we then also ob-
+tain the equivalency between q⋆ and q∗
+ADB. ■
+Finally, these optimal adjusted value functions and opti-
+mal reward modifications satisfy following properties.
+Theorem 8. The optimal policy π⋆ is greedy with respect
+to the optimal adjusted value functions v∗
+ADB and q∗
+ADB.
+Proof. Following the same arguments as in the proof
+for Lemma 1, we obtain Aπ
+⋆(s) = A∗(s) =
+arg maxa s′∈Sτ(s′|s,a) r⋆
+ADB(s,a,s′) + γv⋆(s′) . From
+the previous Lemma, it then follows that Aπ
+⋆(s) =
+arg maxaq∗
+ADB(s,a), showing the greediness of π⋆ with re-
+spect to the optimal adjusted value functions. ■
+Proposition 3. The optimal modified reward r⋆
+ADB is only
+altered by the tight bounds πl(a|s) = π⋆(a|s) and π⋆(a|s) =
+πu(a|s).
+Proof. This follows from the complementary slackness con-
+ditions, as r⋆
+l (s,a) = 0 for the strictly satisfied constraints
+dπ
+⋆(s)πl(a|s) < pπ
+⋆(s,a), while r⋆
+u(s,a) = 0 for the
+strictly satisfied constraints pπ
+⋆(s,a) <dπ
+⋆(s)πu(a|s). ■
+A.8 Transition Constraints
+A.8.1 Value Learning
+The altered dual value learning problem with an average
+transition constraint is denoted as
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t.
+a∈A
+p(s,a) = d(s) ∀s
+d(s) = (1−γ)ι(s) + γ E
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ∀s
+p(s,a) ≥0 ∀s∀a
+0 ≥p(s,a)E
+s′∼τ(·|s,a)
+c(s,a,s′) ∀s∀a
+The Lagrangian of this altered dual problem is then ob-
+tained as
+LATC(d(s),p(s,a),λ(s),v(s),µ(s,a),rc(s,a))
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+s∈S
+λ(s)
+a∈A
+p(s,a)−d(s)
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
+−
+s∈Sa∈A
+µ(s,a)p(s,a)
++
+s∈Sa∈A
+rc(s,a)p(s,a)
+τ(s′|s,a)c(s,a,s′)
+s′∈S
+=−
+ι(s)(1−γ)v(s)
+s∈S
++
+d(s) v(s)−λ(s)
+s∈S
++
+s∈Sa∈A
+p(s,a) λ(s)−µ(s,a)
+−
+τ(s′|s,a) r(s,a,s′) + γv(s′)
+s′∈S
+−rc(s,a)c(s,a,s′),
+leading to following optimality (KKT) conditions
+• Stationarity of respectively d and p
+λ⋆(s) = v⋆(s) ∀s
+µ⋆(s,a) = v⋆(s)−
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′)
+s′∈S
+−r⋆
+c(s,a)c(s,a,s′) ∀s∀a
+• Dual feasibility
+p⋆(s,a) = d⋆(s) ∀s
+a∈A
+d⋆(s) = (1−γ)ι(s) + γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ∀s
+p⋆(s,a) ≥0 ∀s∀a
+0 ≥p⋆(s,a)
+τ(s′|s,a)c(s,a,s′) ∀s∀a
+s′∈S
+• Primal feasibility, introducing auxiliary q
+v⋆(s) ≥q⋆(s,a) ∀s∀a
+q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′)−r⋆
+c(s,a)c(s,a,s′)
+s′∈S
++ γv⋆(s′) ∀s∀a
+r⋆
+c(s,a) ≥0 ∀s∀a
+• Complementary slackness
+v⋆(s) = q⋆(s,a) ∨p⋆(s,a) = 0 ∀s∀a
+p⋆(s,a) = 0 ∨
+τ(s′|s,a)c(s,a,s′) = 0 ∨r⋆
+c(s,a) = 0 ∀s∀a
+s′∈S
+The corresponding primal formulation is given by
+min
+E
+v(s),q(s,a)
+s0∼ι(·)
+(1−γ)v(s0)
+rc(s,a)
+s.t. v(s) ≥q(s,a) ∀s∀a
+q(s,a) = E
+s′∼τ(·|s,a)
+r(s,a,s′)−rc(s,a)c(s,a,s′) + γv(s′) ∀s∀a
+rc(s,a) ≥0 ∀s∀a
+From the optimality conditions, it is immediately clear
+Proposition 5 still holds for this constrained variant and
+it can be extended as follows.
+24
+--- PAGE 25 ---
+Proposition 10. The policy π(a|s) that can be derived
+from any feasible dual variables d and p is a feasible policy
+for the considered MDP with average transition constraints.
+Proof. From Proposition 5, we know that the dual vari-
+ables correspond to the visitation densities of a policy π
+with p(s,a) = dπ(s)π(a|s). The additional constraints can
+thus be rewritten as dπ(s)π(a|s) Es′∼τ(·|s,a)[c(s,a,s′)] ≤0,
+implying ¯c(s,a) ≤0 for all visited states and actions. The
+dual variables d and p are thus the visitation densities of a
+policy satisfying those average transition constraints. ■
+Consequently, Theorem 1 can also be straightforwardly
+adapted as follows.
+Theorem 9. The policy π⋆ that can be derived from the
+optimal dual variables d⋆ and p⋆ is an optimal policy for
+the considered MDP with average transition constraints.
+Proof. Combine the results from the previous Proposition
+with the proof of Theorem 1. ■
+Lemma 1 also holds, albeit for the modified reward func-
+tion rATC (8), with learnable parameters rc, and corre-
+sponding value functions.
+Lemma 8. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman optimality equation and are thus equiv-
+alent to the optimal adjusted value functions v∗
+ATC and
+q∗
+ATC for the considered MDP with optimal modified reward
+r⋆
+ATC(s,a,s′) = r(s,a,s′)−r⋆
+c(s,a)c(s,a,s′).
+Proof. Following the same arguments as in Lemma 1,
+we obtain v⋆(s) = maxa s′∈Sτ(s′|s,a) r⋆
+ATC(s,a,s′) +
+γv⋆(s′) . Satisfying the Bellman optimality equa-
+tion, v⋆ is thus equivalent to the optimal value func-
+tion v∗
+ATC for the considered MDP with altered reward
+r⋆
+ATC. From the primal feasibility conditions q⋆(s,a) =
+s′∈Sτ(s′|s,a) r⋆
+ATC(s,a,s′) + γv⋆(s′) , we then also ob-
+tain the equivalency between q⋆ and q∗
+ATC. ■
+Finally, these optimal adjusted value functions and opti-
+mal reward modifications satisfy following properties.
+Theorem 10. The optimal policy π⋆ is greedy with respect
+to the optimal adjusted value functions v∗
+ATC and q∗
+ATC.
+Proof. Following the same arguments as in the proof
+for Lemma 1, we obtain Aπ
+⋆(s) = A∗(s) =
+arg maxa s′∈Sτ(s′|s,a) r⋆
+ATC(s,a,s′) + γv⋆(s′) . From
+the previous Lemma, it then follows that Aπ
+⋆(s) =
+arg maxaq∗
+ATC(s,a), showing the greediness of π⋆ with re-
+spect to the optimal adjusted value functions. ■
+Proposition 4. The optimal modified reward r⋆
+ATC is only
+altered by nonvisited state-action pairs or tight bounds
+¯
+c(s,a) = 0.
+Proof. This follows from the complementary slackness con-
+ditions, as r⋆
+c(s,a) = 0 for the strictly satisfied constraints
+Es′∼τ(·|s,a)[c(s,a,s′)] <0 and p⋆(s,a) >0. ■
+The derived properties are especially useful to obtain sim-
+ilar Constrained GPI schemes for solving RL problems with
+transition constraints, as shown in the next part.
+A.8.2 Policy Iteration
+The altered dual policy evaluation problem with immediate
+state-action transition constraints can be written as
+max
+d(s)
+p(s,a)
+E
+(s,a)∼p(·
+′
+s
+∼τ(·|s,a)
+r(s,a,s′)
+,·)
+s.t. d(s) = (1−γ)ι(s) + γ E
+(ITC·D)
+(s′
+,a′)∼p(·
+,·)
+τ(s|s′
+,a′) ≥0 ∀s
+p(s,a) = d(s)π(a|s) ∀s∀a
+0 ≥p(s,a)τ(s′|s,a)π(a′|s′)c(s,a,s′
+,a′) ∀s∀a∀s′∀a′
+and has as Lagrangian
+LITC(d(s),p(s,a),v(s),q(s,a),µ(s),rc(s,a,s′
+,a′))
+=−
+s∈Sa∈A
+p(s,a)
+τ(s′|s,a)r(s,a,s′)
+s′∈S
++
+s∈S
+v(s) d(s)−(1−γ)ι(s)−γ
+s′∈Sa′∈A
+p(s′
+,a′)τ(s|s′
+,a′)
++
+s∈Sa∈A
+q(s,a) p(s,a)−d(s)π(a|s)
+−
+µ(s)d(s)
+s∈S
++
+s∈Sa∈As′∈Sa′∈A
+rc(s,a,s′
+,a′)p(s,a)τ(s′|s,a)π(a′|s′)
+c(s,a,s′
+,a′)
+=−
+s∈S
+ι(s)(1−γ)v(s)
++
+s∈S
+d(s) v(s)−µ(s)−
+a∈A
+π(a|s)q(s,a)
++
+s∈Sa∈A
+p(s,a) q(s,a)−
+τ(s′|s,a) r(s,a,s′) + γv(s′)
+s′∈S
+−
+π(a′|s′)rc(s,a,s′
+,a′)c(s,a,s′
+a′∈A
+,a′),
+The optimality (KKT) conditions can be derived as
+• Stationarity of respectively d and p
+µ⋆(s) = v⋆(s)−
+π(a|s)q⋆(s,a) ∀s
+a∈A
+q⋆(s,a) =
+τ(s′|s,a) r(s,a,s′) + γv⋆(s′)
+s′∈S
+−
+π(a′|s′)r⋆
+c(s,a,s′
+,a′)c(s,a,s′
+,a′) ∀s∀a
+a′∈A
+• Dual feasibility
+d⋆(s) = (1−γ)ι(s)
++ γ
+s′∈Sa′∈A
+p⋆(s′
+,a′)τ(s|s′
+,a′) ≥0 ∀s
+p⋆(s,a) = d⋆(s)π(a|s) ∀s∀a
+0 ≥p⋆(s,a)τ(s′|s,a)π(a′|s′)c(s,a,s′
+,a′) ∀s∀a∀s′∀a′
+• Primal feasibility
+v⋆(s) ≥
+π(a|s)q⋆(s,a) ∀s
+a∈A
+0 ≤r⋆
+c(s,a,s′
+,a′) ∀s∀a∀s′∀a′
+• Complementary slackness
+v⋆(s) =
+π(a|s)q⋆(s,a) ∨d⋆(s) = 0 ∀s
+a∈A
+p⋆(s,a)τ(s′|s,a)π(a′|s′) = 0 ∨c(s,a,s′
+,a′) = 0
+∨r⋆
+c(s,a,s′
+,a′) = 0 ∀s∀a∀s′∀a′
+25
+--- PAGE 26 ---
+The corresponding primal LP is given by
+min
+E
+v(s),q(s,a)
+′
+s0∼ι(·)
+(1−γ)v(s0)
+(ITC·P)
+rc(s,a,s
+,a
+′)
+s.t. v(s) ≥E
+a∼π(·|s)
+q(s,a) ∀s
+q(s,a) = E
+′
+s
+∼τ(·|s,a)
+′
+a
+∼π(·|s
+′)
+r(s,a,s′)−rc(s,a,s′
+,a′)c(s,a,s′
+,a′)
++ γv(s′) ∀s∀a
+0 ≤rc(s,a,s′
+,a′) ∀s∀a∀s′∀a′
+For feasible policies, satisfying all imposed transition con-
+straints, Lemma 2 can be proven without major changes.
+Lemma 3 also holds, albeit for the modified reward func-
+tion rITC, with learnable parameters rc, and corresponding
+value functions.
+Lemma 13. The optimal primal variables v⋆ and q⋆ sat-
+isfy the Bellman equation and are equivalent to the ad-
+justed value functions of the given policy π for the con-
+sidered MDP with optimal modified reward r⋆
+ITC(s,a,s′) =
+r(s,a,s′)−Ea′∼π(·|s′)[r⋆
+c(s,a,s′
+,a′)c(s,a,s′
+,a′)].
+Proof. Following similar arguments as in Lemma 3, we ob-
+tain v⋆(s) = a∈Aπ(a|s) s′∈Sτ(s′|s,a) r⋆
+ITC(s,a,s′) +
+γv⋆(s′) and q⋆(s,a) = s′∈Sτ(s′|s,a) r⋆
+ITC(s,a,s′) +
+γv⋆(s′) . From the former equality it is clear that v⋆ sat-
+isfies the Bellman equation and is thus equivalent to the
+adjusted value function vπ
+ITC of the given policy for the
+considered MDP with altered reward r⋆
+ITC. From the latter
+equality we can then obtain the equivalency between q⋆ and
+qπ
+ITC. ■
+Furthermore, these optimal reward modifications satisfy
+following property.
+Lemma 14. The optimal modified reward r⋆
+ITC is only
+altered by nonvisited transitions or transitions with tight
+bounds c(s,a,s′
+,a′) = 0.
+Proof. This follows from the complementary slackness con-
+ditions, as r⋆
+c(s,a,s′
+,a′) = 0 for the visited transitions with
+negative cost, i.e. p⋆(s,a) > 0 and τ(s′|s,a) > 0 and
+π(a′|s′) >0 and c(s,a,s′
+,a′) <0. ■
+On the other hand, if the policy does not satisfy all ad-
+ditional constraints, the dual problem effectively becomes
+infeasible and the primal becomes unbounded, caused by
+the rc(s,a,s′
+,a′) of the infeasible constraints approaching
+infinity. As before, this altered Policy Evaluation LP is
+plugged in the Policy Optimization problem to find opti-
+mal constrained policies, using following property.
+Lemma 15. The optimal solution π⋆ of the nested Pol-
+icy Optimization (PO) and constrained Policy Evaluation
+(ITC) problems, is the optimal policy π∗ for the considered
+MDP with transition constraints.
+Proof. The partial derivative of the average reward
+¯
+∂¯
+rπ
+∂π(a|s) π⋆
+=−
+∂LITC
+∂π(a|s) π⋆,d⋆,p⋆,q⋆,r⋆
+= dπ
+⋆(s)qπ
+⋆
+rπ can be evaluated using Danskin’s theorem as
+ITC(s,a)−
+c
+s′∈S a′∈Apπ
+⋆(s′
+,a′)τ(s|s′
+,a′)r⋆
+c(s′
+,a′
+,s,a)c(s′
+,a′
+,s,a).
+Notice that the second term evaluates to zero for all actions
+taken by the policy a∈Aπ
+⋆(s), because of the complemen-
+tary slackness conditions. From the optimality conditions
+and Proposition 6, we then have λ⋆(s) ≥dπ
+⋆(s)qπ
+⋆
+ITC(s,a)−
+E(s′
+,a′)∼pπ⋆(·
+,·)[τ(s|s′
+,a′)r⋆
+c(s′
+,a′
+,s,a)c(s′
+,a′
+,s,a)] for all
+sand a, and the equality holds for all actions taken by the
+policy Aπ
+⋆(s) = arg maxaqπ
+⋆
+ITC(s,a). Hence, π⋆ is a greedy
+⋆
+policy with respect to its own adjusted value function qπ
+ITC.
+⋆
+⋆
+This means vπ
+ITC and qπ
+ITC satisfy the Bellman optimality
+equation and are equivalent to the optimal adjusted value
+functions v∗
+ITC and q∗
+ITC. Combining the results from
+Theorem 9 and Theorem 10 after modifying them for
+immediate transition constraints, we can then conclude
+that π⋆ is an optimal policy for the considered MDP with
+transition constraints. ■
+The resulting nested optimization problem can be seen
+as a Constrained GPI scheme, in which the policy, ad-
+justed value functions and reward modifications are jointly
+learned. Note that for an infeasible policy, violating the
+transition constraints, the inner Policy Evaluation problem
+diverges. However, the directions in which the learnable
+reward parameters rc are updated, remain useful for the
+combined policy iteration scheme: the reward is effectively
+decreased for transitions with positive costs. As a result,
+during subsequent policy optimization steps, there is an
+increased incentive for the policy to stay away from such
+transitions. The reward is thus modified in such a way that
+constraint-violating policies are no longer optimal or greedy
+with respect to the adjusted value functions.
+B Hyperparameters
+Table 3 below shows the used hyperparameters for the
+DualCRL algorithm on the two used gymnasium environ-
+ments.
+Table 3: Overview of the used hyperparameters for both
+environments.
+Hyperparameters CliffWalking Pendulum
+Total training
+timesteps kM 50 000 50 000
+Warmup timesteps 640 1000
+Replay buffer size |B| 10 000 50 000
+Batch size B 32 64
+Discount factor γ 0.99 0.99
+Learning rates
+(strides) ηq 2·10−2 (1) 4·10−4 (1)
+ηπ 4·10−3 (2) 4·10−4 (2)
+ηd 4·10−3 (1) -
+ηr 1·10−2 (10) 4·10−4 (10)
+Target networks
+averaging constant
+τ 1·10−3 (2) 1·10−3 (2)
+(stride)
+Network architecture –
+hidden dimensions - 50 ×10
+Entropy temperature α 1 →10−2 10−1 →10−3
+26

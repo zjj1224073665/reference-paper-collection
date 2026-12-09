@@ -1,0 +1,2469 @@
+1
+AlphaSeq: Sequence Discovery with Deep
+Reinforcement Learning
+Yulin Shao, Student Member, IEEE, Soung Chang Liew, Fellow, IEEE,
+and Taotao Wang, Member, IEEE
+Abstract
+Sequences play an important role in many applications and systems. Discovering sequences with
+desired properties has long been an interesting intellectual pursuit. This paper puts forth a new paradigm,
+AlphaSeq, to discover desired sequences algorithmically using deep reinforcement learning (DRL)
+techniques. AlphaSeq treats the sequence discovery problem as an episodic symbol-ﬁlling game, in which
+a player ﬁlls symbols in the vacant positions of a sequence set sequentially during an episode of the game.
+Each episode ends with a completely-ﬁlled sequence set, upon which a reward is given based on the
+desirability of the sequence set. AlphaSeq models the game as a Markov Decision Process (MDP), and
+adapts the DRL framework of AlphaGo to solve the MDP. Sequences discovered improve progressively
+as AlphaSeq, starting as a novice, learns to become an expert game player through many episodes
+of game playing. Compared with traditional sequence construction by mathematical tools, AlphaSeq
+is particularly suitable for problems with complex objectives intractable to mathematical analysis.
+We demonstrate the searching capabilities of AlphaSeq in two applications: 1) AlphaSeq successfully
+rediscovers a set of ideal complementary codes that can zero-force all potential interferences in multi-
+carrier CDMA systems. 2) AlphaSeq discovers new sequences that triple the signal-to-interference ratio
+– benchmarked against the well-known Legendre sequence – of a mismatched ﬁlter estimator in pulse
+compression radar systems.
+Index Terms
+Deep reinforcement learning, deep neural network, monte-carlo tree search, AlphaGo, multi-carrier
+CDMA, pulse compression radar.
+Y. Shao, S. C. Liew and T. Wang are with the Department of Information Engineering, The Chinese University of Hong
+Kong, Shatin, New Territories, Hong Kong (e-mail: {sy016, soung, ttwang}@ie.cuhk.edu.hk).
+arXiv:1810.01218v3  [cs.LG]  8 Aug 2019
+
+2
+I. INTRODUCTION
+A sequence is a list of elements arranged in a certain order. Prime numbers arranged in
+ascending order, for example, is a sequence [1]. The arrangements of nucleic acids in DNA
+polynucleotide chains are also sequences [2].
+Discovering sequences with desired properties is an intellectual pursuit with important appli-
+cations [1]. In particular, sequences are critical components in many information systems. For
+example, cellular code division multiple access (CDMA) systems make use of spread spectrum
+sequences to distinguish signals from different users [3]; pulse compression radar systems make
+use of probe pulses modulated by phase-coded sequences [4] to enable high-resolution detection
+of objects at a large distance.
+Sequences in information systems are commonly designed by algebraists and information
+theorists using mathematical tools such as ﬁnite ﬁled theory, algebraic number theory, and
+character theory. However, the design criterion for a good sequence may be complex and cannot
+be put into a clean mathematical expression for solution by the available mathematical tools.
+Faced with this problem, sequence designers may do two things: 1) Overlook the practical
+criterion and simplify the requirements to make the problems analytically tractable. In so doing,
+a disconnect between reality and theory may be created. 2) Introduce additional but artiﬁcial
+constraints absent in the original practical problem. In this case, the analytical solution is only
+valid for a subset of sequences of interest. For example, the protocol sequences in [5] are
+constructed by means of the Chinese Remainder Theorem (CRT) [6]; hence, the number of
+supported users is restricted to a prime number.
+Yet a third approach is to ﬁnd the desired sequences algorithmically. This approach rids us
+of the conﬁnes imposed by analytical mathematical tools. On the other hand, the issue becomes
+whether good sequences can be found within a reasonable time by algorithms. Certainly, to the
+extent that desired sequences can be found by a random search algorithm within a reasonable
+time, then the problem is solved. Most desired sequences, however, cannot be found so easily
+and algorithms with complexity polynomial in the length of the sequences are not available.
+Reinforcement Learning (RL) is an important branch of machine learning [7] known for
+its ability to derive solutions for Markov Decision Processes (MDPs) [8] through a learning
+process. A salient feature of RL is “learning from interactions”. Fig. 1 illustrates the framework
+
+3
+action 𝑎𝑡
+reward 𝑅𝑠𝑇
+state 𝑠𝑡
+𝑠𝑡+1
+Agent
+Environment
+Fig. 1. In episodic reinforcement learning, the agent-environment interactions are broken into sessions called episodes. Each
+episode starts anew from an initial state s0. The agent takes actions in successive discrete time steps t = 0, 1, 2, ..., T −1,
+resulting in the state of the environment traversing through states s0, s1, s2, ..., until a terminal state sT is reached, whereupon
+a reward R(sT ) is given. The next episode begins independently of how the previous episode ended [7].
+of episodic RL1. In the framework, an agent interacts with an environment in a sequence of
+discrete time steps t = 0, 1, ..., T −1. At time step t, the agent observes that the environment
+is in state st. Based on the observation of st, the agent then takes an action at, which results
+in the environment moving to state st+1 in time step t + 1. The environment will feedback a
+reward R(sT) to the agent at the terminal state sT, i.e., the end of one episode.
+The mapping from st to at is referred to as a policy function. The aim of the policy is generally
+to maximize the expected reward received at the end of the episode. This policy function could
+be deterministic, in which case a speciﬁc action at is always taken upon a given state st. The
+policy could also be probabilistic, in which case the action taken upon a given state is described
+by a conditional probability P(at | st). The objective of the agent is to learn an expected-
+reward maximizing policy after going through multiple episodes.2. The agent may begin with
+bad policies early on, but as it gathers experiences from successive episodes, the policy gets
+better and better.
+The latest trend in RL research is to integrate the recent advances of deep learning [9]
+into the RL framework [10], [11], [12]. RL that makes use of deep neural networks (DNNs)
+to approximate the optimal policy function – directly or indirectly – is referred to as deep
+1In a general RL setup, a reward Rt+1 can be given at each time step to measure the quality of action at in state st. The
+agent’s objective at state st is then to maximize the accumulated future reward P
+i γi−1Rt+i, where γ is a discount factor. The
+RL framework in Fig. 1, by contrast, restricts the reward to only terminal state sT , and sets γ = 1. In other words, the goal
+at each state is now to maximize the end-of-episode reward sT . As a matter of fact, for our problem, we do not have an exact
+measure of the quality of the sequence until all the elements of the are ﬁxed, hence the use of the delayed reward set-up.
+2RL shares the same mathematical principle as that of dynamic programming (DP). To learn the optimal policy, RL algorithms
+typically contain two interacting processes: policy evaluation and policy improvement. We refer the reader to the exposition in
+[7], in which Section 4.1 explains how policy evaluation predicts the state-value function for an arbitrary policy, and Section
+4.2 explains how policy improvement improves the policy with respect to the current state-value function. Overall, these two
+processes interact with each other as a generalized policy iteration (Section 4.6), enabling the convergence to the optimal value
+function and an optimal policy.
+
+4
+reinforcement learning (DRL). DRL allows RL algorithms to be applied when the number
+of possible state-action pairs is enormous and that traditional function approximators cannot
+approximate the policy function accurately. The recent success of DRL in game playing, natural
+language processing, and autonomous vehicle steering (see the excellent survey in [12]) have
+demonstrated its power in solving complex problems that thwart conventional approaches.
+This paper puts forth a DRL-based paradigm, referred to as AlphaSeq, to discover a set of
+sequences with desired properties algorithmically. The essence of AlphaSeq is as follows:
+• AlphaSeq treats sequence-set discovery – a sequence set consists of one or more sequences –
+as an episodic symbol-ﬁlling game. In each episode of the game, AlphaSeq ﬁlls symbols into
+vacant sequence positions in a consecutive manner until the sequence set is completely ﬁlled,
+whereupon a reward with value between −1 and 1 is returned. The reward is a nonlinear
+function of a metric that quantiﬁes the desirability of the sequence set. AlphaSeq aims to
+maximize the reward. It learns to do by playing many episodes of the game, improving
+itself along the way.
+• AlphaSeq treats each intermediate state with some sequence positions ﬁlled and others
+vacant as an image. Each position is a pixel of the image. Given an input image (state),
+AlphaSeq makes use of a DNN to approximate the optimal policy that maximizes the
+reward. AlphaSeq uses a DRL framework similar to that of AlphaGo [13], in which DNN-
+guided MCTS (Monte-Carlo Tree Search [14]) is used to select each move in the game. As
+in AlphaGo, there is an iterative self-learning process in AlphaSeq in that the experiences
+from the DNN-guided MCTS game playing are used to train the DNN; and the trained
+DNN in turn improves future game playing by the DNN-guided MCTS.
+• We introduce two techniques in AlphaSeq that are absent in AlphaGo for our applications
+to search sequences. The ﬁrst technique is to allow AlphaSeq to make ℓmoves at a time
+(i.e., ﬁlling ℓsequence positions at a time). Obviously, this technique is not applicable to
+the game of Go, hence AlphaGo. The choice of ℓis a complexity tradeoff between the
+MCTS and the DNN. The second technique, dubbed “segmented induction”, is to change
+the reward function progressively to guide AlphaSeq toward good sequences in its learning
+process. In essence, we set a low target for AlphaSeq initially so that many sequence sets
+can have rewards close to 1, with few having rewards close to −1. As AlphaSeq plays more
+and more episodes of the game, we progressively raise the target so that fewer and fewer
+sequence sets have rewards close to 1, with more having rewards close to −1. In other
+
+5
+words, the game becomes more and more demanding as AlphaSeq, starting as a novice,
+learns to become an expert player.
+We demonstrate the capability of AlphaSeq to discover two types of sequences:
+1) We use AlphaSeq to rediscover a set of complementary codes for multi-carrier CDMA
+systems. In this application, AlphaSeq aims to discover a sequence set for which potential
+interferences in the multi-carrier CDMA system can be cancelled by simple signal pro-
+cessing. This particular problem already has analytical solutions. Our goal here is to test if
+AlphaSeq can rediscover these analytical solutions algorithmically rather than analytically.
+2) We use AlphaSeq to discover new phase-coded sequences superior to the known sequences
+for pulse compression radar systems. Speciﬁcally, our goal is to ﬁnd phase-coded sequences
+commensurate with the mismatched ﬁlter (MMF) estimator so that the estimator can yield
+output with high signal-to-interference ratio (SIR). The optimal sequences for MMF are
+not known and there is currently no known sequence that are provably optimal when
+the sequence is large. Benchmarked against the Legendre sequence [15], the sequence
+discovered by AlphaSeq triples the SIR, achieving 5.23 dB mean square error (MSE)
+gains for the estimation of radar cross sections in pulse compression radar systems.
+The remainder of this paper is organized as follows. Section II formulates the sequence dis-
+covery problem and outlines the DRL framework of AlphaSeq. Section III and IV present the
+applications of AlphaSeq in multi-carrier CDMA systems and pulse compression radar systems,
+respectively. Section V concludes this paper. Throughout the paper, lowercase bold letters denote
+vectors and uppercase bold letters denote matrices.
+II. METHODOLOGY
+A. Problem Formulation
+We consider the problem of discovering a sequence set C, the desirability of which is quantiﬁed
+by a metric M(C). Set C consists of K different sequences of the same length N, i.e., {ck : k =
+0, 1, ..., K−1}, where the k-th sequence is given by ck = (ck[0], ck[1], ..., ck[N−1]). Each symbol
+of the sequences in C (i.e., ck[n]) is drawn from a discrete set A. Without loss of generality,
+this paper focuses on binary sequences. That is, A is two-valued, and we can simply denote
+these two values by 1 and −1. The metric function M(C) varies with application scenarios. It
+is generally a function of all K sequences in C. The optimal metric value M∗(i.e., the desired
+
+6
+metric value) is achieved when C = C∗. Our objective is to ﬁnd an optimal sequence set C∗that
+yields M∗. For binary sequences, the complexity of exhaustive search for C∗is O(2NK), which
+is prohibitive for large N and K.
+This sequence discovery problem can be transformed into a MDP. Speciﬁcally, we treat
+sequence-set discovery as a symbol-ﬁlling game. One play of the game is one episode, and
+each episode contains a series of time steps. In each episode, the player (agent) starts from an
+all-zero state (i.e., all the symbols in the set are 0), and takes one action per time step based on its
+current action policy. In each time step, ℓsymbols in the sequence set are assigned with the value
+of 1 or −1, replacing the original 0 value. We emphasize that the player can only determine the
+values of the ℓsymbols, but not their positions. The ℓpositions are predetermined: a simple rule
+is to place symbols sequence by sequence (speciﬁcally, we ﬁrst place symbols in one sequence.
+When this sequence is completed-ﬁlled, we turn to ﬁll the next sequence, and so on so forth.
+This rule will be used throughout the paper unless speciﬁed otherwise). An episode ends at a
+terminal state after ⌈NK/ℓ⌉time steps, whereupon a complete set C is obtained. In the terminal
+state, we measure the goodness of C by M(C), and return a reward R(C) for this episode to
+the player, where R(C) is in general a nonlinear function of M(C). It is the player’s objective
+to learn a policy that makes sequential decisions to maximizes the reward, as more and more
+games are played.
+B. Methodology
+Given the MDP, a tree can be constructed by all possible states in the game. In particular, the
+root vertex is the all-zero state, and each vertex of the tree corresponds to a possible state, i.e.,
+a partially-ﬁlled sequence-set pattern (completely-ﬁlled at a terminal state). The depth of the
+tree equals the number of time steps in an episode (i.e., ⌈NK/ℓ⌉), and each vertex has exactly
+2ℓbranches. In each episode, the player will start from the root vertex, and make sequential
+decisions along the tree based on its current policy until reaching a leaf vertex, whereupon a
+reward will be obtained. Given any vertex vi and an action, the next vertex vi+1 is conditionally
+independent of all previous vertices and actions, i.e., the transitions on the tree satisfy the Markov
+property.
+The objective of the player is then to reach a leaf vertex with the maximum reward. Toward
+this objective, the player performs the following:
+
+7
+1) Distinguishing good states from bad states -- A reward is given to the player only upon
+its reaching a terminal stage. While traversing the intermediate stage, the player must
+distinguish good intermediate states from bad intermediate states so that it can navigate
+toward a good terminal stage. In particular, the player must learn to approximate the
+expected end rewards of intermediate states: this is in fact a process of value function
+approximation (In RL, the value of a state refers to the expected reward of being in that
+state, and a value function is a mapping from states to values. For terminal states, the
+value function is exactly the reward function.). Moreover, we can imagine each state to
+be an image with each symbol being a pixel, and make use of a DNN to approximate the
+expected rewards of the “images”.
+2) Improving action policy based on cognition of subsequent states. Starting as a tabula rasa,
+the player’s initial policy in earlier episodes is rather random. To gradually improve the
+action policy, the player can leverage the instrument of MCTS. MCTS is a simulated look-
+ahead tree search. At a vertex, MCTS can estimate the prospects of subsequent vertices by
+simulating multiple actions along the tree. The information collected during the simulations
+can then be used to decide the real action to be taken at this vertex3.
+A successful combination of DNN and MCTS has been demonstrated in AlphaGo [11], [13],
+[17], where the authors use DNN to assess the vertices during the MCTS simulation, as opposed
+to using random rollouts in standard MCTS4. In this paper, we adapt the DRL framework in
+AlphaGo5 to solve the sequence set discovery problem associated with the underlying MDP. In
+deference to AlphaGo, we refer to this sequence discovering framework as “AlphaSeq”.
+The overall algorithmic framework of AlphaGo/AlphaSeq can be outlined as an iterative
+“game-play with MCTS” and “DNN-update” process, as shown in Fig. 2. On the one hand,
+“game-play with MCTS” provides experiences to train the DNN so that the DNN can improves
+its assessments of the goodness of the states in the game. On the other hand, better evaluation
+on the states by the DNN allows the MCTS to make better decisions, which in turn provide
+3The main concept in MCTS is tree policy. It determines how we sample the tree and select nodes. For a general overview
+on the core algorithms and variations, we refer the reader to the excellent survey [14] (in particular, the most popular algorithm
+in the MCTS family, the Upper Conﬁdence Bound for Trees (UCT), is introduced in Section 3.3 of [14]). Ref. [16] provides a
+more rigorous proof of the optimality of UCT. The authors showed that the probability that the UCT selects the optimal action
+converges to 1 at a polynomial rate.
+4More details on the standard MCTS can be found in [14]. Throughout the paper, when we refer to MCTS, we mean the
+DNN-guided MCTS rather than the standard MCTS.
+5AlphaGo itself is evolving, the DRL framework in this paper is based on AlphaGo Zero [13] and AlphaZero [17].
+
+8
+Game-play
+with MCTS
+DNN Update
+Improved DNN
+Higher-quality
+Experiences
+Fig. 2. The iterative algorithmic framework of AlphaGo/AlphaSeq. Improved DNN promotes the MCTS so that “game-play”
+generates experiences with higher quality; higher quality experiences can further enhance the DNN.
+higher quality experiences to train the DNN. Through an iterative process, the MCTS and the
+DNN mutually enhances each other in a progressive manner over an underlying reinforcement
+learning process.
+In what follows, we dissect these two components and describe the relationship between them
+with more details. Differences between AlphaSeq and AlphaGo are presented at the end of this
+section. Further implementation details can be found in Appendix A.
+Input and output of DNN -- The DNN is designed to estimate the value function and
+policy function of an intermediate state6. The value function is the estimated expected terminal
+reward given the intermediate state. Speciﬁcally, the output of DNN can be expressed as (P ,
+R′) = ψθ(si): each time we feed an intermediate state si into the DNN ψ with coefﬁcients θ, it
+will output a reward estimation R′ (value function estimation) and a probabilistic move-selection
+policy P (policy function estimation, policy P is a distribution over all possible next moves
+given the current state si).
+Game-play with MCTS -- The ﬁrst part of the algorithm iteration in Fig. 2 is game-play
+with MCTS. As illustrated in Fig. 3, we play the game under the guidance of MCTS. The upper
+half of Fig. 3 presents all the states in an episode, where squares represent the positions in
+the sequence set: grey squares mean that the position has already been ﬁlled (with value 1 or
+−1); white squares mean that the position is still vacant (with value 0). The initial state of each
+episode is an all-zero state s0. In state si, the player will follow a probabilistic policy Π(si)
+(not the raw policy output P of DNN) to choose ℓsymbols to ﬁll in the next ℓpositions in the
+sequence set. This action yields a new state si+1. The policy Π(si) is a distribution over the 2ℓ
+possible moves, and is given by MCTS.
+6The DNN will only evaluate intermediate states, but not the terminal states. For terminal states, the value function is known
+to the player (i.e., the reward function), and there is no policy.
+
+9
+…
+…
+…
+…
+𝒔𝟎
+𝒔𝟏
+𝒔𝟐
+𝒔𝟑
+𝒗𝟎:
+𝒗𝟏:
+𝒗𝟎= 𝒔𝟎
+𝒗𝟎= 𝒔𝟏
+𝒗𝟎= 𝒔𝟐
+𝚷(𝒗𝟎)
+𝚷(𝒔𝟎)
+𝚷(𝒔𝟏)
+𝚷(𝒔𝟐)
+𝓡
+Fig. 3. An episode of game, where K = 2, N = 3, and ℓ= 2. The NK positions are represented by the coloured squares:
+grey means that the positions are ﬁlled while white means that the positions are vacant. At each time step, following the output
+Π of MCTS, the player ﬁlls ℓpositions with value 1 or −1.
+The bottom half of Fig. 3 shows the MCTS process at each state si, where each circle (vertex)
+represents a possible state in the look-ahead search. In the MCTS for state si, we ﬁrst set the root
+vertex v0 to be si, and initialize a “visited tree” (this visited tree is used to record all the vertices
+visited in the MCTS. It is initialized to have only one root vertex). Look-ahead simulations are
+then performed along the visited tree starting at the root vertex. Each simulation traces out a
+path of the visited tree, and terminates when an unseen vertex vL is encountered. This unseen
+vertex will then be evaluated by DNN and added to the visited tree (i.e., a newly added vertex
+vL will be given the metric as ψθ(vL) = (PL, R′
+L) to aid future simulations in evaluating which
+next move to select if the same vertex vL is visited again). As more and more simulations are
+performed, the tree grows in size. The metric used in selecting next move for the vertices will
+also change (i.e., equations (20) and (21) in Appendix A) as the vertices are visited more and
+more in successive simulations. In a nutshell, estimated good vertices are visited frequently,
+while estimated bad vertices are visited rarely. The resulting move-selection distribution at state
+si, i.e., Π(si) = (π0, π1, ..., π2ℓ−1), is generated from the visiting counts of the root vertex’s
+children in MCTS at states si (i.e., equation (22)).
+Back to the upper part of Fig. 3, after ⌈NK/ℓ⌉time steps, the player obtains a complete
+sequence set C with metric value M(C) that gives a reward R(C). Then, we feed the R(C) to
+each state si in this episode and store (si, Π(si), R) as an experience. One episode of game-play
+gives us ⌈NK/ℓ⌉experiences.
+DNN update -- The second part of the algorithm iteration in Fig. 2 is the training of the DNN
+
+10
+based on the accumulated experiences over successive episodes. First, from the description above,
+we know that MCTS is guided by DNN. The capability of DNN determines the performance
+of MCTS since a better DNN yields more accurate evaluation of the vertices in MCTS. In the
+extreme, if the DNN perfectly knows which sequence-set patterns are good and which are bad,
+then the MCTS will always head toward an optimal direction, hence the chosen moves are also
+optimal. However, the fact is, DNN is randomly initialized, and its evaluation on vertices are quiet
+random and inaccurate initially. Thus, our goal is to improve this DNN using the experiences
+generated from game-play with MCTS.
+In the process of DNN update, the DNN is updated by learning the latest experiences accu-
+mulated in the game-play. Given experience (si, Π(si), R) and ψθ(si) = (P , R′), 1) the real
+reward R can be used to improve the value-function approximation R′ of DNN; 2) the policy
+Π(si) given by MCTS at state si can be used to improve the policy estimation P (si) of DNN7.
+Thus, the training process is to make P and R′ more closely match Π and R.
+Remark: When we play games with MCTS to generate experiences, Dirichlet noise is added
+to the prior probability of root node v0 to induce exploration, as that in AlphaGo [13]. These
+games are also called noisy games. Instead of noisy games, we can also play noiseless games
+in which Dirichlet noise is removed. Following the practice of AlphaGo, we play noisy games
+to generate the training experiences, but play noiseless games to evaluate the performance of
+AlphaSeq whose MCTS is guided by a particular trained DNN.
+Overall, in one iteration, we (i) play G episodes of noisy games with ψθ-guided MCTS to
+generate experiences, where ψθ is the current DNN; (ii) use experiences gathered in the latest
+z×G episodes of games to train for a new DNN ψθ′; (iii) assess the new DNN ψθ′ by running 50
+noiseless games with ψθ′-guided MCTS. In the next iteration, we generate further experiences by
+playing G episodes of noisy games with ψθ′-guided MCTS. Then these experiences are further
+used to train for yet another new DNN and so on and so forth. The pseudocode for AlphaSeq
+is given in Table I.
+In the following, we highlight some differences between AlphaSeq and AlphaGo.
+• In AlphaGo, the total number of legal states is O(3NK) (in Go, N = K = 19; each position
+can be occupied by no stones, a white stone, or a black stone). If we allow AlphaSeq to ﬁll
+7The policy Π(si) generated by MCTS is more powerful than the raw output P (si) of DNN [13]. Thus, Π(si) can be used
+to improve P (si).
+
+11
+TABLE I
+Play one episode of noisy game, output each intermediate
+state 𝑠𝑖, the corresponding 𝚷(𝑠𝑖) given by MCTS, and the
+discovered sequence set 𝒞when the episode ends.
+While 1 do:
+Initialize parameters z and DNN update cycle 𝐺.
+Initialize a DNN 𝜓𝜃; set episode 𝑔= 0.
+Calculate metric ℳ𝒞and reward ℛ𝒞
+∀𝑠𝑖, store 𝑠𝑖, 𝚷𝑠𝑖, ℛas experience
+𝑔= 𝑔+ 1
+If mod(𝑖, 𝐺)== 0:
+Train DNN using the experiences accumulated in the
+latest z × 𝐺episodes, get new DNN parameters 𝜃′.
+𝜓𝜃= 𝜓𝜃′
+end If
+end
+Initialization
+Self-play to gain 
+experience
+DNN update
+Assess 𝜓𝜃by playing 50 noiseless games.
+symbol positions in arbitrary order, then the complexity would be the same as AlphaGo in
+terms of the parameters N and K. However, for AlphaSeq, we impose the order in which
+symbol positions are ﬁlled to reduce complexity. Now, the number of legal states reduces
+to8
+⌈NK/ℓ⌉
+X
+t=0
+2tℓ= 2NK+ℓ−1
+2ℓ−1
+,
+(1)
+that is, the state at the beginning of time step t has 2tl possible values. We found that
+imposing this restriction, while reducing complexity substantially, does not compromise the
+optimality of the sequence found.
+• In AlphaSeq, the choice of ℓis a complexity tradeoff between MCTS and DNN; in AlphaGo,
+ℓis always 1. As mentioned above, the universe of all states in the game forms a tree. The
+depth of the tree is ⌈NK/ℓ⌉, which is the number of steps in Fig. 3 from left to right. This
+is exactly the number of MCTS we need to run in an episode. Thus, the larger the ℓ, the
+fewer the MCTS we need to run. On the other hand, large ℓyields more legal moves (i.e.,
+2ℓ) in each state, hence burdening the DNN with a larger action space. Overall, given N
+and K, for small ℓ, for example ℓ= 1, the mission of DNN is light since it only needs to
+determine to place 1 or −1 in the next position. However, the number of MCTS we need
+8This maneuver is only applicable in our problem, but not in AlphaGo owing to the rule of the Go game.
+
+12
+to run in an episode is up to NK. In contrast, for large ℓ, for example ℓ= K, the number
+of MCTS we need to run in an episode is reduced to N, but the DNN is burdened with a
+heavier task because it needs to evaluate 2K possible moves for each state.
+• In the game of Go, the board is invariant to rotation and reﬂection. Thus, we should augment
+the training data to let DNN learn these features. Speciﬁcally, in AlphaGo Zero, each
+experience (board state and move distribution) can be transformed by rotation and reﬂection
+to obtain extra training data, and the state in an experience is randomly transformed before
+the experience is fed to the DNN [13]. On the other hand, in our game, no rotation or
+reﬂection is required because all positions are predetermined. Any rotated or reﬂected state
+is an illegal state.
+• Compared with AlphaGo, our computational power is rather limited. Thus, for large se-
+quence set beyond our computational power, a new technique, dubbed segmented induction,
+is devised to progressively discover better sequence set. We exhibit in Section IV that
+segmented induction performs well when applied to AlphaSeq.
+In the following sections, we will demonstrate the searching capabilities of AlphaSeq in two
+applications: in Section III, we use AlphaSeq to rediscover an ideal complementary code set for
+multi-carrier CDMA systems; in Section IV, we use AlphaSeq to discover a new phase-coded
+sequence for pulse compression radar systems.
+III. REDISCOVER IDEAL COMPLEMENTARY CODE FOR MULTI-CARRIER CDMA
+Code division multiple access (CDMA) is a multiple-access technique that enables numerous
+users to communicate in the same frequency band simultaneously [3]. The fundamental principle
+of CDMA communications is to distinguish different users (or channels) by unique codes pre-
+assigned to them [18]. Thus, CDMA code design lies at the heart of CDMA technology.
+A. Codes in Legacy CDMA Systems
+Existing cellular CDMA systems work on a one-code-per-user basis [3], [19]. That is, the
+code set is designed such that exactly one code is assigned to each user, e.g., the orthogonal
+variable spreading factor (OVSF) code set used in W-CDMA downlink, the m-sequence set used
+in CDMA2000 uplink, and the Gold sequence set used in W-CDMA uplink [20], [21]. However,
+legacy CDMA systems are self-jamming systems since their code sets cannot guarantee user
+
+13
+⋯
+⋯
+⋯
+⋯
+⋯
+𝒄𝑨
+1 × 𝒄𝑨
+1 × 𝒄𝑨
+−1 × 𝒄𝑨
+1 × 𝒄𝑨
+1 × 𝒄𝑨
+−1 × 𝒄𝑨
+1 × 𝒄𝑨
+1 × 𝒄𝑨
+−1 × 𝒄𝑨
+−1 × 𝒄𝑩
+1 × 𝒄𝑩
+1 × 𝒄𝑩
+−1 × 𝒄𝑩
+1 × 𝒄𝑩
+1 × 𝒄𝑩
+(a)
+(b)
+(c) 
+(d) 
+The target signal bit
+𝐏𝐨𝐭𝐞𝐧𝐭𝐢𝐚𝐥
+𝐈𝐧𝐭𝐞𝐫𝐟𝐞𝐫𝐞𝐧𝐜𝐞𝐬
+Fig. 4.
+The interferences caused by user asynchronies (misalignments of bit boundaries), multi-paths, and random signs of
+consecutive bits, in CDMA uplink. To decode user A’s data, the receiver correlates the received signal with code cA. Interferences
+are induced by (a) cyclic auto-correlation of cA; (b) ﬂipped auto-correlation of cA; (c) cyclic cross-correlation between cA and
+cB; (d) ﬂipped cross-correlation between cA and cB.
+orthogonality under practical constraints and considerations, such as user asynchronies, multipath
+effects, and random signs of consecutive bits of user data streams [22]9.
+In CDMA uplink, each user spreads its signal bits by modulating the assigned code, and
+the signals from multiple users overlap at the receiver. To decode a user A’s signal bit, as
+shown in Fig. 4, the receiver cross-correlates the received signal with the locally generated code
+of user A. However, due to user asynchronies, multi-paths, and random signs in consecutive
+bits, the correlation results can suffer from interferences introduced by multiple paths of user
+A’s signal or signal from another user B. The potential interferences can be computed by the
+correlations between the signal bit and two overlapping interfering bits: when the signs of the
+two interfering bits are the same, the interferences are cyclic correlation functions (i.e., (a) and
+(c) in Fig. 4); when the signs of the two interfering bits are different, the interferences are
+ﬂipped correlation functions (i.e., (b) and (d) in Fig. 4). On the other hand, CDMA downlink is
+a synchronous CDMA system and there are no asynchronies among signals of different users.
+However, multi-path and random signs in consecutive bits can still cause interferences through
+the above correlations among codes.
+Mathematically, it has been proven that the ideal one-code-per-user code set that simultane-
+ously zero-forces the above correlation functions does not exist [23]. Code sets used in legacy
+CDMA systems trade-off among these correlation functions. For example, the m-sequence set
+9In CDMA, “bit” refers to the baseband modulated information symbols (only BPSK/QPSK modulated symbols are considered
+in this paper, in general it can be shown that the codes discussed in this section are applicable for higher-order modulations),
+while “chip” refers to the entries in the spread spectrum code. Thus, with respect to the nomenclature in Section II, “chips” in
+CDMA corresponds to “symbol” of a code sequence in Section II.
+
+14
+has nearly ideal cyclic auto-correlation property (to be exact, the auto-correlation function of
+the m-sequence is −1 for any non-zero shift, hence is “nearly” optimal), while its cyclic cross-
+correlation and ﬂipped correlation functions are unbounded. The Gold sequence set and the
+Kasami sequence set (candidate in W-CDMA) have better cyclic cross-correlation properties
+and acceptable cyclic auto-correlation properties, but their ﬂipped correlations are unbounded
+(see the excellent survey [21] on the correlation functions of these sequences).
+B. Multi-Carrier CDMA and Ideal Complementary Codes
+The limitations of legacy CDMA systems motivate researchers to develop multi-carrier CDMA
+(MC-CDMA) systems where complementary codes can be used to simultaneously null all
+correlation functions among codes that may cause interferences [22], [24].
+The basic idea of complementary codes is to assign a ﬂock of M element codes to each user,
+as opposed to just one code in legacy CDMA systems. In MC-CDMA uplink, the signal bits of
+a user are spread by each of its M element codes and sent over M different subcarriers. When
+passing through the channel, the M subcarriers can be viewed as M separate virtual channels that
+have the same delay. The receiver ﬁrst de-spreads the received signal in each individual subcarrier
+(i.e., correlate the received signal in each sub-carrier with the corresponding element code), and
+sums up the de-spreading outcomes of all M subcarriers. In other words, the operations in each
+individual channel are the same as legacy CDMA systems: the new step is the summing of the
+outputs of the M virtual channels, which cancels out the interferences induced by individual
+correlations in the underlying subcarriers.
+To be speciﬁc, let us consider a MC-CDMA system with J users, where a ﬂock of M element
+codes of length N are assigned to each user. An ideal complementary code set C =
+
+cm
+j [n] : j =
+0, 1, ..., J−1; m = 0, 1, ..., M−1; n = 0, 1, ..., N−1
+	
+that can enable interference-free MC-CDMA
+systems is a code set that meets the following criteria simultaneously:
+1) Ideal cyclic auto-correlation function (CAF): for the M element codes assigned to a user
+j, i.e.,
+
+cm
+j : m = 0, 1, ..., M −1
+	
+, the sum of the cyclic auto-correlation function of each
+code is zero for any non-zero shift:
+CAFj[v] =
+M−1
+X
+m=0
+N−1
+X
+n=0
+cm
+j [n]cm
+j [n + v] = 0,
+(2)
+
+15
+where delay (chip-level) v = 1, 2, .., N −1. Hereinafter, the index additions in the square
+brackets refer to modulo-N additions.
+2) Ideal cyclic cross-correlation function (CCF): for two ﬂocks of codes assigned to users
+j1 and j2, i.e.,
+
+cm
+j1, cm
+j2 : m = 0, 1, ..., M −1
+	
+, the sum of their cyclic cross-correlation
+functions is always zero irrespective of the relative shift:
+CCFj1,j2[v] =
+M−1
+X
+m=0
+N−1
+X
+n=0
+cm
+j1[n]cm
+j2[n + v] = 0,
+(3)
+where delay v = 0, 1, 2, .., N −1 and j1̸ = j2.
+3) Ideal ﬂipped correlation function (FCF): for two ﬂocks of codes assigned to users j1 and
+j2, i.e.,
+
+cm
+j1, cm
+j2 : m = 0, 1, ..., M −1
+	
+, the sum of their ﬂipped correlation functions is
+always zero for any non-zero shift (ﬂipped correlation is only deﬁned for non-zero delay):
+FCFj1,j2[v] =
+M−1
+X
+m=0
+(N−v−1
+X
+n=0
+cm
+j1[n]cm
+j2[n + v] −
+N−1
+X
+n=N−v
+cm
+j1[n]cm
+j2[n + v]
+)
+= 0,
+(4)
+where delay v = 1, 2, .., N −1; j1 and j2 can be the same (ﬂipped auto-correlation function)
+or different (ﬂipped cross-correlation function).
+Some known mathematical constructions of ideal complementary codes are available in [19].
+In this section, we make use of AlphaSeq to rediscover a set of ideal complementary codes.
+Our aim is to investigate and evaluate the searching capability of AlphaSeq: i.e., whether it
+can rediscover an ideal complementary code set and how it goes about doing so. Further, we
+would like to investigate the impact of the hyper parameters used in the search algorithm on the
+overall performance of AlphaSeq, so as to obtain useful insights for discovering other unknown
+sequences (e.g., in Section IV, we will make use of AlphaSeq to discover phase-coded sequences
+for pulse compression radar systems)
+C. AlphaSeq for MC-CDMA
+In this subsection, we use AlphaSeq to rediscover an ideal complementary code set for MC-
+CDMA systems. As stated above, the ideal complementary code set is the code set that fulﬁlls
+the three criteria in (2), (3), and (4). In this context, given a sequence set C, we deﬁne the
+following metric function to measure how good set C is for MC-CDMA systems.
+Metric Function: For a sequence set C =
+
+cm
+j [n] : j = 0, 1, ..., J−1; m = 0, 1, ..., M−1; n = 0,
+1, ..., N−1
+	
+consisting of MJ sequences of the same length N, the metric function M(C) below
+
+16
+reﬂects how good C is for MC-CDMA systems:
+M(C) =
+J−1
+X
+j=0
+N−1
+X
+v=1
+CAFj[v]
+ +
+J−1
+X
+j1=0
+J−1
+X
+j2=j1+1
+N−1
+X
+v=0
+CCFj1,j2[v]
+ +
+J−1
+X
+j1=0
+J−1
+X
+j2=j1
+N−1
+X
+v=1
+FCFj1,j2[v]
+,
+(5)
+Note that our desired metric value M∗= inf M(C) = 0. For AlphaSeq, the objective is then to
+discover the sequence set that minimizes this metric function.
+As an essential part of the training paradigm in AlphaSeq, a reward function is needed to map
+a found sequence set C to a reward R(C). In general, we could design this reward function to
+be a linear (or non-linear) mapping from the value range of the metric function to the interval
+[−1, 1]. This is in fact a normalization process to ﬁt general objectives to the architecture of
+AlphaSeq (speciﬁcally, normalizing the rewards of different problems allow these problems to
+share the same underlying hyper parameters in DNN and MCTS of the AlphaSeq architecture).
+To rediscover the ideal complementary code, we deﬁne the reward function as follows:
+Reward Function: For any sequence set C with metric M(C), the reward R(C) for MC-CDMA
+systems is deﬁned as
+R(C) =
+
+
+
+1 −2M(C)
+Mu
+If 0 ≤M(C) ≤Mu,
+−1,
+If M(C) > Mu,
+(6)
+where Mu is some sort of a worst-case M(C). That is, when M(C) = Mu, then R(C) = −1;
+and when M(C) = 0, then R(C) = 1. We initially set Mu = maxC M(C)10, and initialize the
+DNN to ψθ0 (i.e., the parameters in the DNN is randomly set to θ0) to play 50 noiseless games.
+Then, Mu is set as the mean metric of the 50 sequences found by these 50 noiseless games,
+i.e., Mu = E[M]. After this, Mu will not be changed anymore in future games. We specify
+that the initial games do not ﬁnd good sequences, but nevertheless the 50 sequences yield an
+E[M] much lower than maxC M(C). Using E[M] as Mu increases the slope of the ﬁrst line
+in (6).
+Based on the metric function and reward function deﬁned above, we implemented AlphaSeq
+and trained DNN to rediscover an ideal complementary code for MC-CDMA. A known ideal
+complementary code [19] is chosen as benchmark.
+Benchmark: When J = 2, M = 2, and N = 8, the ideal complementary code set exists. The
+10See Appendix B for the derivation of maxC M(C).
+
+17
+TABLE II
+Parameters
+Definitions
+The Designed 
+Game
+𝐾= 4
+𝑁= 8
+ℓ= 4
+𝐺= 100
+𝑧= 3
+𝑞= 400
+𝛼= 0.05
+𝜏= 10−4 or 1
+Number of sequences in the target set
+Length of each sequence
+Number of symbols filled in each time step
+Every 𝐺episodes, the DNN is updated using 
+the experiences accumulated in the latest 𝑧×
+𝐺episodes
+MCTS
+Number of simulations in one MCTS
+Dirichlet noise
+DNN
+𝐾′ = 4
+𝑁′ = 8
+batch = 64
+Width of input image
+Length of input image
+Mini-batch size
+Items
+Determines the way we calculate the move 
+selection policy based on their visiting counts 
+mathematical constructions in [19] gives us
+Cbench =
+
+
+
+h
++1 +1 +1 −1 +1 +1 −1 +1
++1 −1 +1 +1 +1 −1 −1 −1
+i
+h
++1 +1 +1 −1 −1 −1 +1 −1
++1 −1 +1 +1 −1 +1 +1 +1
+i
+
+
+
+(7)
+As can be seen, there are J = 2 ﬂocks of codes in Cbench, each ﬂock contains M = 2 codes and
+the length of each code is N = 8. It can be veriﬁed that M(Cbench) = 0.
+To rediscover the code set, there are 32 symbols to be ﬁlled in the game, and the number
+of all possible sequence-set patterns is 232 ≈O(109). Discovering the global optimum out of
+O(109) possible patterns is in fact not a difﬁcult problem based on brute-force exhaustive search
+(even though it takes several days on our computer). The results of exhaustive search indicate
+that Cbench in (7) is not the only optimal pattern (that achieves M∗= 0) when J = 2, M = 2,
+and N = 8. There are in fact 384 optimal patterns that can be divided into 12 non-isomorphic
+types (i.e., each pattern has 31 other isomorphic patterns, see Appendix B for the deﬁnition of
+isomorphic pattern).
+Implementation: We implemented and ran AlphaSeq on a computer with a single CPU (Intel
+Core i7-6700) and a single GPU (NVIDIA GeForce GTX 1080 Ti)11. The parameter settings are
+listed in Table. II.
+11Given the listed computation resource, another experiment is presented Appendix D to study the best found sequence versus
+time consumption in the RL process of AlphaSeq.
+
+18
+For the symbol ﬁlling game, we set K = MJ = 4, N = 8, and ℓ= 4. In other words, in
+each time step, 4 symbols were placed in the 4 × 8 sequence set, and an episode ended after
+⌈NK/ℓ⌉= 8 time steps when we obtained a complete sequence set. The metric function and
+reward function were then calculated following (5) and (6). An episode gave us 8 experiences.
+For DNN-guided MCTS, at each state si, we ﬁrst set si as the root node v0, and then ran
+q = 400 look-ahead simulations starting from v0. For each simulation, Dirichlet noise Dir([α0, α1,
+..., α2ℓ−1]) was added to the prior probability of v0 to introduce exploration, where the parameters
+for Dirichlet distribution are set as α0 = α1 = ... = α2ℓ−1 = α = 0.05. After 400 simulations,
+the probabilistic move-selection policy Π(si) was then calculated by (22), where we set τ = 1
+for the ﬁrst one third time steps (the probability of choosing a move is proportional to its visiting
+counts), and τ = 10−4 for the rest of the time steps (deterministically choose the move with the
+most visiting counts).
+The DNN implemented in AlphaSeq is a deep convolutional network (ConvNets). This DNN
+consists of six convolutional layers together with batch normalization and rectiﬁer nonlinearities
+(detailed architecture of this ConvNets can be found in Appendix A). The DNN update cycle
+G = 100 and z = 3. That is, every G = 100 episodes, we trained the ConvNets using the
+experiences accumulated in the latest z×G = 300 episodes (i.e., 2400 experiences) by stochastic
+gradient descent. In particular, the mini-batch size was set to 64, and we randomly sampled
+⌈2400/64⌉mini-batches without replacement from the 2400 experiences to train the ConvNets.
+For each mini-batch, the loss function is deﬁned by (23) in Appendix A.
+Remark: In Table II, the width and length of the input image fed into DNN is chosen to match
+with N and K, i.e., K′ = K = 4 and N ′ = N = 8. However, it should be emphasized that
+this is not an absolute necessity. In general, we ﬁnd that setting the input of the DNN to be
+an ℓ× ⌈NK/ℓ⌉image can speed up the learning process of DNN. For example, if we had set
+ℓ= 5 instead of ℓ= 4 in this experiment, then it would better to set K′ = 5 and N ′ = 7 (i.e.,
+DNN takes an 5 × 7 image as input, and in each time step, one row of the image is ﬁlled).
+Accordingly, any intermediate state (i.e., a partially-ﬁlled 4 × 8 sequence set pattern) must ﬁrst
+be transformed to a 5 × 7 image before it is fed into the ConvNets (the last 3 symbols in the
+5 × 7 set will be padded with 0 because the original 4 × 8 set has 3 fewer symbols).
+
+19
+Episodes
+Metric
+No. of visited States
+0
+1000
+2000
+3000
+4000
+5000
+6000
+7000
+8000
+0
+10
+20
+30
+40
+50
+60
+70
+0
+0.5
+1
+1.5
+2
+2.5
+3
+3.5
+4
+4.5
+AlphaSeq (mean)
+No. of visited States
+AlphaSeq (min)
+Fig. 5.
+The reinforcement learning process of AlphaSeq to rediscover a set of ideal complementary code for MC-CDMA
+systems. Mean metric E[M], minimum metric min[M] and the number of visited states versus episodes, where the DNN
+update cycle G = 100 and z = 3.
+D. Performance Evaluation
+Over the course of training, AlphaSeq ran 8 × 103 episodes, in which 6.4 × 104 experiences
+were generated. To monitor the evolution of AlphaSeq, every G = 100 episodes when the DNN
+was updated, we evaluated the searching capability of AlphaSeq by using it (with the updated
+DNN) to play 50 noiseless games (these 50 noiseless games are in addition to the G = 100
+noisy games used to provide experiences to train the DNN). The mean metric E[M] and the
+minimum metric min[M] of the found 50 sequence sets were recorded and plotted in Fig. 5.
+As can be seen from Fig. 5, with the continuous training of DNN, AlphaSeq gradually
+discovered sequence sets with smaller and smaller metric values. After 4100 episodes, AlphaSeq
+rediscovered an ideal complementary code set Calpha given by
+Calpha =
+
+
+
+h
+−1 +1 −1 −1 +1 −1 −1 −1
+−1 −1 −1 +1 +1 +1 −1 +1
+i
+h
++1 −1 +1 +1 +1 −1 −1 −1
++1 +1 +1 −1 +1 +1 −1 +1
+i
+
+
+
+(8)
+It is straightforward to see that Calpha is an isomorphic version to Cbench: i.e., if we denote
+Cbench by ([a1, a2]T, [b1, b2]T)T, then Calpha = ([−b2, −b1]T, [a2, a1]T)T. We found that AlphaSeq
+
+20
+could ﬁnd different ideal sequence set in different runs. For example, in another run, AlphaSeq
+eventually discovered a non-isomorphic ideal sequence set to Cbench, giving
+C′
+alpha =
+
+
+
+h
++1 −1 −1 −1 −1 −1 +1 −1
+−1 +1 +1 +1 −1 −1 +1 −1
+i
+h
+−1 +1 −1 −1 +1 +1 +1 −1
++1 −1 +1 +1 +1 +1 +1 −1
+i
+
+
+
+(9)
+The complexity of AlphaSeq is measured by means of distinct states that have been visited.
+Speciﬁcally, we stored all the states (including intermediate states and terminal states) encoun-
+tered over the course of training in a Hash table. Every G episodes, we recorded the length of
+the Hash table (i.e., the total number of visited states by then) and plotted them in Fig. 5 as the
+training goes on.
+An interesting observation is that, there is a turning point on the curve of the number of
+distinct visited states. The slope of this curve corresponds to the extent to which AlphaSeq is
+exploring new states in its choice of actions. Under the framework of AlphaSeq, there are two
+kinds of exploration: 1) Inherent exploration -- This is introduced by the variance of the action-
+selection policy. That is, the more random the action-selection policy is, the more new states are
+likely to be explored by AlphaSeq. 2) Artiﬁcial exploration -- We deliberately add extra artiﬁcial
+randomness to AlphaSeq to let it explore more states. For example, the Dirichlet noise added
+to the root vertex in DNN-guided MCTS, the temperature parameter τ that determines how to
+calculate the policy all add to the randomness. At the beginning of the game (i.e., episode 0), the
+policy of AlphaSeq is quite random inherently because the DNN is randomly initialized. Thus,
+both inherent exploration and artiﬁcial exploration contributes to the slope of this curve. At the
+end of the game (i.e., episode 8 × 103), the policy converges, hence the inherent exploration
+drops off, and only artiﬁcial exploration remains.
+This turning point was in fact observed in all simulations of AlphaSeq in various applications
+we tried (not just the application for rediscovering complementary code here; see Section IV
+on application of AlphaSeq to discover phase-coded sequences for pulse compression radar). In
+general, we can then divide the overall reinforcement learning process of AlphaSeq into two
+phases based on this turning point. Phase I is an exploration-dominant phase (before the turning
+point), in which the behaviors of AlphaSeq are quite random. As a result, AlphaSeq actively
+explores increasingly more states per G episodes in the overall solution space. After gaining
+familiarity with the whole solution space, AlphaSeq enters an exploitation-dominant phase (after
+
+21
+Metric (DNN player)
+Metric (AlphaSeq)
+0
+20
+40
+60
+80
+100
+120
+0
+20
+40
+60
+80
+Polynomial Fitted Curve
+y = x
+Fig. 6. The polynomial ﬁtted convergence curve for AlphaSeq and DNN player, where the DNN update cycle G = 100. The
+positive direction of x-axis is a direction of performance improvement for DNN, while the positive direction of y-axis is a
+direction of performance improvement for AlphaSeq.
+the turning point), in which instead of exploring for more states, AlphaSeq tends to focus more
+on exploitation.
+Remark: The DNN update cycle G is important to guarantee that the algorithmic iteration
+proceeds in a direction of performance improvement. In AlphaSeq, given a DNN ψθ, the move-
+selection policy Π given by the ψθ-guided MCTS is usually much stronger than the raw policy
+output P of ψθ. Thus, we ﬁrst run ψθ-guided MCTS to play G games and generate ⌈NK/ℓ⌉×G
+experiences. Then, we use these experiences to train a new DNN ψθ′, so that ψθ′ can learn the
+stronger move given by ψθ-guided MCTS.
+In this context, the DNN update cycle G must be chosen so that the ⌈NK/ℓ⌉×G experiences
+are sufﬁcient to capture the ﬁne details of Π given by ψθ-guided MCTS. In particular, parameter
+G is closely related to ℓ: a larger ℓmeans more elements in Π (i.e., Π must capture 2ℓpossible
+moves in each step), and hence a larger G is needed to guarantee that Π is well represented
+by the ⌈NK/ℓ⌉× G experiences.
+As stated in Section II, the essence of AlphaSeq is a process of iterative “game-play with
+DNN-guided MCTS” and “DNN update”: the improvement of DNN brings about improvement
+
+22
+of the DNN-guided MCTS, and the experiences generated by the improved MCTS in turn brings
+about further improvement of the DNN through training. To verify this, each time when the DNN
+is updated, we assess the new DNN by using it (without MCTS, and no noise) to discover 50
+sequences and record their mean metric E[M′]. Speciﬁcally, at each state si, the player directly
+adopts the raw policy output of the DNN, i.e., P (si), to sample the next move without relying
+on the MCTS outputs Π(si).
+Fig. 6 presents all the (E[M′], E[M]) pair in the exploitation phase, and the corresponding
+polynomial ﬁtted convergence curve. In particular, the positive direction of x-axis in Fig. 6
+is a direction of performance improvement for DNN, and the positive direction of y-axis is a
+direction of performance improvement for AlphaSeq. The convergence curve in Fig. 6 reﬂects
+how the two ingredients, “MCTS-guided game-play” and “DNN update”, interplay and mutually
+improve in the reinforcement learning process of AlphaSeq.
+IV. ALPHASEQ FOR PULSE COMPRESSION RADAR
+Radar radiates radio pulses for the detection and location of reﬂecting objects [4]. A classical
+dilemma in radar systems arises from the choice of pulse duration: given a constant power, longer
+pulses have higher energy, providing greater detection range; shorter pulses, on the other hand,
+have larger bandwidth, yielding higher resolution. Thus, there is a trade-off between distance and
+resolution. Pulse compression radar can enable high-resolution detection over a large distance [4],
+[25], [26]. The key is to use modulated pulses (e.g., phase-coded pulse) rather than conventional
+non-modulated pulses.
+A. Pulse Compression Radar and Phase codes
+The transmitter of a binary phased-coded pulse compression radar system transmits a pulse
+modulated by N rectangular subpulses. The subpulses are a binary phase code s of length N.
+Each entry of the code is +1 or −1, corresponding to phase 0 and π. Following the deﬁnition
+in [26] and [27], after subpulse-matched ﬁltering and analog-to-digital conversion, the received
+sequence y is
+y = h0s +
+N−1
+X
+n=1−N,n̸=0
+hnJns + w,
+(10)
+where 1) {hn : n = 1−N, 2−N, ..., N −2, N −1} are coefﬁcients proportional to the radar cross
+sections of different range bins [26]. In particular, h0 corresponds to the range bin of interest, and
+
+23
+the radar’s objective is to estimate h0 given the received sequence y; 2) w is the white Gaussian
+noise; 3) Matrix Jn, as given in (11), is a shift matrix capturing the different propagation time
+needed for the clutter to return from different range bins [27].
+0
+0
+0
+0
+0
+0
+0
+1
+1
+1
+0
+0
+...
+...
+...
+...
+...
+...
+𝑱𝒊
+=
+,
+𝐂𝐨𝐥𝐮𝐦𝐧:
+𝟎
+𝟏
+𝟐
+𝑵−𝟏
+𝒊
+(11)
+where i = 1, 2, ..., N −1 and J−i = J T
+i . That is, in matrix Jn, all entries except for that on
+the n-th off-diagonal are 0. The effect of matrix Jn is to right-shift or left-shift the phase code
+s with zero padding: when n < 0, Jns is a right-shifted version of s; when n > 0, Jns is a
+left-shifted version of s.
+To estimate the coefﬁcient h0, a widely studied estimator is the matched ﬁltering (MF)
+estimator:
+bh0 = sTy
+sTs = h0 +
+N−1
+X
+n=1−N,n̸=0
+hn
+sTJns
+sTs .
+(12)
+where the AWGN noise is ignored since the received signal is interference-limited (i.e., the
+interference power dominates over the noise power). Given the fact that we have no information
+on {hn : n̸ = 0}, the problem is then to discover a phase code s that can maximize the signal-
+to-interference ratio (SIR) γMF (larger SIR yields better estimation performance):
+γMF =
+(sTs)2
+PN−1
+n=1−N,n̸=0(sTJns)2.
+(13)
+In fact, this is the well-known “merit factor problem” occurring in various guises in many
+disciplines [28], [29], [30]. In the past few decades, a variety of phase codes have been devised
+to achieve large SIR (merit factor), e.g., the Rudin-Shapiro sequences (asymptotically, γMF = 3),
+m-sequences (asymptotically, γMF = 3), and Legendre sequences (asymptotically, γMF = 6) (see
+the excellent surveys [29], [30] and the references therein). Overall, the merit factor problem
+remains open. Experiment results show that γMF does not increase as the sequence length N
+increases. So far, the best-known merit factor of 14.08 is achieved by the Baker sequence of
+
+24
+length 13.
+The motivation of the MF estimator comes from the fact that matched ﬁltering provides the
+highest signal-to-noise ratio (SNR) in the presence of white Gaussian noise [31]. However, in the
+case of Radar, the received signal is interference-limited, hence interference suppression is much
+more important. This motivates researchers to devise a mismatched ﬁltering (MMF) estimator
+[26], [32], [27].
+Instead of using the transmitted phase-code s, the MMF estimator uses a general real-valued
+code x to correlate the received sequence, giving
+bh0 = xTy
+xTs = h0 +
+N−1
+X
+n=1−N,n̸=0
+hn
+xTJns
+xTs ,
+(14)
+where the real-valued sequence x is to be optimized at the receiver. The problem is then to
+ﬁnd a pair of sequences (s, x) so that the signal-to-interference ratio (SIR) γMMF in (15) can be
+maximized.
+γMMF =
+(xTs)2
+PN−1
+n=1−N,n̸=0(xTJns)2.
+(15)
+It had been shown in [27] that, given a phase code s, the optimal sequence x that maximizes
+γMMF is x∗= R−1s, where matrix R is given by
+R =
+N−1
+X
+n=1−N,n̸=0
+JnssTJ T
+n.
+(16)
+Substituting x∗= R−1s in (15) gives
+γMMF = sTR−1s.
+(17)
+Notice that γMMF only depends on the phase code s, hence, the objective for the design of the
+MMF estimator is then to discover a phase-code s that can maximize γMMF in (17).
+Remark: The MMF estimator is superior to the MF estimator since γMMF is no less than γMF
+given the same phase code s. However, the problem of discovering a phase code s that maximizes
+(17) did not receive much attention from the research community compared with the merit factor
+problem (i.e., discovering a code s that maximizes (15)). This is perhaps due to the more
+complex criterion, and the lack of suitable mathematical tools [30]. In this section, we make
+use of AlphaSeq to discover phase codes for pulse compression radar with MMF estimator.
+
+25
+B. AlphaSeq for Pulse Compression Radar
+We choose (17) as the metric function of AlphaSeq:
+M(s) = sTR−1s,
+(18)
+where matrix R is given in (16). For AlphaSeq, the objective is to discover the sequence that
+can maximize this metric function. Additional analyses on the structure of this metric function
+can be found in Appendix C.
+Given a phase code s with metric M(s), we deﬁne a linear reward function as follows:
+R(s) = 2M(s) −Mu −Ml
+Mu −Ml
+,
+(19)
+where Mu and Ml are the upper and lower bounds for the search range of M(s). In general,
+we could set Mu = maxs M(s) and Ml = mins M(s).
+Remark: In Appendix C, the value ranges of M(s) are derived as maxs M(s) = 37 and
+mins M(s) =
+16
+9N3. However, we empirically ﬁnd that, if we directly set the search range Mu =
+37 and Ml =
+16
+9N3, AlphaSeq will be trapped in the exploration-dominant phase for a long time.
+This is because Mu −Ml is too large. In other words, we are asking AlphaSeq to search over
+a large solution space for s all at once. We will later introduce a technique dubbed “segmented
+induction” to induce AlphaSeq to zoom in to a good solution. In essence, segmented induction
+uses a smaller range of [ 16
+9N3, 37], but progressively changes Mu and Ml as better M(s) is
+obtained (i.e., focus our search within a subspace of s each time, but progressively changing
+the focus of the subspace within which we search).
+Based on the metric function and reward function deﬁned above, we implemented AlphaSeq
+and trained DNN to discover a phase code for the MMF estimator. A Legendre sequence [15]
+is chosen as the benchmark.
+Benchmark: We choose the Legendre sequence of length N = 59 as our benchmark:
+sL =
+
+
++1 +1 −1 +1 +1 −1 +1 −1 +1 −1 −1 −1
++1 −1 +1 +1 −1 +1 +1 +1 −1 +1 −1 +1
+−1 −1 +1 −1 −1 +1 +1 +1 −1 +1 +1 +1
++1 −1 −1 +1 +1 +1 +1 +1 −1 −1 −1 −1
+−1 +1 +1 −1 −1 −1 −1 +1 −1 −1 −1
+
+.
+For the MMF estimator, this Legendre sequence yields SIR γMMF ≈10.98. For reference, sL
+yields a merit factor of γMF ≈6.19 when the MF estimator is used.
+
+26
+TABLE III
+Parameters
+Definitions
+The Designed 
+Game
+𝐾= 1
+𝑁= 59
+ℓ= 5
+𝐺= 300
+𝑧= 2
+𝑞= 900
+𝛼= 0.1
+𝜏= 10−4 or 1
+Number of sequences in the target set
+Length of each sequence
+Number of symbols filled in each time step
+Every 𝐺episodes, the DNN is updated using 
+the experiences accumulated in the latest 𝑧×
+𝐺episodes
+MCTS
+Number of simulations in one MCTS
+Dirichlet noise
+DNN
+𝐾′ = 5
+𝑁′ = 12
+batch = 64
+Width of input image
+Length of input image
+Mini-batch size
+Items
+Determines the way we calculate the move 
+selection policy based on their visiting counts 
+For the corresponding AlphaSeq game, there are 59 symbols to ﬁll. The number of all possible
+sequence-set patterns is 259. The complexity of exhaustive search for the global optimum is
+O(1018), and it would take more than one million years for our computer to ﬁnd the optimal
+solution. In other words, the optimal solution of s when N = 59 is unavailable. In this context,
+the second benchmark we choose is random search. For random search, we randomly create
+59-symbol sequences and record the maximum SIR obtained given a ﬁxed budget of random
+trials.
+Implementation: In the AlphaSeq implementation, the parameter settings are listed in Table III.
+As seen in the table, we aim to discover one sequence of length 59 wherein K = 1 and N = 59
+in the AlphaSeq game. The number of symbols ﬁlled in each time step is set to ℓ= 5, and
+the ConvNets takes 5 × 12 images as input. To feed an intermediate state (i.e., a partially-ﬁlled
+1 × 59 pattern) into the ConvNets, we ﬁrst transform it to a 5 × 12 image (the missing 1 symbol
+will be padded with 0). A complete sequence is obtained after ⌈NK/ℓ⌉= 12 time steps, where
+60 symbols are obtained. Then, we ignore the last symbol and calculate the metric function and
+reward function following (18) and (19). The DNN update cycle G is set to 300 and z = 2.
+That is, every G = 300 episodes, DNN will be updated using the experiences accumulated in
+the latest 600 episodes.
+Given the huge solution space, it is challenging for our computer to train AlphaSeq to ﬁnd
+the optimal solution. For one thing, each episode in this problem consumes much more time
+
+27
+than the complementary code rediscovery problem in Section III, because of the larger number
+of MCTSs run in each episode and the larger number of simulations run in each MCTS. For
+another, the large solution space in this problem requires a massive number of exploration-
+dominant episodes so that AlphaSeq can visit enough number of states to gain familiarity with
+the whole solution space. As a result, the exploration phase will last a long time before AlphaSeq
+enters the exploitation phase. To tackle the above challenges, we use the follows two techniques
+to accelerate the training process:
+1) Make more efﬁcient use of experiences. Every G episodes, we trained the DNN using
+the experiences accumulated in the latest zG episodes (zG⌈NK/ℓ⌉experiences in total)
+by stochastic gradient descent. In section III, the mini-batches were randomly sampled
+without replacement. That gave us ⌈zG⌈NK/ℓ⌉/64⌉mini-batches (64 was the mini-batch
+size). Here, we want to make more efﬁcient use of experiences. To this end, every G
+episodes, we randomly sample ⌈zG⌈NK/ℓ⌉/64⌉× 6 mini-batches with replacement from
+the latest zG⌈NK/ℓ⌉experiences to train the ConvNets.
+2) Segmented induction. This technique is particularly useful when the upper and lower
+bounds of the metric function span a large range, or when there is no way to bound
+the metric function. The essence of segmented induction is to segment the large range of
+the metric function to several small ranges, and deﬁne the linear reward in small ranges
+rather than in a single large range. To be more speciﬁc, assuming a metric function with
+values within the range [0, D]. Then, rather than initializing Ml = 0 and Mu = D in
+(19), we segment [0, D] to three small overlapping ranges12 [0, D/2], [D/3, 2D/3], [D/2,
+D], and deﬁne the linear reward in these small ranges: in episode 0, we deﬁne the reward
+function in the ﬁrst small range and initialize Ml = 0 and Mu = D/2. With the training of
+DNN, AlphaSeq is able to discover better and better sequences in the range [0, D/2]. When
+AlphaSeq discovers sequences with reward approaching 1 (i.e., the mean metric function
+of the found sequences approaches D/2), we then redeﬁne the reward with the second
+range [D/3, 2D/3]. That is, we set Ml = D/3, Mu = 2D/3, and let AlphaSeq discovers
+sequences in the second small range. When AlphaSeq is able to discover sequences with
+reward approaching 1 again, we redeﬁne the reward in the third small range, and so on and
+12a) Non-overlapping intervals are inadvisable. Experimental results show that AlphaSeq cannot learn well when using non-
+overlapping intervals. b) The small ranges segmented here are for illustration purpose only. In general, we need to design the
+ranges according to the speciﬁcs in different problems.
+
+28
+Episodes
+Metric
+No. of visited States
+0
+2000
+4000
+6000
+8000
+10000
+12000
+14000
+5
+10
+15
+20
+25
+30
+35
+0
+1
+2
+3
+4
+Legendre (MF)
+Legendre (MMF)
+AlphaSeq(mean)
+No. of visited states
+AlphaSeq(max)
+Fig. 7. The reinforcement learning process of AlphaSeq to discover a phase-coded sequence for pulse compression radar. Mean
+metric E[M], maximum metric max[M] and total number of visited states versus episodes, where the DNN update cycle
+G = 300 and z = 2.
+so forth. Overall, with a smaller range at a given time, the slope of the reward function in
+(19) increases, allowing AlphaSeq to distinguish the relative quality of different sequences
+with higher contrast.
+C. Performance Evaluation
+For training, we ran AlphaSeq over 1.44 × 104 episodes, generating 1.73 × 105 experiences
+in total. As in Section III, to monitor the evolution of AlphaSeq, every G = 300 episodes when
+the DNN was updated, we evaluated the searching capability of AlphaSeq by using AlphaSeq
+(with the updated DNN) to play 50 noiseless games, and recorded their mean metric E[M] and
+maximum metric max[M]. Fig. 7 presents the E[M] and max[M] versus episodes during the
+process of reinforcement learning.
+As can be seen, the ﬁrst 3300 episodes are the exploration-dominant phase and the episodes
+after that are the exploitation-dominant phase. After 1.26 × 104 episodes, AlphaSeq discovers a
+
+29
+103
+104
+105
+106
+107
+108
+109
+No. of visited States
+0
+5
+10
+15
+20
+25
+30
+35
+Metric
+Random Search
+Legendre sequence
+AlphaSeq
+Fig. 8.
+The searching capability comparison of AlphaSeq and random search. The AlphaSeq curve is the maximal metric
+max[M] versus number of visited states.
+sequence with metric M(salpha) ≈33.45:
+salpha =
+
+
++1 +1 +1 +1 +1 +1 +1 +1 +1 +1 +1 +1
++1 +1 +1 +1 −1 −1 −1 −1 −1 −1 −1 −1
++1 +1 +1 −1 −1 +1 +1 −1 +1 +1 −1 +1
+−1 −1 +1 −1 +1 −1 +1 −1 −1 +1 −1 +1
+−1 +1 −1 +1 −1 +1 −1 +1 −1 +1 −1
+
+.
+Compared with the Legendre sequence, salpha triples the SIR at the output of a MMF estimator.
+Remark: In this implementation, the value range of M(s), i.e., [16/9N 3, 37] ≈[0, 37], is
+segmented to three small ranges [0, 15], [5, 25], and [10, 37]. In the ﬁrst 8100 episodes, the
+linear reward is deﬁned in the ﬁrst small range [0, 15]: metric 0 corresponds to reward −1, and
+15 corresponds to reward 1; from episode 8101 to 11400, the linear reward is deﬁned in the
+second small range [5, 25]; after episode 11401, the linear reward is deﬁned in the last small
+range [10, 37].
+We next compare the searching capability of AlphaSeq with random search given the same
+
+30
+complexity budget, where complexity is measured by the number of distinct visited states13.
+For AlphaSeq, the visited states include both intermediate states and terminal states, while for
+random search, only terminal states (i.e., completely-ﬁlled sequences) will be searched.
+In Fig. 8, the AlphaSeq curve is the maximal metric max[M] versus number of visited states.
+This curve is a transcription of two curves in Fig. 7: we combine the two curves, max[M] versus
+episodes and number of visited states versus episodes, into one curve here. Fig. 8 also shows
+the maximal metric versus number of visited states for random search. To get this curve, given
+a state-visit budget, we performed 20 runs of the experiments. For each run i, we traced the
+maximum metric value obtained after a given number of random trials, denoted by Mi
+max(nv),
+where nv is the number of trials, which correspond to the number of visited (terminal) states.
+The black curve in Fig. 8 is
+1
+20
+P
+i Mi
+max(nv) (i.e., a mean-max curve).
+As can be seen from Fig. 8, the largest metric that random search can ﬁnd is on average
+a log-linear function of the number visited states. After randomly visiting 108 states, the best
+sequence random search can ﬁnd is on average with metric 11.71. On the other hand, AlphaSeq
+discovers sequences with max[M] = 33.45 after visiting only 4 × 107 states.
+Finally, we assess the estimation performance of salpha benchmarked against the Legendre
+sequence sL when used in a pulse compression radar system. In the simulation, we assume
+the radar radiates pulse internally modulated by salpha or sL. The received signal is given by
+equation (10), where {hn} are Gaussian random variables with zero mean and same variance
+σ2, and AWGN noise is ignored. The receiver estimates h0 using an MMF estimator, and we
+measure the estimation performance by mean square error (MSE) ϵ = (h0 −bh0)2. Fig. 9 presents
+MSE versus σ2 for salpha and sL. As can be seen, salpha outperforms sL, and the MSE gains are
+up to about 5.23 dB.
+V. CONCLUSION
+This paper has demonstrated the power of deep reinforcement learning (DRL) for sequence
+discovery. We believe that sequence discovery by DRL is a good supplement to sequence
+construction by mathematical tools, especially for problems with complex objectives intractable
+to mathematical analysis.
+13Directly evaluating the complexity through the amounts of computation time consumed is not fair, because AlphaSeq uses
+both GPU and CPU in the implementation (and the CPU/GPU load varies over time) while random search uses only CPU
+(almost 100%).
+
+31
+10-4
+10-3
+10-2
+10-1
+2
+10-6
+10-5
+10-4
+10-3
+10-2
+10-1
+MSE
+Legendre (MF)
+Legendre (MMF)
+AlphaSeq (MMF)
+Fig. 9.
+The MSE of salpha and sL for h0 estimation in pulse compression radar systems.
+Our speciﬁc contributions and results are as follows:
+1) We proposed a new DRL-based paradigm, AlphaSeq, to algorithmically discover a set of
+sequences with desired property. AlphaSeq leverages the DRL framework of AlphaGo to
+solve a Markov Decision Process (MDP) associated with the sequence discovery problem.
+The MDP is a symbol-ﬁlling game, where a player follows a policy to consecutively
+ﬁll symbols in the vacant positions of a sequence set. In particular, AlphaSeq treats the
+intermediate states in the MDP as images, and makes use of deep neural network (DNN)
+to recognize them.
+2) We introduced two new techniques in AlphaSeq to accelerate the training process. The
+ﬁrst technique is to allow AlphaSeq to make ℓmoves at a time (i.e., ﬁlling ℓsequence
+positions at a time). The choice of ℓis a complexity tradeoff between the MCTS and
+the DNN. The second technique, dubbed segmented induction, is to change the reward
+function progressively to guide AlphaSeq to good sequences in its learning process.
+3) We demonstrated the searching capabilities of AlphaSeq in two applications: a) We used
+AlphaSeq to redicover a set of ideal complementary codes that can zero-force all potentially
+interferences in multi-carrier CDMA systems. b) We used AlphaSeq to discover new
+
+32
+sequences that triple the signal-to-interference ratio – benchmarked against the well-known
+Legendre sequence – of a mismatched ﬁlter estimator in pulse compression radar systems.
+The mean square error (MSE) gains are up to 5.23 dB for the estimation of radar cross
+sections.
+APPENDIX A
+This appendix describes the implementation details of AlphaSeq. Other than some custom
+features for our purpose, the general implementation follows AlphaGo Zero [13] and AlphaZero
+[17]. The source code can be found at GitHub [33].
+A. MCTS
+MCTS is performed at each intermediate state si to determine policy Π(si), and this is achieved
+by multiple look-ahead simulations along the tree. In the simulations, more promising vertices
+are visited frequently, while less promising vertices are visited less frequently. The problem
+is how to determine which vertices are more promising and which are less promising in the
+simulations, i.e., how to evaluate a vertex in MCTS. In standard MCTS algorithms, this vertex-
+evaluation is achieved by means of random rollouts. That is, for a new vertex encountered in
+each simulation, we run random rollout from this vertex to a leaf vertex such that a reward can
+be obtained (see [14] for more details). The randomly sampled rewards over all simulations are
+then used to evaluate a vertex.
+In AlphaGo/AlphaSeq, instead of random rollouts, DNN is introduced to evaluate a vertex.
+The only two ingredients needed for MCTS are a root vertex v0 and a DNN ψθ. First, given the
+root vertex v0, a search tree can be constructed where each vertex contains 2ℓedges (since there
+are 2ℓpossible moves for each state). Each edge, denoted by (vi, aj), i = 0, 1, 2, ..., j = 0,
+1, 2, ..., 2ℓ−1, stores three statistics: a visit count N(vi, aj), a mean reward Q(vi, aj), and an
+edge-selection prior probability P(vi, aj). Second, MCTS uses DNN ψθ to evaluate each vertex
+(state). The input of ψθ is vi and the output is (P , R′) = ψθ(vi). Speciﬁcally, each time we feed
+a vertex vi into the DNN, it outputs a policy estimation P and a reward estimation R′. Each
+entry in distribution P is exactly the prior probability P(vi, aj) for each edge of vertex vi, and
+R′ will be used for updating the mean reward Q(vi, aj), given by (21) later.
+MCTS is operated by means of look-ahead simulations. Speciﬁcally, at a root vertex v0, MCTS
+ﬁrst initializes a “visited tree” (this visited tree is used to record all the vertices visited in the
+
+33
+MCTS. It is initialized to have only one root vertex) and runs q simulations on the visited tree.
+Each simulation proceeds as follows [13]:
+1) Select -- all the simulations start from the root vertex v0 and ﬁnish when a vertex that has
+not been seen is encountered for the ﬁrst time. During a simulation, we always choose the
+edge that yields a maximum upper conﬁdence bound. Speciﬁcally, at each vertex vi, the
+simulation selects edge j∗to visit, and
+j∗=arg max
+j
+
+
+Q(vi, aj)+cpP(vi, aj)
+qP
+jN(vi, aj)
+1+N(vi, aj)
+
+
+,
+where cp is a constant controls the tradeoff between exploration and exploitation.
+2) Expand and Evaluate -- when encountering a previously unseen vertex vL (for the ﬁrst
+simulation, this vL is in fact v0), the simulation evaluates it using DNN, giving, (PL,
+R′
+L) = ψθ(vL), where the policy distribution PL = {PL(j) : j = 0, 1, 2, ..., 2ℓ−1}. Then,
+we add this new vertex vL to the visited tree, and the statistics of vL’s edges are initialized
+by N(vL, aj) = 0, Q(vL, aj) = 0, and P(vL, aj) = PL(j) for j = 0, 1, 2, ..., 2ℓ−1.
+3) Backup -- After adding vertex vL to the visited tree, the simulation updates all the vertices
+along the trajectory of encountering vL. Speciﬁcally, for each edge (vi, aj) on the trajectory
+(including vL), we update
+N(vi, aj) = N(vi, aj) + 1,
+(20)
+Q(vi, aj) = Q(vi, aj) −Q(vi, aj) −R′
+L
+N(vi, aj)
+.
+(21)
+After q simulations, MCTS then outputs a move selection probability for root vertex v0 by
+Π(v0) = softmax
+1
+τ log N(v0, aj)
+
+.
+(22)
+That is, the move selection probability is determined by the visiting counts of the root vertex’s
+edges. Parameter τ is a temperature parameter as in AlphaGo Zero [13]. In an episode, we set
+τ = 1 (i.e., the move-selection probability is proportional to the visiting counts of each edge,
+yielding more exploration) for the ﬁrst one third time steps and τ = 10−4 (deterministically
+choose the move that has the most visiting counts) for the rest of the time steps.
+In the training iteration, when we play games to provide experiences for DNN, Dirichlet
+
+34
+Input: a batch of 
+𝐾′ × 𝑁′ × 3 images
+Convolutional 
+Unit 1
+Convolutional 
+Unit 2
+Convolutional 
+Unit 3
+Convolutional 
+Unit 4
+Conv Layer: 256 filters 
+of size 3 × 3, stride 1, 
+same padding
+Batch Normalization
+Rectifier Nonlinearity
+Conv Layer: 2 filters of 
+size 1 × 1, stride 1, 
+same padding
+Batch Normalization
+Rectifier Nonlinearity
+Conv Layer: 1 filter of 
+size 1 × 1, stride 1, 
+same padding
+Batch Normalization
+Rectifier Nonlinearity
+FC layer: to a hidden 
+layer of 512 neurons
+FC layer: to a hidden 
+layer of 256 neurons
+Batch Normalization
+Rectifier Nonlinearity
+Batch Normalization
+Rectifier Nonlinearity
+Dropout Layer
+Dropout Layer
+FC layer: to a hidden 
+layer of 2ℓneurons, 
+softmax activation
+FC layer: to a hidden 
+layer of 1 neuron, 
+tanh activation
+𝑷
+ℛ′
+Fig. 10. The deep ConvNets implemented in AlphaSeq. This ConvNets consists of six convolutional layers together with batch
+normalization and rectiﬁer nonlinearities.
+noise, i.e., Dir([α0, α1, ..., α2ℓ−1]) with positive real parameters α0, α1, ..., α2ℓ−1, is added to the
+prior probability of root node v0 to guarantee additional exploration. Thus, these games are
+called noisy games. Accordingly, there is noiseless games, in which Dirichlet noise is removed.
+Usually, we play noiseless games to evaluate the performance of AlphaSeq with a trained DNN.
+B. DNN
+The DNN implemented in AlphaSeq is a deep convolutional network (ConvNets). This Con-
+vNets consists of six convolutional layers together with batch normalization and rectiﬁer non-
+linearities, the details of which are shown in Fig. 10.
+• Input -- The ConvNets takes K′ × N ′ × 3 image stack as input. For a state si (i.e., an
+K × N partially-ﬁlled sequence-set pattern), we ﬁrst transform it to a K′ × N ′ × 1 image
+(in general we set K′ = ℓand N ′ = ⌈NK/ℓ⌉; zero-padding if K′N ′ > KN), and then
+perform feature extraction to transform it to a K′ × N ′ × 3 image stack.
+• Feature extraction -- Feature extraction is a process to transform a K′ × N ′ × 1 image to
+a K′ × N ′ × 3 image stack comprising 3 binary feature planes. The three binary feature
+
+35
+planes are constructed as follows. The ﬁrst plane, X1, indicates the presentence of ‘1’ in the
+K′ × N ′ × 1 image: X1(i, j) = 1 if the intersection (i, j) has value ‘1’ in the K′ × N ′ × 1
+image, and X1(i, j) = 0 elsewhere. The second plane, X2, indicates the presentence of
+‘-1’ in the K′ × N ′ × 1 image: X2(i, j) = 1 if the intersection (i, j) has value ‘-1’ in
+the K′ × N ′ × 1 image, and X2(i, j) = 0 elsewhere. The third plane, X3, indicates the
+presentence of ‘0’ in the K′ ×N ′ ×1 image: X3(i, j) = 1 if the intersection (i, j) has value
+‘0’ in the K′ × N ′ × 1 image, and X3(i, j) = 0 elsewhere.
+• Output -- For each state si, DNN will output a policy estimation (i.e., a probability
+distribution) P (si) = (p0, p1, ..., p2ℓ−1) as the prior probability for the 2ℓedges of si,
+and a scalar estimation R′ ∈[−1, 1] on the expected reward of si.
+• Training -- Every G games, we use the experiences accumulated in the most recent z × G
+games (i.e., zG⌈NK/ℓ⌉experiences) to update the DNN by stochastic gradient descent.
+The mini-batch size is set to 64, and we randomly sample ⌈zG⌈NK/ℓ⌉/64⌉mini-batches
+without replacement from the zG⌈NK/ℓ⌉experiences to train the ConvNets. For each mini-
+batch, the loss function is deﬁned to minimize the summation of mean-squared error and
+cross-entropy loss [13]
+L = (R −R′)2 −ΠT log P + c ∥θ∥2 .
+(23)
+where the last term is L2 regularization to prevent overﬁtting. Over the course of training,
+the learning rate is ﬁxed to 10−4.
+APPENDIX B
+A. Supremum of the metric function
+This subsection derives the supremum of M(C) in (5) in Section III. Given the deﬁnitions of
+the correlation functions in (2), (3), and (4), we ﬁrst rewrite (5) as follows:
+M(C) =
+J−1
+X
+j=0
+N−1
+X
+v=1
+CAFj[v]
+ +
+J−1
+X
+j1=0
+J−1
+X
+j2=j1+1
+N−1
+X
+v=0
+CCFj1,j2[v]
+ +
+J−1
+X
+j1=0
+J−1
+X
+j2=j1
+N−1
+X
+v=1
+FCFj1,j2[v]
+
+=
+J−1
+X
+j1=0
+J−1
+X
+j2=j1
+N−1
+X
+v=1
+CCFj1,j2[v]
+ +
+PCFj1,j2[v]
+
+
++
+J−1
+X
+j1=0
+J−1
+X
+j2=j1+1
+CCFj1,j2[0]
+.
+(24)
+
+36
+For the second term in (24), we have
+J−1
+X
+j1=0
+J−1
+X
+j2=j1+1
+CCFj1,j2[0]
+ ≤K(K −1)
+2
+NM.
+(25)
+Moreover, the ﬁrst term in (24) can be simpliﬁed as follows:
+J−1
+X
+j1=0
+J−1
+X
+j2=j1
+N−1
+X
+v=1
+CCFj1,j2[v]
+ +
+PCFj1,j2[v]
+
+
+=
+J−1
+X
+j1=0
+J−1
+X
+j2=j1
+N−1
+X
+v=1
+α[v] + β[v]
+ +
+α[v] −β[v]
+
+
+=
+J−1
+X
+j1=0
+J−1
+X
+j2=j1
+N−1
+X
+v=1
+2 max
+α[v]
+,
+β[v]
+
+
+,
+(26)
+where
+α[v] =
+M−1
+X
+m=0
+N−v−1
+X
+n=0
+cm
+j1[n]cm
+j2[n + v],
+β[v] =
+M−1
+X
+m=0
+N−1
+X
+n=N−v
+cm
+j1[n]cm
+j2[n + v].
+Notice that set C is binary, hence, α[v] and β[v] are summations of (N −v)M and vM terms
+of 1 or −1, respectively. As a result, we have
+N−1
+X
+v=1
+2 max
+α[v]
+,
+β[v]
+
+
+≤
+N−1
+X
+v=1
+2 max
+n
+(N −v)M, vM
+o
+=
+
+
+
+3N2−4N+1
+2
+M, for N odd,
+3N2−4N
+2
+M,
+for N even.
+(27)
+Finally, we can bound M(C) from (25), (26) and (27) as follows.
+When N is odd, it follows directly that
+M(C)≤K(K+1)
+2
+×3N 2−4N+1
+2
+M + K(K−1)
+2
+NM = (3N 2+1)(K2+K)−2NK(K+3)
+4
+M.
+When N is even,
+M(C)≤K(K+1)
+2
+× 3N 2−4N
+2
+M + K(K−1)
+2
+NM = 3N 2(K2+K)−2NK(K+3)
+4
+M.
+These two upper bounds can be achieved by an all-1 (or an all-−1) sequence set, hence is tight.
+In conclusion, we have
+
+37
+Proposition 1. The supremum of M(C) is given by
+sup M(C) =
+
+
+
+(3N2+1)(K2+K)−2NK(K+3)
+4
+M, for N odd,
+3N2(K2+K)−2NK(K+3)
+4
+M,
+for N even.
+B. Isomorphic pattern
+When J = 2, M = 2, and N = 8, each complementary code set has 31 other isomorphic
+patterns. For simplicity, let us denote a code set by ([a1, a2]T, [b1, b2]T)T, where a1 and a2 are
+the two element codes assigned to user A, while b1 and b2 are the two element codes assigned
+to user B. Then, the following code-set patterns are isomorphic.
+1) Row-switching.
+
+
+
+h
+a1
+a2
+i
+h b1
+b2
+i
+
+
+;
+
+
+
+h b1
+b2
+i
+h
+a1
+a2
+i
+
+
+;
+
+
+
+h
+a2
+a1
+i
+h b2
+b1
+i
+
+
+;
+
+
+
+h b2
+b1
+i
+h
+a2
+a1
+i
+
+
+.
+2) Sign-reversing.
+
+
+
+h
+a1
+a2
+i
+h b1
+b2
+i
+
+
+;
+
+
+
+h
+−a1
+−a2
+i
+h b1
+b2
+i
+
+
+;
+
+
+
+h
+a1
+a2
+i
+h −b1
+−b2
+i
+
+
+;
+
+
+
+h
+−a1
+a2
+i
+h −b1
+b2
+i
+
+
+;
+
+
+
+h a1
+−a2
+i
+h b1
+−b2
+i
+
+
+;
+
+
+
+h a1
+−a2
+i
+h −b1
+b2
+i
+
+
+;
+
+
+
+h
+−a1
+a2
+i
+h b1
+−b2
+i
+
+
+;
+
+
+
+h
+−a1
+−a2
+i
+h −b1
+−b2
+i
+
+
+.
+Notice that ([a1, −a2]T, [−b1, b2]T)T and ([−a1, a2]T, [b1, −b2]T)T are isomorphic to
+([a1, a2]T, [b1, b2]T)T. This is not straightforward at ﬁrst sight. However, it can be seen
+that ([a1, a2]T, [b1, b2]T)T is isomorphic to ([−a1, a2]T, [−b1, b2]T)T, while ([−a1, a2]T,
+[−b1, b2]T)T is isomorphic to ([a1, −a2]T, [−b1, b2]T)T and ([−a1, a2]T, [b1, −b2]T)T.
+Thus, ([a1, a2]T, [b1, b2]T)T is also isomorphic to ([a1, −a2]T, [−b1, b2]T)T and ([−a1,
+a2]T, [b1, −b2]T)T.
+Overall, each sequence-set pattern has 4 × 8 = 32 isomorphic patterns.
+APPENDIX C
+This appendix analyzes the structure of the metric function M(s) in (18) in Section IV, and
+derives the upper and lower bounds for M(s). These two bounds are ﬁrst derived mathematically.
+
+38
+Then, we conjecture a tight upper bound for M(s). This conjectured bound can be achieved by
+a Barker sequence of length 13.
+Lemma 2. Matrix R and R−1 are positive deﬁnite matrices.
+Proof. By equation (16) in Section IV, R is the summation of 2N −2 symmetric matrices.
+Thus, R is symmetric, and hence R−1 is also symmetric (R is guaranteed to be non-singular
+[27]).
+A symmetric matrix A is said to be positive deﬁnite (semi-deﬁnite) if 1) the scalar xT Ax
+is positive (nonnegative) for any non-zero column vector x; or 2) all the eigenvalues of A are
+positive (nonnegative).
+Given (16), we have
+xT Rx =
+N−1
+X
+n=1−N,n̸=0
+xTJnssTJ T
+n x ≥0,
+(28)
+where the inequality follows since for each integer n ∈[1 −N, N −1] and n̸ = 0, JnssTJ T
+n is
+positive semi-deﬁnite (In fact, for each individual n, JnssTJ T
+n has N −1 zero eigenvalues and
+one positive eigenvalue being N −|n|).
+Given (28), R is positive semi-deﬁnite. Moreover, R has no zero eigenvalue since R is
+nonsingular. As a result, all the eigenvalues of R are positive, and hence R is guaranteed to be
+positive deﬁnite. Further, all the eigenvalues of R−1 are also positive, hence R−1 is also positive
+deﬁnite.
+Lemma 3 (Weyl’s inequalities [34]). Given two N × N Hermitian matrices A and B, and
+their eigenvalues λ1 ≥λ2 ≥... ≥λN, µ1 ≥µ2 ≥... ≥µN, respectively. For another matrix
+C = A + B, if we denote the eigenvalues of C by v1 ≥v2 ≥... ≥vN. Then,
+vi+j+1 ≤λi+1 + µj+1,
+vn−i−j ≥λn−i + µn−j.
+Lemma 4 (Singular value bound [35]). Let A be an N × M complex matrix, then its singular
+values are bounded by
+σ(A) ≤max
+i
+X
+j
+|ai,j|
+X
+k
+|ak,j|.
+(29)
+
+39
+where i = 0, 1, ..., N −1, j = 0, 1, ..., M −1, and k = 0, 1, ..., N −1.
+Lemma 5 (Singular value bound [36]). Let A be an N × N complex matrix, its singular value
+is bounded by
+σ(A) ≥
+|det(A)|
+2N/2−1 ∥A∥F
+.
+(30)
+Proposition 6. A lower bound and an upper bounds of M(s) in equation (18) are given by
+16
+9N 3 ≤M(s) ≤N 32N−4.
+Proof. Let us start from
+λmin(R−1)sTs ≤sTR−1s ≤λmax(R−1)sTs,
+(31)
+where λmin(R−1) and λmax(R−1) are the minimum and maximum eigenvalues of R−1, and
+sTs = N. Moreover, given the fact that R and R−1 are positive deﬁnite (Lemma 2), we have
+λmin(R−1) = 1/λmax(R) and λmax(R−1) = 1/λmin(R). Eq. (31) can be rewritten as
+N/λmax(R) ≤sTR−1s ≤N/λmin(R).
+(32)
+The problem is then to bound the maximum and minimum eigenvalues of matrix R.
+First, let us focus on the upper bound of λmax(R). Following the deﬁnition of matrix R in
+(16), we can factorize R as R = CCT, where C is given by
+C =
+
+JN−1s JN−2s
+· · ·
+J2s J1s J−1s J−2s
+· · ·
+J2−Ns J1−Ns
+
+,
+(33)
+That is, the columns of C are constructed by Jns for each integer n ∈[1−N, N −1] and n̸ = 0.
+In particular, we can bound the maximum singular value of C by (Lemma 4)
+σmax(C) ≤3
+4N 2.
+(34)
+Given (32) and (34), it follows directly that
+M(s)=sTR−1s≥N/λmax(R)=N/σ2
+max(C) ≥16
+9N 3.
+(35)
+This gives us a lower bound for M(s).
+Next, we bound the minimum eigenvalues of R.
+
+40
+The matrix C in (33) can further be partitioned as C = [C1 C2], where C1 is composed of
+N columns of C and C2 contains the rest of the columns. In this partition, we require that the
+N columns in C1 are mutually independent. This requirement can be easily met, for example,
+we could choose C1 to be
+C1 =
+
+JN−1s JN−2s
+· · ·
+JN−is J−is J−i−1s
+· · ·
+J2−Ns J1−Ns
+
+,
+(36)
+where i can be 1, 2, ..., N −1.
+Given C = [C1 C2], we have R = CCT = C1CT
+1 + C2CT
+2 .
+Lemma 3 implies the following fact:
+λmin(R)≥λmin(C1CT
+1 )+λmin(C2CT
+2 )=λmin(C1CT
+1 ),
+(37)
+where the equality follows because C2CT
+2 is singular.
+Then, the problem is to bound the minimum eigenvalue of C1CT
+1 , or equivalently, the mini-
+mum singular value of C1.
+By Lemma 5, the minimum singular value of C1 can be bounded by
+σmin(C1) ≥
+|det(C1)|
+2N/2−1 ∥C1∥F
+.
+The construction in (36) suggests that the eigenvalues of C1 can only be 1 or −1. In other
+words, |det(C1)| = 1 and
+σmin(C1) ≥
+|det(C1)|
+2N/2−1 ∥C1∥F
+= 22−N/2
+N
+.
+(38)
+Substituting (38) into (37), yielding
+λmin(R) ≥λmin(C1CT
+1 ) = σ2
+min(C1) ≥24−N
+N 2 .
+By (32), it follows directly that
+M(s) = sTR−1s ≤N 32N−4.
+(39)
+To verify the tightness of the derived bounds, we then exhaustive search to ﬁnd inf M(s)
+and sup M(s) when N ≤30. Simulation results indicate that the derived lower bound is close
+
+41
+to inf M(s), while the derived upper bound is far from tight. From the simulation, it seems
+that sup M(s) is bounded by a constant value, rather than increasing as N increases. In the
+following, we conjecture a tight upper bound for M(s).
+Conjecture. For any phase code s, a tight upper bound for M(s) is given by M(s) ≤37. The
+equality is achieved by a Barker sequence of length 13, that is,
+sB = [1, 1, 1, 1, 1, −1, −1, 1, 1, −1, 1, −1, 1]T.
+(40)
+This conjectured bound is motivated from the study of the merit factor problem in the recent
+decades [29]. Until now, Baker sequence of length 13 is the best known sequence that yields
+the maximal merit factor [30]. For Barker sequence, a favorable property is that |sT
+BJ0sB| = N,
+while |sT
+BJnsB| = 1 for n̸ = 0. This is why we conjecture that a Barker sequence14 can yield
+the maximal M(s).
+APPENDIX D
+Given our computation resources (a CPU: Intel Core i7-6700), and a GPU: NVIDIA GeForce
+GTX 1080 Ti), this appendix studies the best found sequence versus time consumption in the
+learning process of AlphaSeq. We let AlphaSeq discover a sequence of length N = 28 for
+pulse compression radar (the length N = 28 is chosen so that the global optimal is accessible
+by exhaustive search. We could then measure how long it takes AlphaSeq to reach the global
+optimal). As shown in Section IV, the objective is to discover a sequence s that can maximize
+the metric M(s) = sTR−1s (i.e., equation (18)).
+Benchmark: when N = 28, we ﬁrst exhaustively discovered the optimal sequence. After 14.38
+hours of searching, the global optimal sequence was found to be
+sopt =
+
+
+−1
++1
+−1
++1
+−1
++1
+−1
++1
+−1
+−1
++1
+−1
+−1
++1
++1
++1
++1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+
+
+.
+It yields optimal metric M∗(sopt) ≈30.02.
+AlphaSeq: The parameter settings for AlphaSeq are listed in Table IV. We aimed to discover
+14Another famous conjecture is that there is no Barker sequence of length N > 13. Although not being proven, it had been
+shown that there is no Barker sequence of length 13 < N < 1022 [30].
+
+42
+TABLE IV
+
+
+
+
+
+ܭൌͳܰ
+ൌʹͺ
+κ ൌͶ
+ܩൌʹͲͲ
+ݖൌ͵
+ݍൌͶͲͲ
+ߙൌͲǤͳ߬
+ൌͳͲିସ ͳ
+      
+   
+       
+ܩǡ
+ݖൈ
+ܩ
+
+     
+ 
+
+ܭԢ ൌͶܰ
+Ԣ ൌ͹
+ ൌ͸Ͷ
+   
+   
+Ǧ
+
+
+
+one sequence of length 28 wherein K = 1 and N = 28 in the AlphaSeq game. The number of
+symbols ﬁlled in each time step was set to ℓ= 4, and the DNN taked 4 × 7 images as input.
+A complete sequence can be obtained after 7 time steps (28 symbols). Then, we calculated the
+metric function and reward function following equations (18) and (19) in our paper. The search
+range of M(s) was set to Ml = 0 and Mu = 37.
+Every G = 200 episodes, we updated the DNN using the experiences accumulated in the
+latest 600 episodes. Speciﬁcally, the number of experiences is 600×⌈NK/ℓ⌉, and we randomly
+sampled ⌈600 × ⌈NK/ℓ⌉/64⌉× 6 mini-batches (64 is the mini-batch size) with replacement to
+train the DNN by stochastic gradient descent.
+Performances: Over the course of training, we ran AlphaSeq over 5000 episodes, generating
+3.5 × 104 experiences in total. Every G = 200 episodes when the DNN is updated, we recorded
+the time consumed by then, and evaluated the searching capability of AlphaSeq by using it
+to play 50 noiseless games. The mean metric E[M] and maximal metric max[M] of these
+50 noiseless games were also recorded. Fig. 11 presented the E[M] and max[M] versus time
+consumption over the reinforcement learning (RL) process.
+For each curve in Fig. 11, the spacing between two adjacent points is 200 episodes. The
+ﬁrst 3.2 hours (i.e., from 0 to 2200 episodes) are exploration-dominant phase and the rest are
+the exploitation-dominant phase. As can be seen, in the exploration-dominant phase, every 200
+episodes takes around the same amount of time; while in the exploitation-dominant phase, the
+
+43
+Time consumed (h)
+Metric
+No. of visited States
+0
+0.5
+1
+1.5
+2
+2.5
+3
+3.5
+4
+4.5
+5
+0
+5
+10
+15
+20
+25
+30
+35
+0
+0.5
+1
+1.5
+2
+AlphaSeq(mean)
+No. of visited states
+AlphaSeq(max)
+Fig. 11.
+The RL process of AlphaSeq to discover a sequence for pulse compression radar. Mean metric E[M], maximum
+metric max[M] and total number of visited states versus time consumption.
+time consumed by every 200 episodes decreases as time goes on. This is because the most time-
+consuming part in AlphaSeq is MCTS. Throughout the exploration-dominant phase, MCTS
+actively explores new states in its choice of actions, hence the time consumed by each 200
+episodes are almost the same. On the other hand, in the exploitation-dominant phase, the policy
+of DNN converges, and AlphaSeq tends to focus more on exploitation. Thus, the number of
+states visited in every 200 episodes decreases as time goes on, and the time consumption also
+decreases.
+After about 4.5 hours, AlphaSeq discovered the optimal sequence with M(sAlpha) ≈30.02.
+sAlpha =
+
+
+−1
++1
+−1
++1
+−1
++1
+−1
++1
+−1
+−1
++1
+−1
+−1
++1
++1
++1
++1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+−1
+
+
+.
+APPENDIX E
+In this paper, we formulated the sequence discover problem as a Markov decision process
+(MDP), and put forth a deep reinforcement learning (DRL)-based paradigm, AlphaSeq, to solve
+the MDP.
+
+44
+𝒔𝟎
+𝒔𝟏
+𝒔𝟐
+𝒔𝟑
+𝒂𝟎
+𝒂𝟏
+𝒂𝟐
+𝓡
+Fig. 12. An episode of game, where K = 2, N = 3, and ℓ= 2. The NK positions are represented by the colored squares:
+grey means that the positions are ﬁlled while white means that the positions are vacant.
+Note that a major difference between the sequence discovery problem and a typical RL problem
+is that the dynamics of the environment are fully known to the agent in the sequence discovery
+problem. For example, when taking action at in state si, where the environment will be steered
+to is known to the agent in sequence discovery. This is different from typical RL problems like
+Shannon’s mouse [37], or playing Atari games [10], where the agent has no prior knowledge of
+the environment.
+Since the dynamics of the environment are known to the agent, it is in fact possible for the
+agent to perform look-ahead simulations when in a state, and use the information collected in
+the simulations to improve its real action in this state.
+Of all the state-of-the-art DRL methods, the reason we follow the DRL framework of AlphaGo
+is Monte-Carlo Tree Search (MCTS). Instructed by current DNN, the MCTS in AlphaGo expands
+the search tree and ﬁnds the most promising action from its cognition of subsequent states. This
+is an advantage that no other DRL algorithms have.
+As requested by the reviewer, we develop another DRL approach, named DQLSeq, to solve the
+MDP associated with the sequence discovery problem. As the name suggests, DQLSeq follows
+another state-of-the-art DRL algorithm, deep Q learning (DQL).
+A. The Framework of DQLSeq
+As a refresher, we treat sequence-set discovery as a symbol ﬁlling game. One play of the
+game is one episode, and each episode contains a series of time steps. As illustrated in Fig. 12,
+the agent starts from an all-zero state in each episode, and takes one action per time step: ℓ
+symbols in the sequence set are assigned with the value of 1 or −1, replacing the original 0
+value. An episode ends at a terminal state after ⌈NK/ℓ⌉time steps, whereupon a complete set C
+is obtained. We then measure the goodness of C by a reward R for this episode to the agent. The
+
+45
+agent’s objective is to learn a policy that makes sequential decisions to maximize the reward, as
+more and more games are played.
+A key component in DQL is the deep Q network (DQN). The DQN is parameterized by λ,
+and outputs the Q-value estimations Q(s, a; λ) for all state-action pair (s, a) when a state s is
+provided as its input, i.e., Q(s, a; λ) = Ψ(s; λ).
+In a state si, the action to be executed is determined by the epsilon-greedy algorithm [7]. The
+detailed DQLSeq is explained in Algorithm 1.
+Algorithm 1: DQLSeq.
+Initialization:
+Initialize a FIFO of size M for experience replay.
+Initialize a deep Q network Q(s, a; λ) = Ψ(s; λ) randomly with parameters λ.
+Set mini-batch size to K, evaluation cycle to B, episode index d = 1.
+while 1 do
+Experience collection:
+time step i = 0
+while i < ⌈NK/ℓ⌉do
+Feed state si into the DQN for the Q-value estimations Q(si, a; λ), ∀a in state si.
+Select action ai by the epsilon-greedy algorithm
+ai =
+( arg max
+a
+Q(si, a; λ)
+w.p. 1 −ε
+random action
+w.p. ε
+(41)
+Execute ai, and observe new environment state si+1.
+i = i + 1
+end
+d = d + 1.
+Compute reward R for the terminal state of this episode.
+Store experiences {si, ai, R} for each intermediate state of this episode into FIFO.
+DQN training:
+if d > M/2 then
+Randomly sample a mini-batch of K experiences from the FIFO.
+For thie mini-batch {sk, ak, Rk}, k ∈{i1, i2, · · · , iK}, update parameters λ in the
+direction that minimizes loss
+L = 1
+K
+X
+k∈{i1,...,iK}
+[Rk −Q(sk, ak; λ)]2 .
+(42)
+end
+Performance Monitoring:
+if mod(d, B) == 0 then
+Temporarily set ε = 0 and run one episode of game.
+Compute and record the performance of the discovered sequence to evaluate the current
+DQN.
+end
+end
+B. Performance
+To compare the performance of AlphaSeq and DQLSeq, we repeat the experiment in Section
+IV using DQLSeq. That is, we will make use of DQLSeq to discover phase-coded sequences
+
+46
+103
+104
+105
+106
+107
+108
+109
+No. of visited States
+0
+5
+10
+15
+20
+25
+30
+35
+Metric
+Random Search
+Legendre sequence
+AlphaSeq
+DQLSeq
+Fig. 13. The searching capability comparison of AlphaSeq and DQLSeq.
+for pulse compression radar systems, and compare the performance of the discovered sequence
+with that discovered by AlphaSeq.
+In the implementation, every B episodes, we will make use of DQLSeq to discover one
+sequence, and compute the metric M(sDQL) by Eq. (18) for the discovered sequence sDQL. This
+metric value will be recorded along with the number of distinct visited states by then. We specify
+that the visited states include both intermediate states and terminal states, as AlphaSeq in Fig.
+8.
+Fig. 13 presents the metric of the discovered sequence versus the number of distinct visited
+states curve for DQLSeq in the learning process. The other curves for random search, Legendre
+sequence, and AlphaSeq are copied from Fig. 8.
+As can be seen, DQLSeq converges faster than AlphaSeq, but is prone to getting stuck in
+local optimum. The best sequence found by DQLSeq is given by
+sDQL =
+
+
++1 −1 +1 +1 −1 +1 −1 +1 +1 −1 +1 −1
++1 +1 −1 +1 −1 +1 +1 −1 +1 +1 +1 −1
+−1 −1 +1 +1 −1 +1 −1 −1 −1 +1 −1 +1
++1 +1 +1 +1 −1 −1 −1 −1 −1 −1 −1 −1
+−1 −1 −1 −1 −1 −1 −1 −1 −1 −1 −1
+
+,
+the metric of which is M(sDQL) = 23.64. On the other hand, the metric of the best sequence
+
+47
+found by AlphaSeq is M(sDQL) = 33.45.
+REFERENCES
+[1] OEIS, “The on-line encyclopedia of integer sequences,” avaliable: https://oeis.org/A000040, 1964.
+[2] J. M. Heather and B. Chain, “The sequence of sequencers: the history of sequencing DNA,” Genomics, vol. 107, no. 1,
+pp. 1–8, 2016.
+[3] A. J. Viterbi and R. Padovani, “Implications of mobile cellular CDMA,” IEEE Commun. Mag., vol. 30, no. 12, pp. 38–41,
+1992.
+[4] M. I. Skolnik, Radar handbook.
+McGraw-Hill, 2008.
+[5] Y. Chen, Y.-H. Lo, K. W. Shum, W. S. Wong, and Y. Zhang, “CRT sequences with applications to collision channels
+allowing successive interference cancellation,” IEEE Trans. Inf. Theory, 2018.
+[6] D. M. Burton, Elementary number theory.
+McGraw-Hill, 2005.
+[7] R. S. Sutton and A. G. Barto, Reinforcement learning: an introduction.
+MIT press Cambridge, 1998, vol. 1, no. 1.
+[8] M. L. Puterman, Markov decision processes: discrete stochastic dynamic programming.
+John Wiley & Sons, 2014.
+[9] Y. LeCun, Y. Bengio, and G. Hinton, “Deep learning,” nature, vol. 521, no. 7553, p. 436, 2015.
+[10] V. Mnih, K. Kavukcuoglu, D. Silver, A. A. Rusu, J. Veness, M. G. Bellemare, A. Graves, M. Riedmiller, A. K. Fidjeland,
+G. Ostrovski et al., “Human-level control through deep reinforcement learning,” Nature, vol. 518, no. 7540, p. 529, 2015.
+[11] D. Silver, A. Huang, C. J. Maddison, A. Guez, L. Sifre, G. Van Den Driessche, J. Schrittwieser, I. Antonoglou,
+V. Panneershelvam, M. Lanctot et al., “Mastering the game of Go with deep neural networks and tree search,” Nature,
+vol. 529, no. 7587, pp. 484–489, 2016.
+[12] Y. Li, “Deep reinforcement learning: an overview,” arXiv preprint arXiv:1701.07274, 2017.
+[13] D. Silver, J. Schrittwieser, K. Simonyan, I. Antonoglou, A. Huang, A. Guez, T. Hubert, L. Baker, M. Lai, A. Bolton et al.,
+“Mastering the game of go without human knowledge,” Nature, vol. 550, no. 7676, p. 354, 2017.
+[14] C. B. Browne, E. Powley, D. Whitehouse, S. M. Lucas, P. I. Cowling, P. Rohlfshagen, S. Tavener, D. Perez, S. Samothrakis,
+and S. Colton, “A survey of monte carlo tree search methods,” IEEE Trans. Comput. Intell. AI, vol. 4, no. 1, pp. 1–43,
+2012.
+[15] M. Golay, “The merit factor of legendre sequences (corresp.),” IEEE Trans. Inf. Theory, vol. 29, no. 6, pp. 934–936, 1983.
+[16] L. Kocsis and C. Szepesv´ari, “Bandit based monte-carlo planning,” in European Conf. on Machine Learning.
+Springer,
+2006, pp. 282–293.
+[17] D. Silver, T. Hubert, J. Schrittwieser, I. Antonoglou, M. Lai, A. Guez, M. Lanctot, L. Sifre, D. Kumaran, T. Graepel et al.,
+“Mastering chess and shogi by self-play with a general reinforcement learning algorithm,” arXiv preprint arXiv:1712.01815,
+2017.
+[18] K. S. Gilhousen, I. M. Jacobs, R. Padovani, A. J. Viterbi, L. A. Weaver, and C. E. Wheatley, “On the capacity of a cellular
+CDMA system,” IEEE Trans. Veh. Tech., vol. 40, no. 2, pp. 303–312, 1991.
+[19] H.-H. Chen, The next generation CDMA technologies.
+John Wiley & Sons, 2007.
+[20] C.-M. Chao, Y.-C. Tseng, and L.-C. Wang, “Reducing internal and external fragmentations of OVSF codes in WCDMA
+systems with multiple codes,” IEEE Trans. Wireless Commun., vol. 4, no. 4, pp. 1516–1526, 2005.
+[21] J. M. Velazquez-Gutierrez and C. Vargas-Rosales, “Sequence sets in wireless communication systems: a survey,” IEEE
+Commun. Surveys & Tutorials, vol. 19, no. 2, pp. 1225–1248, 2017.
+[22] H.-H. Chen, J.-F. Yeh, and N. Suehiro, “A multicarrier CDMA architecture based on orthogonal complementary codes for
+new generations of wideband wireless communications,” IEEE commun. Mag., vol. 39, no. 10, pp. 126–135, 2001.
+
+48
+[23] L. Welch, “Lower bounds on the maximum cross correlation of signals (corresp.),” IEEE Trans. Inf. Theory, vol. 20, no. 3,
+pp. 397–399, 1974.
+[24] J. Li, A. Huang, M. Guizani, and H.-H. Chen, “Inter-group complementary codes for interference-resistant CDMA wireless
+communications,” IEEE Trans. Wireless Commun., vol. 7, no. 1, 2008.
+[25] A. Boehmer, “Binary pulse compression codes,” IEEE Trans. Inf. Theory, vol. 13, no. 2, pp. 156–167, 1967.
+[26] R. M. Davis, R. L. Fante, and R. P. Perry, “Phase-coded waveforms for radar,” IEEE Trans. Aerospace and Electron. Syst.,
+vol. 43, no. 1, 2007.
+[27] P. Stoica, J. Li, and M. Xue, “On sequences with good correlation properties: a new perspective,” in IEEE Inf. Theory
+Workshop (ITW).
+IEEE, 2007, pp. 1–5.
+[28] M. Golay, “The merit factor of long low autocorrelation binary sequences (corresp.),” IEEE Trans. Inf. Theory, vol. 28,
+no. 3, pp. 543–549, 1982.
+[29] T. Høholdt, “The merit factor problem for binary sequences,” in Int. Symp. Appl. Algebra, Algebraic Algorithms, and
+Error-Correcting Codes (AAECC).
+Springer, 2006, pp. 51–59.
+[30] J. Jedwab, “What can be used instead of a barker sequence?” Contemporary Math., vol. 461, pp. 153–178, 2008.
+[31] V. P. Kaasila and A. Mammela, “Bit error probability of a matched ﬁlter in a Rayleigh fading multipath channel,” IEEE
+Trans. Commun., vol. 42, no. 234, pp. 826–828, 1994.
+[32] M. H. Ackroyd and F. Ghani, “Optimum mismatched ﬁlters for sidelobe suppression,” IEEE Trans. Aerospace and Electron.
+Syst., no. 2, pp. 214–218, 1973.
+[33] Y. Shao, S. C. Liew, and T. Wang, “AlphaSeq: sequence discovery with deep reinforcement learning (source code),”
+available: https://github.com/lintonshaw, 2018.
+[34] A. Knutson and T. Tao, “Honeycombs and sums of hermitian matrices,” Notices Amer. Math. Soc, vol. 48, no. 2, 2001.
+[35] V. Nikiforov, “Revisiting schur’s bound on the largest singular value,” arXiv preprint math/0702722, 2007.
+[36] G. Piazza and T. Politi, “An upper bound for the condition number of a matrix in spectral norm,” J. Comput. Appl. Math.,
+vol. 143, no. 1, pp. 141–144, 2002.
+[37] “Mighty mouse in theseus maze,” available: http://museum.mit.edu/150/20, 2018.

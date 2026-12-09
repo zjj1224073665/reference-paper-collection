@@ -1,0 +1,2561 @@
+1
+Robust Probabilistic Prediction for Stochastic Dynamical Systems
+Tao Xu and Jianping He
+Abstract—It is critical and challenging to design robust pre-
+dictors for stochastic dynamical systems (SDSs) with uncertainty
+quantification (UQ) in the prediction. Specifically, robustness
+guarantees the worst-case performance when the predictor’s
+information set of the system is inadequate, and UQ characterizes
+how confident the predictor is about the predictions. However, it
+is difficult for traditional robust predictors to provide robust UQ
+because they were designed to robustify the performance of point
+predictions. In this paper, we investigate how to robustify the
+probabilistic prediction for SDS, which can inherently provide
+robust distributional UQ. To characterize the performance of
+probabilistic predictors, we generalize the concept of likelihood
+function to likelihood functional, and prove that this metric
+is a proper scoring rule. Based on this metric, we propose a
+framework to quantify when the predictor is robust and analyze
+how the information set affects the robustness. Our framework
+makes it possible to design robust probabilistic predictors by
+solving functional optimization problems concerning different
+information sets. In particular, we design a class of moment-based
+optimal robust probabilistic predictors and provide a practical
+Kalman-filter-based algorithm for implementation. Extensive nu-
+merical simulations are provided to elaborate on our results.
+Index Terms—Stochastic Dynamical System, Robust Predic-
+tion, Uncertainty Quantification, Probabilistic Prediction.
+I. INTRODUCTION
+A. Background
+Stochastic dynamical systems (SDSs) play a critical role
+in deepening our comprehension of the changing world full
+of uncertainties. Within the analysis of SDS, there is a sig-
+nificant need to predict the system outputs, which is crucial
+across various fields, including climate science, robotics, and
+finance. When the predictor’s information set of the system is
+inadequate, designing robust predictors helps to guarantee the
+worst-case prediction performance.
+In addition to robustness, it attracts increasing attention
+to provide uncertainty quantification (UQ) for the prediction.
+Because the prediction serves as a fundamental basis for many
+subsequent algorithms, a UQ of high quality can provide more
+side information to improve their performances. For example,
+a popular line of recent research incorporates predictions in
+the design of algorithms such as online learning [1], smart
+optimization [2], and online optimal control [3].
+To ensure a predictor performs well regardless of its in-
+adequate information set of an SDS, tremendous efforts have
+been made to robustify the Kalman filter [4]–[15]. However, it
+is difficult for traditional robust predictors to simultaneously
+provide robust UQ because they were originally designed to
+robustify the performance of point predictions. Moreover, the
+The authors are with the Department of Automation, Shanghai Jiao Tong
+University, and Key Laboratory of System Control and Information Pro-
+cessing, Ministry of Education of China, Shanghai 200240, China. E-mail:
+{Zerken, jphe}@sjtu.edu.cn.
+existing UQs for the SDS predictor usually need relatively
+strong information about the system dynamics [16]–[20], thus
+incurring a trade-off between robustness and the quality of UQ.
+To ensure the robustness of prediction and UQ simultaneously,
+we ask: How to design robust predictors for SDS with UQ?
+B. Motivations
+To design robust predictors for SDS with UQ, a direct idea
+is “first-robust-then-UQ” based on previous works. That is, a
+robust predictor is first used to make a point prediction, and
+then UQ is provided. However, traditional robust predictors
+were originally designed for point prediction, and most of
+them hold relatively stringent assumptions on the posterior
+distributions (e.g., the first two moments are finite). Therefore,
+the quality and robustness of UQ cannot be guaranteed.
+Our method is to think in reverse: “first-UQ-then-robust”.
+Specifically, we consider probabilistic prediction for SDS and
+then robustify it. Probabilistic prediction is of significant
+importance in various fields. For example, in transportation
+planning and management, a probabilistic predictor can pro-
+vide probability distribution of traffic conditions at different
+times and locations, thus capturing different modes of behavior
+[21]–[23]. This idea works because a probabilistic predictor
+can inherently provide UQ by predicting distributions rather
+than a single point [24]–[27], and the robustness of UQ can
+also be guaranteed. Then, our problem can be further specified
+as: How to design robust probabilistic predictors for SDS?
+C. Challenges
+To design robust probabilistic predictors for SDS, we face
+some new challenges.
+First, before trying to guarantee the worst-case performance,
+a metric that measures the performance of a probabilistic
+predictor needs to be specified. Theoretically, this metric
+should be a proper scoring rule [27] that assesses calibration
+and sharpness simultaneously. Practically, this metric should
+be a local scoring rule [28] (i.e., depends only on the predictive
+distribution and the realized observation), thus can be calcu-
+lated without the need to know the ground-truth distribution.
+Additionally, since predicting the trajectory of SDS is an
+online algorithm, the metric should also support an easy online
+implementation.
+Second, the meaning of robustness should be specified in
+the context of probabilistic prediction. The performance of a
+probabilistic predictor is deeply affected by the information
+set. If the information about the system is too strong, it
+may be too optimistic about some trajectories. Consequently,
+a robust predictor designed based on this information is no
+longer robust. For example, inappropriately assuming a heavy-
+tailed noise to be Gaussian will lead to significant performance
+arXiv:2311.07108v1  [math.OC]  13 Nov 2023
+
+2
+degradation under the classical settings of a Kalman filter. If
+the information set is too weak, poor performance happens
+because the predictor takes those trajectories with very small
+possibilities into consideration.
+Third, a real-world probabilistic predictor’s information set
+of an SDS can be very restrictive, subjective and time-variant.
+For example, it may only know the value of some lower-order
+moments or the support of these distributions rather than the
+probability density function. Even worse, the predictor may
+just have a subjective belief that the moments under a certain
+order exist rather than knowing their exact values. Since both
+the knowledge and belief of Φ can be updated as more outputs
+are generated and observed, the information set is time-variant.
+D. Contributions
+The contributions of this paper are as follows:
+• We propose a metric that is both theoretically proper and
+practically implementable to measure the performance of
+a probabilistic predictor for SDS. Theoretically, it gen-
+eralizes the concept of likelihood function to likelihood
+functional, and is proved to be a proper scoring rule.
+Practically, it measures the log-likelihood that a trajectory
+can be predicted by a probabilistic predictor, and can be
+easily updated online.
+• We propose a functional-optimization-based framework
+to quantify when a probabilistic predictor is robust. Based
+on this framework, a paradigm for designing robust
+probabilistic predictors is provided. Then we analyze
+how the restrictiveness and subjectiveness of a predictor’s
+information set of an SDS affect the robustness.
+• We design a class of moment-based robust probabilistic
+predictors when the information set is restricted to the
+moment knowledge. Moreover, we derive their optimal
+form concerning different information sets. Finally, we
+implement a moment-based robust online probabilistic
+predictor based on the Kalman filter, which can adaptively
+adjust its information set.
+The remainder of this paper is organized as follows. Section
+II introduces the related works. Section III introduces some
+preliminaries on moment and entropy, then formulates the
+problem of interest. Sec. IV defines the log-likelihood func-
+tional and verifies the optimality condition. Sec. V proposes
+a framework to define what is a robust probabilistic predictor,
+derives the necessary conditions for a class of moment-based
+robust probabilistic predictors and solves their optimal forms.
+Based on this framework, Sec. VI implements a complete
+moment-based robust online probabilistic predictor by inte-
+grating the Kalman filter. Sec. VII shows simulation results
+and analysis. Sec. VIII presents concluding remarks.
+II. RELATED WORKS
+Within the prediction research of SDS, there has been ex-
+tensive research on designing robust predictors and facilitating
+predictors with UQ. This section gives a brief overview.
+a) Robust predictor: When the predictor’s information
+set about the system is inadequate, robustness is needed
+to guarantee the worst-case performance. Therefore, a prior
+assumption that each robust predictor should declare is the
+content of its information set. Classified by the types of
+information set, there are parameter-robust predictors [4]–[7],
+outlier-robust predictors [8]–[12], distributionally-robust pre-
+dictors [13]–[15], etc. Since robust predictors were originally
+designed to guarantee the performance of point prediction
+rather than the performance of probabilistic prediction, the
+information sets under consideration are relatively strong in
+the context of probabilistic distribution. For example, nearly
+all of the robust predictors assume the existence of expectation,
+which is utilized as the predicted output. However, many
+heavy-tailed distributions cannot guarantee the existence of
+expectation, e.g., the Cauchy distribution.
+b) Prediction with UQ: One of the most frequently used
+UQs for an SDS predictor is the covariance of the prediction
+error, which usually requires very strong assumptions on the
+system, e.g., linear dynamics and Gaussian noises. If the
+system is nonlinear and non-Gaussian, the covariances of
+prediction errors usually do not have explicit expressions
+[19]. The uncertainty in prediction error can be quantified
+from other different perspectives, e.g., a scalar ratio error
+setting [29], convergence and divergence analysis [30], or-
+dering and relative closeness for three mean square error
+(MSE) based metrics [31], to name a few. Apart from exactly
+characterizing the prediction error, many works contributed
+by approximating the prediction error with probabilistic in-
+equalities [17], [19], [32]. Another group of work utilizes
+the asymptotic Gaussian assumption for further asymptotic
+characterization [16], [18], [33]. All these point predictors with
+probabilistic UQs have motivated the ideas of probabilistic
+interval prediction and probabilistic prediction, which are the
+most popular techniques for uncertainty quantification [34].
+A probabilistic interval predictor predicts the outcome by an
+interval with high probability, see [35]–[37] and references
+therein. To provide further information for the prediction,
+a natural extension of the probabilistic interval predictor is
+the probabilistic predictor. Because the posterior distributions
+of SDS are typically intractable to have explicit expression,
+it is challenging to provide probabilistic distributional UQ
+for SDS. Approximated Bayesian inference methods such as
+variational Bayesian inference [38]–[41] and sequential Monte
+Carlo methods [42]–[45] can approximate the posterior state
+distributions. However, since these methods were originally
+developed for point prediction, the approximated distributions
+provided by them cannot guarantee the quality of UQ. Another
+line of probabilistic predictors is motivated by the safety
+certification [46] requirements of stochastic model predictive
+control (SMPC), and [47] has provided a thorough review for
+these predictors. Nevertheless, these probabilistic predictors
+can only be applied to the SDSs that are perfectly observed.
+III. PRELIMINARIES AND PROBLEM FORMULATION
+A. Preliminaries and Notations
+1) Random Vector and Moment: In this paper, we use bold
+letters to distinguish random vectors from constant vectors. Let
+
+3
+TABLE I: Comparison of Works on Predictors for SDS
+Works
+[31]
+[19]
+[36]
+[47]
+this work
+Partially
+Observable
+!
+!
+!
+%
+!
+Type of
+Predictor
+point
+prediction
+point
+prediction
+probabilistic
+interval
+probabilistic
+distribution
+probabilistic
+distribution
+Prediction
+Robustness
+%
+!
+!
+!
+!
+Type of
+UQ
+MSE
+probabilistic
+interval
+probabilistic
+interval
+probabilistic
+distribution
+probabilistic
+distribution
+UQ
+Robustness
+!
+%
+%
+%
+!
+x ∈Rd be a random vector with probability density function
+(pdf) px(·). Given α ∈Rd
++, the α-moment of x is defined as
+µα(x) :=
+Z
+sαpx(s)ds,
+where sα = Qd
+i=1(s(i))αi, and the superscript (i) denotes the
+ith element of s. The order of an α-moment, denoted as |α|,
+is the sum of all α(i) such that |α| = Pd
+i=1 α(i). For example,
+the expectation of x is expressed as a vector containing all the
+first-order moments,
+E(x) =
+µe1(x)
+µe2(x)
+· · ·
+µed(x)⊤,
+and the covariance of x is a matrix containing all the second-
+order moments,
+Cov(x) =
+
+
+µe1+e1(x)
+µe1+e2(x)
+· · ·
+µe1+ed(x)
+...
+...
+...
+µed+e1(x)
+µed+e2(x)
+· · ·
+µed+ed(x)
+
+,
+where ei ∈Rd is a unit vector with the i-the element equals
+1. For the convenience and unity of notation, we denote Ex
+and Cov x as µ1(x) and µ2(x) respectively.
+Some distributions can be uniquely determined by a finite
+order of moments, e.g., Gaussian distribution can be uniquely
+determined by the first two moments. The more orders of
+moments are known, the more accurately the distribution of
+x can be characterized. However, it is not always possible to
+describe a distribution by moments, e.g., when the order of a
+Student’s t distribution is smaller than 2, no covariance exists;
+when the order is smaller than 1, even no expectation exists.
+2) Entropy: The differential entropy of a random variable
+x with support X and pdf px(x) is,
+H(x) := −
+Z
+x∈X
+px(x) log px(x)dx.
+We denote a sequence as (·)1:k := (·)1, (·)2, . . . , (·)k. Let x1:2
+be a pair of random variables with the joint pdf px1:2 (x1:2)
+and the support X × X. The joint entropy of x1:2 is
+H (x1:2) :=
+Z
+x1∈X
+Z
+x2∈X
+px1:2(x1:2) log px1:2(x1:2) dx1dx2.
+The KL-divergence measures how much distant x2 diverges
+away from x1, i.e.,
+DKL(x1∥x2) :=
+Z
+x∈X
+px1(x) log
+px1(x)
+px2(x)
+
+dx.
+3) Probabilistic Prediction and Proper Scoring Rules: A
+probabilistic prediction is to predict a random vector y with
+pdf py ∈H by a pdf ˆpy ∈H, where H is the prediction
+space. A scoring rule assigns a numerical score S(ˆpy, y) to
+each pair (ˆpy, y), where y is a realized outcome of y. It is a
+local scoring rule if it depends on the predictive distribution
+only through its value at the event y that realizes. We write
+the expected value of a scoring rule as
+S(ˆpy, py) := EyS(ˆpy, y).
+A scoring rule S is proper under the prediction space H if
+S(ˆpy, py) ≥S(py, py)
+(1)
+holds for all ˆpy, py ∈H. It is strictly proper if and only if
+equation (1) holds when ˆpy = py.
+B. System Dynamic
+Consider a class of discrete-time nonlinear stochastic dy-
+namical systems,
+Φ :
+(
+xk = f(xk−1, uk−1) + wk−1
+yk = h(xk) + vk,
+(2)
+where xk ∈Rdx is the system state vector, uk ∈Rdu is
+the control input, and wk ∈Rdx is the independent process
+noises. yk ∈Rdy is the observation vector of xk, vk ∈Rdy
+is the independent observation noise, and there is no cross-
+correlation among wk, vk and uk. The initial state x0 is also
+independent with wk, vk and uk.
+Assumption 1. The system dynamics f : Rdx →Rdx, h :
+Rdx →dy, and the distributions of w1:n, v1:n, u1:n, x0 may
+be unknown to the predictor.
+C. Problem in Interests
+Suppose a probabilistic predictor keeps observing the tra-
+jectory generated from an SDS. At time step k, the trajectory
+y1:k−1 is observed, and the next output yk will be generated
+from a conditional distribution pyk|y1:k−1(· | y1:k−1). A one-
+step probabilistic predictor Fk possesses a information set I
+of the system,
+I := {estimations of f, h; features of w1:n, v1:n, u1:n, x0} ,
+where the estimations of f, h may differ from the ground
+truth, and the features of those random vectors may include
+their moments, quantiles, supports, etc. It aims to predict the
+conditional distribution based on previous observations y1:k−1
+and the information set I:
+Fk(y1:k−1; I) = ˆpyk|y1:k−1(· | y1:k−1).
+(3)
+After the system Φ generates yk from the conditional distri-
+bution, the prediction performance is evaluated, the observed
+trajectory and the information set are updated and the next
+round of prediction continues. This recursive procedure is
+visualized in Fig. 1.
+The prior tool for analyzing an online probabilistic predic-
+tion is a proper performance metric.
+
+4
+Fig. 1: Online Probabilistic Predictor F for an SDS Φ
+Problem 1. Measure the prediction performance of an online
+probabilistic predictor by a metric that i) is a proper local
+scoring rule and ii) can be easily implemented online.
+When I is adequate (i.e., the pdfs of w1:n, v1:n, u1:n, x0
+are known and the estimations of f, h are precise), the condi-
+tional distributions can be uniquely determined. However, the
+information set in practice can be:
+• restrictive: knowing the value of some lower-order mo-
+ments or the support of these distributions rather than the
+probability density function.
+• subjective: a subjective belief that the moments with a
+certain order exist rather than knowing their exact values.
+• time-variant: the knowledge of Φ can be updated as more
+outputs are observed and analyzed.
+To guarantee the worst-case prediction performance against
+the above-listed problems, a robust predictor is needed.
+Problem 2. Quantitatively specify the meaning of a robust
+probabilistic predictor and analyze how the restrictiveness and
+subjectiveness of the information set affect the robustness.
+Finally, we are interested in designing implementable robust
+probabilistic predictors with optimal performances.
+Problem 3. Given different kinds of information sets, de-
+sign robust probabilistic predictors and optimize their perfor-
+mances without violating the robustness.
+IV. PREDICTION PERFORMANCE: LOG-LIKELIHOOD
+FUNCTIONAL ANALYSIS
+In this section, we propose a metric to measure the pre-
+diction performance of a probabilistic predictor for SDS. To
+begin with, we define the metric by generalizing the idea of
+classical log-likelihood functions to log-likelihood functionals.
+Then, we provide a formal evaluation for the expected log-
+likelihood functional. Based on the evaluation, this metric is
+verified to be a proper scoring rule such that the metric is
+optimized when the predictive distributions equal the ground
+truth. It is also strictly proper in the Lebesgue measure sense.
+Nevertheless, we point out that an optimal performance is
+impossible when the predictor’s information set is inadequate.
+Even worse, unrobust utilizing the information set is dangerous
+in unboundedly decreasing the performance. We provide an
+example to recognize this danger.
+A. Metric: Log-likelihood Functional
+When a yk is generated from the conditional distribution
+pyk|y1:k−1, it is predicted by ˆpyk|y1:k−1. To measure the pre-
+diction performance for this one-step probabilistic prediction,
+existing proper scoring rules are all theoretically acceptable.
+However, as the predictor’s information set is inadequate, the
+real conditional distribution cannot be uniquely determined.
+Therefore, our metric should be local, i.e., it can evaluate
+the prediction performance based only through ˆpyk|y1:k−1 and
+yk without knowing pyk|y1:k−1. It can be shown that the log
+score is the only proper scoring rule that is local [28], [48],
+which characterizes the log-likelihood that yk is generated
+from ˆpyk|y1:k−1. Naturally, we should define the prediction
+performance of a probabilistic predictor F on a trajectory as
+the likelihood that this trajectory can be generated from F.
+A standard likelihood function is of the form L(θ|o1:n),
+where o1:n is the observations generated from some statistical
+model that can be parametrized by a vector θ. However, since
+the set containing all the online predictors is a functional space
+that may not be parametrized, we should generalize the idea
+of likelihood function to the likelihood functional.
+Definition 1. The log-likelihood functional of the online
+predictor F on a given trajectory of observations y1:n under
+the information set I, is given as
+L (F, y1:n) := log ˆpy1:n(y1, . . . , yn)
+=
+n
+X
+k=1
+log ˆpyk|y1:k−1(yk | y1:k−1),
+where ˆpyk|y1:k−1(· | y1:k−1) = Fk(y1:k−1; I).
+Remark 1. ˆpy1:n is the predicted joint probability density of
+y1:n, which can be decomposed to the product of one-step
+conditional probability densities based on the chain rule:
+ˆpy1:n(y1, . . . , yn) = ˆpy2:n|y1(y2, . . . , yn | y1)ˆpy1(y1)
+=
+n
+Y
+k=1
+ˆpyk|y1:k−1(yk | y1:k−1).
+(4)
+The log-likelihood functional measures the online prediction
+performance of F on a specific trajectory of observations.
+To measure how well the predictor performs on all the other
+possible observation trajectories generated from the system,
+we need to study the expectation of the likelihood functional
+over the trajectories.
+Definition 2. The expected log-likelihood functional of the
+online predictor F under information set I is given as
+L (F, y1:n) := Ey1:nL (F, y1:n) .
+Remark 2. From the perspective of statistical learning theory,
+L (F, y1:n) is similar to the concept of training loss because it
+reflects how well the data y1:n is consistent with the statistical
+model F. Naturally, L (F, y1:n) is similar to the concept of
+generalization loss, which is the expectation of the training
+loss on the data.
+Since the metric depends on the predictive distribution only
+through the realized outputs, it is a local scoring rule. Next,
+
+5
+we should verify that the expected log-likelihood functional is
+indeed a proper scoring rule.
+B. Evaluation and Proper Scoring Rule
+Given a trajectory of observations y1:n and an online prob-
+abilistic predictor F, evaluating the log-likelihood functional
+L (F, y1:n) is equivalent to evaluating the joint probability
+density function ˆpy1:n(y1, . . . , yn). Nevertheless, even when
+the information set is adequate, this joint distribution does
+not have an analytical expression due to the nonlinear dy-
+namics and non-Gaussian noises. When the information set is
+inadequate, evaluating the expected log-likelihood functional
+is more difficult. In the following theorem, we utilize the dy-
+namics of the state-space model to derive a formal evaluation.
+Theorem 1. The expected log-likelihood functional can be
+formally evaluated as follows,
+L(F, y1:n)=−H(y1:n) −
+n
+X
+k=1
+Ey1:k−1DKL(qk∥ˆqk) ,
+where qk = pyk|y1:k−1(·|y1:k−1), ˆqk = ˆpyk|y1:k−1(·|y1:k−1).
+Proof. Please see Appendix A.
+According to the non-negative property of KL-divergences,
+i.e., DKL(qk∥ˆqk) ≤0, we have the following corollary.
+Corollary 1. The expected log-likelihood functional is upper-
+bounded as follows,
+L(F, y1:n) ≤−H(y1:n),
+and the equality holds if and only if pyk|y1:k−1 = ˆpyk|y1:k−1
+in the sense of the Lebesgue measure.
+Consistent with our intuition, corollary 1 confirms that L is
+a proper scoring rule. Furthermore, it is strictly proper in the
+sense of the Lebesgue measure.
+C. Optimal Performance Is Impossible and The Danger of
+Unrobust Predictor
+The optimality in corollary 1 is nearly impossible to attain
+for a predictor with an inadequate information set. We explain
+how optimality is prevented from three perspectives.
+First, because the information set is inadequate, it is im-
+possible to uniquely determine the conditional distributions.
+Furthermore, the space of all the feasible distributions is very
+large and complex.
+Second, as the prediction step increases, the predictor may
+be able to infer the distribution of system noises and control
+inputs based on previous observations. However, according to
+the No Free Lunch theorem [49], it is impossible for any learn-
+ing algorithm to accurately learn the real distribution when
+there is too little data. At the beginning of an online prediction
+task, the observations are too few to support efficient learning.
+Third, even if the system noise and control inputs are
+somehow learned by the predictor, the system controller may
+adversarially adjust the design of control inputs to degrade the
+prediction performance without violating the information set.
+Example 1. Consider a one-dimensional stochastic dynamical
+system with noiseless observation,
+(
+xk+1 = xk + uk + wk
+yk = xk,
+(5)
+where the information set I contains:
+1) Euk = µk,
+2) Ewk = 0,
+3) supp(yk) = Rdy.
+Suppose the predictor use Gaussian distribution to predict the
+system (5), specifically
+ˆpyk+1|y1:k ∼N(yk + µk, σ2
+k),
+where σk > 0 is an adjustable hyperparameter.
+If the second order moment of uk + wk exists, i.e., ˜σ2
+k =
+Var(uk + wk), we can calculate the one-step log-likelihood
+functional as follows,
+E log ˆpyk+1|y1:k =
+Z
+pyk+1|y1:k(s|z) log
+
+
+e
+−
+(s−yk−µk)2
+2σ2
+k
+√
+2πσk
+
+
+dsdz
+= −
+Z
+pyk+1|y1:k(s|z) log(
+√
+2πσk)dsdz
+−
+1
+2σ2
+k
+Z
+pyk+1|y1:k(s|z)(s−yk−µk)2dsdz
+= −log(
+√
+2πσk) −˜σ2
+k
+2σ2
+k
+.
+However, the first-order information set I1 allows the case that
+˜σ2
+k = ∞, (e.g., a Student’s t-distribution with order 2 has finite
+expectation but infinite variance). Towards this Gaussian-based
+predictor, the controller can properly adjust the distribution
+of u such that pyk+1|y1:k is a Student’s t-distribution with
+order 2, then the prediction performance will be unboundedly
+decreased such that
+L(F, y1:n) = −∞.
+The above example illustrates that an unrobust predictor
+faces the danger of unbounded performance decrease. Con-
+versely, a robust predictor under I should be able to ensure
+that the performance is bounded below no matter how the
+control inputs are designed.
+In summary, L(F, y1:n) is a proper local scoring rule for
+probabilistic prediction, and the optimal performance can be
+attained when the information set is adequate. However, an
+inadequate information set makes it impossible for the predic-
+tor to achieve optimal performance. An adversarial controller
+is even capable of unboundedly decreasing the prediction
+performance when the predictor is unrobust.
+V. ROBUST PROBABILISTIC PREDICTION
+In this section, we propose a functional-optimization-based
+framework to quantitatively specify the meaning of robustness
+for probabilistic predictors. Then we focus on the moment-
+based information sets and design a class of moment-based
+robust probabilistic predictors. Furthermore, we optimize the
+
+6
+performances of these robust predictors concerning moment-
+based information sets that are of different orders.
+A. Robust Probabilistic Prediction Framework
+Now that the information provided by I is insufficient
+to uniquely determine pyk|y1:k−1, the predicted ˆpyk|y1:k−1
+may significantly deviate. Moreover, the system controller
+may adversarially change its distribution without violating
+the constraints of the predictor’s information set. A robust
+probabilistic predictor should exploit the information set to
+ensure that the worst-case prediction performance will not be
+significantly degraded.
+Definition 3 (Robust probabilistic predictor). A probabilistic
+predictor F for SDS Φ with an information set I is robust if
+the worst-case prediction performance is lower bounded, i.e.,
+min
+u L(F, y1:n) > −∞.
+This definition quantitatively specifies the meaning of the
+worst case by an optimization-based framework: the minimum
+prediction performance should not be unboundedly decreased
+no matter how the controller designs inputs under the con-
+straints of system dynamics and information set.
+Although a robust probabilistic predictor ensures the exis-
+tence of the performance lower bound, it may be conservative.
+Therefore, we are interested in deriving the optimal robust
+probabilistic predictor, which is the maximizer of the following
+max-min problem:
+max
+F min
+u L(F, y1:n)
+s.t.
+
+
+
+
+
+xk+1 = f(xk, uk) + wk
+yk = h(xk) + vk, 1 ≤k ≤n
+I.
+(6)
+The above max-min functional optimization problem can
+be described as a dynamic game between the predictor and
+the controller: the predictor tries to maximize the prediction
+performance, while the controller aims to minimize it; I not
+only serves as the information for the predictor but also as
+a limitation to the controller. At each step, the predictor is
+challenged with predicting the output which is affected by the
+active input designs from the controller.
+In summary, our framework shows that to analyze whether
+a probabilistic predictor is robust is to solve an information-
+set-constrained functional optimization problem; to derive an
+optimal robust probabilistic predictor is to solve a max-min
+functional optimization problem.
+B. Moment-based Robust Probabilistic Predictor
+In practice, our prior knowledge of a stochastic dynamical
+system is usually about the moment information, such as the
+expectations and covariances of the noises. Most of the time,
+the available information set I is very restrictive such that only
+the low-order moments are known. Even worse, I may only
+guarantee the existence of some low-order moments rather
+than exactly knowing their values. We summarize this type of
+information as the following moment-based information set.
+Definition 4. The m-th moment information set for the
+stochastic dynamical system Φ is
+Im :={|µα(v)|<∞, ∀v ∈{w1:n, v1:n, u1:n, x0}, |α| ≤m} .
+Concerning information sets {Im}2
+m=0, we will design a
+class of robust probabilistic predictors called the moment-
+based robust probabilistic predictor, and solve out the opti-
+mal robust probabilistic predictor. Then we analyze how the
+contents of the information set influence the performance.
+Designing robust online predictors is equivalent to finding
+sufficient conditions for F to ensure min
+u L(F, y1:n) > −∞.
+A natural idea is to explicitly derive the minimal likelihood
+with a fixed predictor F, then analyze which kinds of pre-
+dictors will result in a −∞minimal likelihood. However, this
+method is too ideal to be realized, because it requires complete
+information about the SDS to minimize over u0:n−1 under the
+constraint that their m-th order moments exist.
+Rather than the natural idea of solving the minimizer first,
+our method is to study when the likelihood will be negative
+infinite without solving the minimizer.
+Lemma 1. That the minimum expected log-likelihood be-
+ing lower bounded is equivalent to that each one-step log-
+likelihood is lower bounded, i.e., for 1 ≤k ≤n, there is
+min
+p
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds > −∞
+holds almost everywhere for trajectory y1:k−1.
+Proof. Please see Appendix B.
+Lemma 1 reduces the problem of designing robust F to
+designing robust one-step predictor Fk. Specifically, we need
+to figure out what kinds of ˆpyk|y1:k−1 guarantee the log-
+likelihood being lower bounded when pyk|y1:k−1 is constraint
+by the information set Im.
+The next problem is, the information set Im is not directly
+related to the conditional distribution pyk|y1:k−1, and there is
+no simple rule to characterize how much statistical information
+of pyk|y1:k−1 can be exploited from Im. A basic conclusion
+can be drawn from Im is provided as follows.
+Lemma 2. The information set Im implies that the moment
+of pyk|y1:k−1 with order not greater than m exists.
+This lemma can be easily proved since Im indicates the
+m-th order of moment of pyk exists, which further indicates
+that the m-th order of moment of the conditional distribution
+pyk|y1:k−1 exists. We utilize the above two lemmas by consid-
+ering an auxiliary optimization problem.
+min
+p
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds
+s.t.
+
+
+
+
+
+
+
+
+
+
+
+
+
+xi+1 = f(xi) + g(xi)ui + wi
+yi = h(xi) + vi, 1 ≤i ≤k
+µα(yk | y1:k−1)=
+Z
+sαpyk|y1:k−1(s|y1:k−1)ds, |α| ≤m
+supp(yk),
+(7)
+
+7
+where
+supp(yk)={v ∈Rd |y(i)
+k ≤v(i) ≤¯y(i)
+k , 1 ≤i ≤dy},
+(8)
+and both y(i)
+k and ¯y(i)
+k
+belong to R∪{−∞, +∞}. This auxiliary
+problem follows by replacing L(F, y1:n) and Im by one-
+step log-likelihood and conditional moments respectively. The
+rationale of this replacement is guaranteed by Lemma 3.
+Lemma 3. If the minimum value of (7) is bounded below,
+the predictor F such that Fk(y1:k−1; Im) = ˆpyk|y1:k−1(· |
+y1:k−1) is robust.
+Proof. Since the moment constraints of p are necessary con-
+ditions exploited from Im, it follows that any pyk|y1:k−1
+that is feasible for the original problem is also feasible to
+this problem. In other words, the feasible space is enlarged.
+Therefore, the minimum value to this problem is no larger
+than the original problem, any ˆp ensuring the existence of a
+finite lower bound immediately guarantees that it is a robust
+probabilistic predictor.
+Remark 3. The robust probabilistic predictors satisfying this
+lemma belong to a subset of all the robust probabilistic
+predictors since the constraints only contain the moment-based
+information on pyk|y1:k−1, which is a subset of Im. In fact,
+any other information exploited from Im can be added as
+constraints in the optimization problem, our choice of the
+moment-based information provides only one way to design
+robust probabilistic predictors.
+In the next theorem, we present a sufficient and necessary
+condition on the existence of a lower-bounded optimal value
+for the auxiliary problem (7).
+Theorem 2 (m-th moment robust probabilistic predictor). An
+probabilistic predictor F is robust under Im if it has a
+polynomial-exponential form such that
+Fk(y1:k−1; Im) = e
+Pm
+i=0
+P
+|α|=i λαsα
+where λα ∈R.
+Proof. Please see Appendix C
+To have an intuitive understanding of why the m-th or-
+der robust probabilistic predictor belongs to the exponential-
+polynomial families whose polynomial order is less than m,
+we provide a heuristic explanation as follows. Suppose that
+log ˆpyk|y1:k−1 can be expanded as a multivariate Taylor series,
+such that
+log ˆpyk|y1:k−1(s | y1:k−1) =
+m
+X
+i=0
+X
+|α|=i
+λαsα.
+It follows that
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds
+=
+∞
+X
+i=0
+X
+|α|=i
+λαµα(yk | y1:k−1).
+If λα = 0 for any α such that |α| > m, the objective is
+bounded below. Otherwise, suppose there exist at least one
+β with |β| > m such that λβ̸ = 0. By letting p subject
+to a multivariate Student’s t-distribution with order |β|, the
+objective becomes negative infinite. Therefore, the order of
+log ˆp should be no more than m.
+C. Optimal m-th Moment Robust Probabilistic Predictor
+For each Im, there are many feasible m-th moment robust
+probabilistic predictors. To improve their performance, we
+are interested in tuning the parameters λα in Theorem 2 to
+maximize the performance.
+1) Information Set of Zeroth Order: I0 describes the situ-
+ation where the predictor is not confident with any statistical
+feature of the system. Intuitively, when the expectation of
+control inputs to an SDS is not guaranteed to exist, making a
+robust probabilistic prediction is hard. The following lemma
+shows that a zeorth moment robust probabilistic predictor
+exists if and only if the information on the support can be
+limited to a bounded set.
+Lemma 4. A zeroth moment robust probabilistic predictor
+exists if and only if the support of yk where 1 ≤k ≤n is
+both upper and lower bounded elementwise, i.e., y(i)
+k
+> −∞
+and ¯y(i)
+k
+< ∞hold for 1 ≤i ≤dy.
+Proof. When m = 0, there is ˆpyk|y1:k−1(s | y1:k−1) = eλ0,
+which is the probability density function of a uniform distribu-
+tion. If the support of yk is not both upper and lower bounded,
+the uniform distribution cannot be defined. It can be concluded
+that there is no zeroth moment robust probabilistic predictor
+if supp(yk) is not both upper and lower bounded.
+Once y(i)
+k
+> −∞and ¯y(i)
+k
+< ∞hold for 1 ≤i ≤dy,
+deriving optimal zeroth moment robust probabilistic predictor
+is trivial as follows.
+Theorem 3. The output of the optimal zeorth moment robust
+probabilistic predictor F ⋆
+k is a uniform distribution such that
+ˆp⋆
+yk|y1:k−1(s | y1:k−1)=
+(Qdy
+i=1
+
+¯y(i)
+k −y(i)
+k
+−1
+s∈supp(yk)
+0
+else.
+2) Information Set of Second Order: Contrary to the zeroth
+order information set, the statistical information contained in
+I2 is much more abundant. When the second moments are
+utilized, second-moment robust probabilistic predictors always
+exist even if there is no prior knowledge of the supports. For
+the ease of writing, we make a few simplifications to the
+notations. In the rest of this section, we use
+(
+Σ=µ2(yk |y1:k−1)−µ1(yk |y1:k−1)µ1(yk |y1:k−1)⊤
+z = µ1(yk | y1:k−1).
+(9)
+Theorem 4. If the information set is of the second order,
+a robust probabilistic predictor exists. The output of the
+optimal second-moment robust probabilistic predictor F ⋆
+k is
+a Gaussian distribution, such that
+ˆp⋆
+yk|y1:k−1(s | y1:k−1) =(2π)−
+dy
+2 det(Σ)−1
+2
+× e(−1
+2 (s−z)⊤Σ−1(s−z)).
+
+8
+Proof. Please see Appendix D.
+Compared to the zeroth-order moment robust probabilistic
+predictor, the optimal second-order moment robust probabilis-
+tic predictor improved the prediction performance prominently.
+As shown in the proof of Theorem 4, given the previous
+trajectory y1:k−1, the maximal one-step log-likelihood at time
+k is
+−dy
+2 log(2π)−1
+2 log det(Σ)−1
+2⟨Σ, Σ−1⟩.
+It should be noted that attaining optimality requires accurate
+estimations of z and Σ. When the estimations are not accurate,
+Appendix D shows that the prediction performance is
+−dy
+2 log(2π)−1
+2 log det(ˆΣ)−1
+2⟨Σ, ˆΣ−1⟩−∥z−ˆz∥2
+ˆΣ−1.
+Therefore, a too-small covariance (in the sense of determi-
+nant) and an inaccurate estimation of expectation can lead to
+performance decreasing polynomially fast.
+Practically, real-world noises usually possess a heavy-tailed
+feature, where the second-order moments may not exist.
+Unless a strong guarantee is provided on the existence of
+second-order moments, it is generally too ideal to use a robust
+probabilistic predictor of second or even higher moments.
+3) Information Set of First Order: I1 characterizes one of
+the most common situations in practice where the predictor
+is confident that the expectation of the input, process noises
+and observation noises exist, but doubts the existence of
+their covariances (or cannot have confident estimations of the
+covariances). The example in the previous section has shown
+the bad effect of an unrobust predictor that inappropriately
+uses Gaussian distribution to predict a long-tail distribution.
+Like the zeroth moment robust probabilistic predictor, the
+existence of a first moment robust probabilistic predictor
+requires additional information of supp(yk).
+Lemma 5. If the information set is of the first order, a first-
+moment robust probabilistic predictor exists if and only if the
+support of yk where 1 ≤k ≤n is not both upper and lower
+unbounded.
+Proof. When m = 1, there is ˆpyk|y1:k−1(s | y1:k−1) =
+eλ⊤
+1 s+λ⊤
+0 1 with λ0, λ1 ∈Rdy, which is a multivariate expo-
+nential distribution. If supp(yk) = (−∞, ∞), the exponential
+distribution cannot be defined. It can be concluded that there
+is no first-moment robust probabilistic predictor if supp(yk)
+is not both upper and lower unbounded.
+The next theorem shows that a first-moment robust prob-
+abilistic predictor should use exponential distribution based
+on the knowledge of the first-order moments. Let x∗be the
+non-zero solution to the equation
+[(¯y(i)
+k −z(i))x−1]e(¯y(i)
+k −y(i)
+k )x−(y(i)
+k −z(i))x+1 = 0,
+where z = µ1(yk | y1:k−1). We define the following notations:
+λ(i)
+1 =
+
+
+
+
+
+
+
+
+y(i)
+k −z(i)−1
+¯y(i)
+k
+= ∞
+
+¯y(i)
+k −z(i)−1
+y(i)
+k
+= −∞
+x∗
+else,
+λ(i)
+0 =
+
+
+
+
+
+
+
+
+
+
+
+−log
+
+z(i) −y(i)
+k
+
++
+y(i)
+k
+z(i)−y(i)
+k
+¯y(i)
+k =∞
+−log
+
+¯y(i)
+k −z(i)
++
+¯y(i)
+k
+z(i)−¯y(i)
+k
+y(i)
+k =−∞
+−log
+
+e¯y(i)
+k λ(i)
+1 −ey(i)
+k λ(i)
+1
+
++ log λ(i)
+1
+else.
+Theorem 5. The output of the optimal first-moment robust
+probabilistic predictor F ⋆
+k is an exponential distribution,
+ˆp⋆
+yk|y1:k−1(s | y1:k−1)=
+ Qdy
+i=1 eλ(i)
+1 s(i)+λ(i)
+0
+s ∈supp(yk)
+0
+else.
+Proof. Please see Appendix E.
+Theorem 5 implies that the first-order moment robust
+probabilistic predictor has two limitations. First, designing
+a first-order moment robust probabilistic predictor requires
+the support of each dimension to be at least half-bounded.
+This inherent limitation of the polynomial moment-based
+robust probabilistic predictor makes it incapable of handling
+situations where no support information is available. Second,
+the optimal performance of the predictor is attained if and only
+if z can be accurately estimated by the predictor. Moreover,
+this performance may be highly sensitive to the estimation of
+z as analyzed in the following example.
+Example 2. Consider a one-dimensional first-order moment
+robust probabilistic predictor at time step k with supp(yk) =
+[yk, ∞), there is
+eλ0
+λ1
+(0 −eλ1yk) = 1 ⇒λ0 = log(−λ1) −λ1yk.
+Using this equality, the one-step log-likelihood follows as
+λ1z + λ0 = λ1(z −yk) + log(−λ1),
+which is maximized when λ1 = (yk −z)−1. However, the
+function
+Γ(x) := x(z −yk) + log(−x)
+approaches −∞exponentially fast around 0. It implies that
+an inaccurate estimation of z risks significantly degrading
+the performance of a first-order moment robust probabilistic
+predictor.
+D. Non-polynomial Moment Robust Probabilistic Predictor
+The polynomial moment robust probabilistic predictor is
+derived from the optimization problem 7, where the moment
+µα(yk
+|
+y1:k−1) is utilized to constrain the conditional
+distribution pyk|y1:k−1. Specifically, the first-moment robust
+probabilistic predictor uses z, and it suffers from the limi-
+tations of support knowledge and instability. To mediate these
+two limitations, a natural idea is to exploit more statistical
+features from I1 and use them to further constrain pyk|y1:k−1.
+
+9
+There is some non-polynomial moment information about
+pyk|y1:k−1 can be exploited from I1, as shown in the following
+lemma.
+Lemma 6. Given a first order information set, we have
+(i) the first-order absolute value moment exists, i.e.,
+Z
+|s| pyk|y1:k−1(s | y1:k−1)ds < ∞
+(ii) the quadratic logarithm moment exists, i.e.,
+Z
+log(1 + s⊤s) pyk|y1:k−1(s | y1:k−1)ds < ∞.
+Proof. Please see Appendix F.
+Similar to the design of polynomial moment-based predic-
+tors, a first-order absolute value moment predictor can defined
+such that the one-step predictor equals a multivariate Laplace
+distribution, i.e.,
+ˆpyk|y1:k−1(s | y1:k−1) =
+dy
+Y
+i=1
+λ(i)
+1
+2 e−λ(i)
+1 |s(i)−λ(i)
+0 |,
+where λ(i)
+1
+< 0 and the support is unbounded.
+Then, we define a quadratic logarithm moment predictor
+such that ˆpyk|y1:k−1(s | y1:k−1) equals a multivariate t distri-
+bution:
+Γ[(ν + dy)/2]
+Γ(ν/2)νdy/2πdy/2|Σ|1/2
+
+1+ 1
+ν (s−λ1)T Σ−1(s−λ1)
+ −(ν+dy)
+2
+,
+where ν > 0.
+Based on Lemma 6, it follows immediately that both these
+two predictors are robust.
+Theorem 6. Given I1, the first-order absolute value moment
+probabilistic predictor and the quadratic logarithm moment
+probabilistic predictor are robust.
+Compared to the first-order polynomial moment probabilis-
+tic predictor, the first-order absolute value moment probabilis-
+tic predictor does not require prior knowledge of the support,
+and the prediction performance is maximized when
+Z λ(i)
+0
+−∞
+pyk|y1:k−1(s | y1:k−1)ds(i) = 0.5,
+and λ(i)
+1
+=
+R
+pyk|y1:k−1(s | y1:k−1) |s −λ0|ds.
+The quadratic logarithm moment probabilistic predictor,
+which is more conservative than the first-order absolute value
+moment predictor, also does not require prior knowledge of
+the support. If pyk|y1:k−1(· | y1:k−1) is an even function, the
+prediction performance is maximized when λ1 = z. Moreover,
+its prediction performance is less sensitive to the parameters
+λ1, which means an inaccurate estimation of the expectation
+will not decrease the performance too much as the first-order
+polynomial moment predictor does.
+E. Summary and Discussion
+A robust probabilistic predictor indicates a restrained and
+wise utilization of the information about the SDS, hence the
+prediction performance will never be unboundedly decreased.
+Focusing on the moment information, we have found a class of
+moment-based probabilistic predictors to be robust. The more
+accurate predictors estimate the true conditional moments, the
+better prediction performance is. Since polynomial moment
+probabilistic predictors may require extra support information
+and are sensitive to estimation accuracy, non-polynomial mo-
+ment predictors are introduced to mediate these problems.
+Certainly, the moment-based robust probabilistic predictor
+is not the only type. There are many different methods
+to exploit other statistical features of pyk|y1:k−1 from Im.
+Just like our generalization from polynomial moment-based
+predictors to non-polynomial ones, different statistical features
+will yield different forms of robust probabilistic predictors.
+However, a new robust probabilistic predictor is necessary only
+when it possesses better performance or robustness, e.g., non-
+polynomial moment predictors are less sensitive to support and
+estimation accuracy.
+VI. ALGORITHM IMPLEMENTATION
+In practice, a complete design of a moment-based robust
+probabilistic predictor can be divided into three steps: i)
+determine the order of the information set; ii) exploit the in-
+formation set Im and previous observations y1:k−1 to estimate
+the conditional moments µα(yk | y1:k−1) at each time step for
+multi-index α with |α| ≤m; iii) solve the optimal parameters
+of the moment-based robust probabilistic predictor following
+the estimations of µα.
+In the last section, we already know how to handle step 3
+when the estimations of µα are available, now we should han-
+dle the second step. It should be noted that the estimation in the
+second step may not be accurate. Since pyk|y1:k−1(s | y1:k−1)
+is unknown, µα(yk | y1:k−1) cannot be directly derived from
+the definition. Instead, it should be approximated (e.g., Kalman
+filter) or learned (e.g., RNN), wherein estimation errors are
+unavoidable. That’s why our design of robust probabilistic
+predictors should be robust with the unknown distributions
+but also robust/insensitive with the estimation accuracy.
+In this section, we revisit the Kalman filter from the per-
+spective of online predictors and leverage it as a realization of
+step 2, to design moment-based robust probabilistic predictors
+for a linear stochastic dynamical system:
+(
+xk+1 = Fkxk + Gkuk + wk
+yk = Hkxk + vk,
+(10)
+where the information set includes the value of Fk, Gk, Hk.
+A. Revisit Kalman Filter As An Online Point Predictor
+Kalman filter is one of the most classical algorithms for on-
+line point prediction, which recursively fuses the innovations
+from observations into system models to update estimations.
+Let ˆx−
+k , ˆP −
+k be the prediction and covariance of xk before yk
+is observed, and ˆx+
+k , ˆP +
+k be the estimation and covariance of
+xk after yk is observed. At the time k, the prediction step of
+the Kalman filter is:
+ˆx−
+k = Fk−1ˆx+
+k−1 + Gk−1uk−1,
+ˆP −
+k = Fk−1 ˆP +
+k−1F ⊤
+k−1 + ˆQk−1,
+(11)
+
+10
+where ˆQk−1 is the predictor’s prior knowledge of the process
+noises. The update step of the Kalman filter is:
+Kk = ˆP −
+k H⊤
+k (Hk ˆP −
+k H⊤
+k + ˆRk)−1,
+ˆx+
+k = ˆx−
+k + Kk(yk −Hkˆx−
+k ),
+ˆP +
+k = (I −KkHk) ˆP −
+k ,
+(12)
+where ˆRk is the predictor’s prior knowledge of the observation
+noises. If the prior knowledge on ˆQk and ˆRk is accurate, we
+denote the estimations as x−
+k , x+
+k and covariances as P −
+k , P +
+k
+without the hat superscript.
+When the noises are assumed to be Gaussian, the condi-
+tional distributions can be explicitly evaluated.
+Lemma 7. If the linear system noises are Gaussian and the
+information set is I2, there is
+pyk|y1:k−1(· | y1:k−1) ∼N(Hkx−
+k , HkP −
+k H⊤
+k + Rk).
+(13)
+Proof. Please see Appendix G.
+B. KF Moment-based Robust Probabilistic Predictor
+When the noises are not only known but also subjected
+to Gaussian distributions, it is shown that the Kalman filter
+can be viewed as an online predictor. When the noises are
+unknown, it still provides estimations for the first two moments
+of the conditional distributions, which can be leveraged in step
+2 of designing a moment robust probabilistic predictor for
+the linear system (10). A complete procedure is provided in
+Algorithm 1.
+Algorithm 1 KF Moment-based Robust Probabilistic Predictor
+Input: ˆx+
+0 , ˆP +
+0 , n, ˆQk, ˆRk, ˆu0:n−1, INF
+1: Initialization: k ←0, m ←3
+2: repeat
+3:
+m ←m −1
+4:
+repeat
+5:
+k ←k + 1
+6:
+Update ˆx−
+k , ˆP −
+k based on Equation (11)
+7:
+Design a m-th moment robust distribution ˆpyk|y1:k−1
+8:
+Observe yk
+9:
+Update L(F, y1:k) by
+L(F, y1:k−1) + log ˆpyk|y1:k−1(yk | y1:k−1)
+10:
+Update ˆx+
+k , ˆP +
+k based on Equation (12)
+11:
+until k = n
+12: until L(F, y1:n) < INF
+Output: {pyk|y1:k−1(· | y1:k−1)}n
+k=1, {L(F, y1:k)}n
+k=1
+When the distributions are Gaussian, the log-likelihood
+of the KF second-order moment predictor can be explicitly
+calculated in the next theorem.
+Theorem 7. When the noises and initial state are subjected
+to unknown Gaussian distributions, the expected log-likelihood
+functional of the KF-based predictor is
+L(F, y1:n) = −1
+2
+n
+X
+k=1
+n
+e⊤
+k ˆΣ−1
+k ek + tr[ˆΣ−1
+k Σk]+
+ln |ˆΣkRkQk−1P +
+k−1|−ln |Σk|
++ (2 ln(2π) + 2)dx + ln(2π)dy} ,
+where
+
+
+
+
+
+
+
+
+
+
+
+Σk = HkP −
+k H⊤
+k + Rk
+ˆΣk = Hk ˆP −
+k H⊤
+k + ˆRk
+ek = HkF0(x0 −ˆx+
+0 )
+k−1
+Y
+i=1
+Fi(I −KiHi).
+Proof. Please see Appendix H.
+Remark 4. Unlike the covariance matrix P −
+∞, expression (7)
+provides a more concrete characterization of the prediction
+performance of KF. Moreover, it is clearer how different
+factors are quantitatively combined to influence the prediction
+performance.
+Corollary 2. When the noises and initial state are subjected
+to known Gaussian distributions, the expected log-likelihood
+functional is given by
+L(F, y1:n)=−1
+2
+n
+X
+k=1
+{ln(|RkQkP +
+k−1|) + 2(ln(2π) + 1)dx
++ (ln(2π) + 1)dy}.
+(14)
+However, if the normality assumption is utilized when the
+noises are non-Gaussian, this prediction performance may
+degenerate a lot. Consider a toy example as follows, which
+points out the danger of inappropriate Gaussian assumptions
+in a noise-unknown setting.
+Example 3. Suppose y1 is subjected to a two-point discrete
+distribution that Pr(y1 = −1) = Pr(y1 = 1) = 0.5,
+it follows imediately that Ey1 = 0 and Cov y1 = 1. A
+Kalman filter, even though knowing the first two moments
+of y1, uses the Gaussian distribution to make predictions,
+i.e., ˆpy1
+∼
+N(0, 1). Then, the log-likelihood functional
+is L(ˆpy1, y1) = −1
+2 log(2π) −1
+2. If y1 is also subjected
+to N(0, 1), there is L(ˆpy1, y1) ≥
+1
+2 log(2π) −1
+2 for any
+y1 ∈[−1, 1], which accounts for nearly 70 percent of all the
+possible y1.
+This toy example reveals that covariance is insufficient to
+characterize the prediction performance when the noises are
+unknown, while the log-likelihood functional can distinguish
+the effect caused by inappropriate Gaussian assumptions in
+Kalman filters.
+C. Discussion and Generalization
+The classical Kalman filter uses a linear combination of
+y1:k−1 to approximate µ1(y1:k−1). To make sure that this
+approximation is good enough, the Kalman filter utilizes
+
+11
+20
+40
+60
+80
+100
+time step
+-6.0
+-5.0
+-4.0
+-3.0
+-2.0
+-1.0
+0.0
+Log-likelihood
+1e3
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(a) Second Moment Predictor
+20
+40
+60
+80
+100
+time step
+-6.0
+-5.0
+-4.0
+-3.0
+-2.0
+-1.0
+0.0
+Log-likelihood
+1e3
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(b) First Moment Predictor
+20
+40
+60
+80
+100
+time step
+-1.2
+-1.0
+-0.8
+-0.6
+-0.4
+-0.2
+0.0
+Log-likelihood
+1e3
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(c) t(2) Predictor
+20
+40
+60
+80
+100
+time step
+-1.2
+-1.0
+-0.8
+-0.6
+-0.4
+-0.2
+0.0
+Log-likelihood
+1e3
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(d) t(1) Predictor
+Fig. 2: Performance of different predictors on trajectories of SDS Φ1 with t(1) process noises.
+20
+40
+60
+80
+100
+time step
+-5.0
+-4.0
+-3.0
+-2.0
+-1.0
+0.0
+Log-likelihood
+1e2
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(a) Second Moment Predictor
+20
+40
+60
+80
+100
+time step
+-5.0
+-4.0
+-3.0
+-2.0
+-1.0
+0.0
+Log-likelihood
+1e2
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(b) First Moment Predictor
+20
+40
+60
+80
+100
+time step
+-5.0
+-4.0
+-3.0
+-2.0
+-1.0
+0.0
+Log-likelihood
+1e2
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(c) t(2) Predictor
+20
+40
+60
+80
+100
+time step
+-5.0
+-4.0
+-3.0
+-2.0
+-1.0
+0.0
+Log-likelihood
+1e2
+mean likelihood
+-∞ proportion
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1.0
+Proportion of −∞ likelihood
+10−10
+10−8
+10−6
+10−4
+10−2
+100
+Frequency of sampled likelihood
+(d) t(1) Predictor
+Fig. 3: Performance of different predictors on trajectories of SDS Φ2 with Gaussian process noises.
+the property that conditional expectation has the minimum
+variance among all the functions, i.e.,
+E(yk | y1:k−1) = arg
+min
+l(y1:k−1) E∥yk −l(y1:k−1)∥2
+2.
+Then, when l is limited to the linear function space, the
+optimal linear estimator can be explicitly attained based on
+the knowledge of covariances. This method can be easily
+generalized to higher-order moments’ estimation.
+Theorem 8. Given an m-th order information set Im, if any
+r-th moment of the conditional distribution pyk|y1:k−1 can be
+determined by a function of y1:k−1, i.e.,
+E(yβ
+k | y1:k−1) = µβ(y1:k−1),
+where β is any multi-index with |β| = r, there is
+m ≥r + 1.
+Proof. Suppose |β| + 1 > m, according to the property of the
+conditional expectation, there is
+E(yβ
+k | y1:k−1) = arg min
+ρ E∥yβ
+k −ρ(y1:k−1)∥2
+2.
+Notice E∥yβ
+k −ρ(y1:k−1)∥2
+2
+=
+Ey2β
+k
++ Eρ(y1:k−1)2 −
+2E(yβ
+kρ(y1:k−1)), then the value of E(yβ
+kρ(y1:k−1)) is not
+included in the information set Im, which means that ρ cannot
+be uniquely determined.
+VII. NUMERICAL SIMULATIONS
+In this section, we apply the KF moment-based robust
+probabilistic predictor to predict the output trajectories of
+different linear SDSs. To statistically evaluate the prediction
+performance of an online predictor, we randomly simulate
+100, 000 trajectories with each trajectory’s length fixed to be
+100, calculate the predictor’s log-likelihood performance on
+each trajectory, and visualize how the performances on these
+trajectories are distributed at each time step. Then, following
+the three-step procedure of designing a KF moment-based
+robust probabilistic predictor, we test the polynomial moment-
+based robust probabilistic predictors with the order ranging
+from 2 to 0 and the non-polynomial moment-based robust
+probabilistic predictors.
+A. Simulation Setup & Visualization
+Consider the following linear system Φ:
+Φ0 : xk+1 =
+1
+1
+0
+1
+
+xk + wk, yk =
+1
+0
+0
+1
+
+xk + vk, (15)
+with the initial state x0 = [1, 2]⊤. Based on the structure
+of Φ, we simulate two kinds of SDS: the first one Φ1 has
+t(1) process noises, the second one Φ2 has standard Gaussian
+process noises, and both of them have standard Gaussian
+observation noises.
+To run the KF moment-based robust probabilistic predictor
+in Algorithm 1, the prior knowledge of the first two moments
+of W and V are chosen as E(W) = E(V ) = 0 and
+Cov(W) = Q =
+
+1
+0
+0
+1
+
+, Cov(V ) = R =
+
+1
+0
+0
+1
+
+.
+To visualize how the predictors act on different trajectories
+generated from an SDS, we want to present the likelihood-
+time plot for each trajectory on a single figure. However,
+there are two difficulties: first, since the trajectory number
+is large, explicitly drawing each trajectory’s likelihood makes
+the figure both messy and short of information; second, if an
+unrobust predictor is used, there are trajectories that decrease
+the likelihood too much (beyond the numeric limitation of a
+64-bit PC), which cannot be visualized by a line plot. For the
+first problem, we use a heat map to show how the likelihoods
+of different trajectories are distributed at each time step and use
+the mean of trajectories’ likelihood to show how the expected
+
+12
+performance changed as the time step goes from 0 to 100.
+In the heat map, each grid’s color visualizes the frequency of
+trajectories that possess prediction performance located in the
+according interval. For the second problem, we add a right
+y-axis to denote the proportion of trajectories that have −∞
+likelihood and show how this rate grows as time step increases.
+B. Results of Φ1
+For the SDS Φ1, an appropriate information set is I0, since
+the first moment of t(1) does not exist. If the information set’s
+order is overestimated by 2 or 1, the accordingly designed KF
+moment-based predictor is no longer robust, and the prediction
+performance will be quite bad. As the second-order predictor
+in Fig. 2(a) shows, i) the proportion of trajectories with −∞
+log-likelihood continues growing to 80% from time 0 to 100;
+ii) for those trajectories with finite log-likelihood, their mean
+decreases fast and their variance is quite large such that many
+outliers exist. The first-order predictor in Fig. 2(b) presents
+similar features, but the growing speed of −∞proportion is
+much slower, and those trajectories with finite log-likelihood
+have larger means and smaller variances.
+On the contrary, the t(1) and t(2) based predictor keep 0%
+proportion of −∞likelihood. Moreover, their trajectories’s
+means are significantly larger and their variances are signifi-
+cantly smaller, as shown in Fig. 2(d) and Fig. 2(c). Of course,
+t(1) predictor outweighs t(2) predictor a little bit in the mean
+and variance of likelihoods, and this makes sense since the
+trajectories are sampled from Φ1, where the process noises
+are subjected to t(1).
+C. Results of Φ2
+For the SDS Φ2, an appropriate information is I2, since the
+first two moments of the noises all exist. Therefore, using any
+moment-based robust probabilistic predictors with an order
+of no more than 2 will be robust. As Fig. 3 shows, each
+predictor is robust with 0% proportion of −∞trajectories. The
+second-order moment robust probabilistic predictor performs
+best with the largest log-likelihood, and as the order decreases,
+the performance has a mild decrease. However, those conser-
+vative robust probabilistic predictors do not have too much
+performance degradation, and the t(2) and t(1) predictor even
+has smaller variances.
+VIII. CONCLUSION
+In conclusion, this paper addresses the issue of robus-
+tifying probabilistic predictions for SDSs, which inherently
+encompasses uncertainty quantification through distribution
+predictions. We introduce the concept of likelihood functional
+as a generalized measure of likelihood function to evaluate the
+performance of probabilistic predictors, which is proved to be
+a proper scoring rule. By leveraging this metric, we propose a
+comprehensive framework to assess the robustness of predic-
+tors and investigate the impact of different information sets on
+robustness. Our framework enables the design of robust prob-
+abilistic predictors through functional optimization problems
+tailored to specific information sets. Notably, we develop a
+class of moment-based optimal robust probabilistic predictors
+and present a practical implementation algorithm utilizing the
+Kalman filter. Through extensive numerical simulations, we
+provide detailed insights and validation of our findings.
+Overall, this research contributes to the development of
+robust probabilistic predictors for SDSs, advancing our under-
+standing and capabilities in making robust predictions with
+UQ. Future works include developing more learning-based
+online robust probabilistic predictors to further improve the
+prediction performance.
+APPENDIX A
+PROOF OF THEOREM 1
+To begin with, the expected log-likelihood functional can
+be decomposed as
+L(F, y1:n)
+(i)
+=Ey1:n log ˆpy1:n(y1:n)
+(ii)
+=Ey1:n
+n
+X
+k=1
+log ˆpyk|y1:k−1(yk | y1:k−1)
+(iii)
+=
+n
+X
+k=1
+Ey1:n log ˆpyk|y1:k−1(yk | y1:k−1)
+(iv)
+=
+n
+X
+k=1
+Ey1:k log ˆpyk|y1:k−1(yk | y1:k−1),
+where (i) follows from the definition of L(F, y1:n), (ii)
+follows from the chain rule equation (4), (iii) exchange the
+expectation with the finite summation, and (iv) holds because
+log ˆpyk|y1:k−1(yk | y1:k−1) only depends on y1:k. Furthermore,
+we have
+Ey1:k log ˆpyk|y1:k−1(yk | y1:k−1)
+(i)
+=Ey1:k−1
+
+Eyk
+
+log ˆpyk|y1:k−1(yk | y1:k−1) | y1:k−1
+	
+(ii)
+=Ey1:k−1
+
+−H(pyk|y1:k−1)−DKL(qk∥ˆqk)
+	
+(iii)
+= −H(yk | y1:k−1)−Ey1:k−1DKL(qk∥ˆqk) ,
+where (i) follows from the tower property of conditional
+expectation, (ii) follows from the definition of cross entropy
+and its decomposition into the sum of differential entropy
+and KL-divergence, (iii) holds according to the definition
+conditional entropy. Finally, according to the chain rule that
+decomposes the joint entropy into conditional entropies,
+n
+X
+k=1
+Ey1:k log ˆpyk|y1:k−1(yk | y1:k−1)
+=
+n
+X
+k=1
+−H(yk | y1:k−1)−Ey1:k−1DKL(qk∥ˆqk)
+=−H(y1:n)−
+n
+X
+k=1
+Ey1:k−1DKL(qk∥ˆqk) ,
+and the proof is completed.
+
+13
+APPENDIX B
+PROOF OF THEOREM 1
+The expected log-likelihood can be decomposed as the sum
+of one-step expected log-likelihood as follows,
+L(F, y1:n) = Ey1:n
+n
+X
+k=1
+log ˆpyk|y1:k−1(yk | y1:k−1)
+=
+n
+X
+k=1
+Ey1:k log ˆpyk|y1:k−1(yk | y1:k−1)
+=
+n
+X
+k=1
+Ey1:k−1
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds.
+Additionally, the effect of uk is to control the conditional
+distribution pyk+1|y1:k with the constraint that the m-th order
+moments of uk exist.
+On the one hand, if there is
+min
+p
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds > −∞
+holding for each trajectory y1:k−1, then the expectation over
+y1:k−1 is guaranteed to be lower bounded, and the sum over
+k from 1 to n is also lower bounded.
+On the other hand, if there exists a trajectory set A with
+Pr(y1:k−1 ∈A) > 0 such that ∀y1:k−1 ∈A
+min
+p
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds = −∞,
+then we have
+min
+p Ey1:k−1
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds
+= −∞,
+and the proof is completed.
+APPENDIX C
+PROOF OF THEOREM 2
+We form an augmented variational problem for (7) by
+defining
+J[p, λ] =
+Z
+pyk|y1:k−1(s | y1:k−1) log ˆpyk|y1:k−1(s | y1:k−1)ds
+−
+m
+X
+i=0
+X
+|α|=i
+λα
+Z
+sαpyk|y1:k−1(s|y1:k−1)ds −µα
+
+,
+where λα ∈R are the constant Lagrange multipliers corre-
+sponding to the integral constraints.
+Doing variation on J[p, λ] with respect to pyk|y1:k−1, the
+Euler-Lagrange equation admits a necessary condition that the
+optimal value is bounded below:
+log pyk|y1:k−1(· | y1:k−1) −
+m
+X
+i=0
+X
+|α|=i
+λαsα = 0.
+Substituting this equation to the optimization objective, it
+follows that
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds
+=
+Z
+pyk|y1:k−1(s|y1:k−1)
+m
+X
+i=0
+X
+|α|=i
+λαsαds
+=
+m
+X
+i=0
+X
+|α|=i
+Z
+pyk|y1:k−1(s|y1:k−1)λαsαds
+=
+m
+X
+i=0
+X
+|α|=i
+λαµα(yk | y1:k−1).
+Since |µα(yk | y1:k−1)| < ∞for y1:k−1 ∈R(k−1)dy a.s., we
+have verified that the optimal value to (7) is indeed bounded
+below, and the proof is completed.
+APPENDIX D
+PROOF OF THEOREM 4
+Considering Theorem 2 and the information that supp(yk)
+is both upper and lower unbounded, we have the opti-
+mal second-moment robust probabilistic predictor ˆp⋆
+yk|y1:k−1
+should be a multivariate Gaussian distribution:
+(2π)−dy/2 det(ˆΣ)−1/2e(−1
+2 (s−ˆz)⊤ˆΣ−1(s−ˆz)),
+and there is
+Z
+pyk|y1:k−1(s|y1:k−1) log ˆpyk|y1:k−1(s|y1:k−1)ds
+= −dy
+2 log(2π) −1
+2 log det(ˆΣ)
++
+Z
+pyk|y1:k−1(s|y1:k−1)
+
+−1
+2(s −ˆz)⊤ˆΣ−1(s −ˆz)
+
+ds
+= −dy
+2 log(2π) −1
+2 log det(ˆΣ)
++
+Z
+pyk|y1:k−1(s|y1:k−1)
+
+−1
+2(s −z + z −ˆz)⊤
+ˆΣ−1(s −z + z −ˆz)
+
+ds
+(i)
+=−dy
+2 log(2π)−1
+2 log det(ˆΣ)−1
+2⟨Σ, ˆΣ−1⟩−∥z−ˆz∥2
+ˆΣ−1
+(ii)
+≤−dy
+2 log(2π)−1
+2 log det(ˆΣ)−1
+2⟨Σ, ˆΣ−1⟩
+where (i) holds according to the definition of the inner product
+of matrices, and the equation of (ii) holds if and only if ˆz = z.
+Now we can do differential on the objective function with
+respect to ˆΣ−1, such that
+d
+dˆΣ−1
+
+−dy
+2 log(2π) −1
+2 log det(ˆΣ)−1
+2⟨Σ, ˆΣ−1⟩
+
+=1
+2(ˆΣ −Σ).
+It follows that the objective function is maximized when ˆΣ =
+Σ. Substituting ˆΣ and ˆz by the above calculations, the optimal
+conditional distribution is
+ˆp⋆
+yk|y1:k−1(s | y1:k−1) =(2π)−
+dy
+2 det(Σ)−1
+2
+× e(−1
+2 (s−z)⊤Σ−1(s−z)).
+
+14
+APPENDIX E
+PROOF OF THEOREM 5
+Solving the optimal first-moment robust probabilistic pre-
+dictor is equivalent to doing the following optimization prob-
+lem for each i ∈{1, . . . , dy}:
+max
+λ0,λ1 λ(i)
+1 z(i) + λ(i)
+0
+s.t.
+Z ¯y(i)
+k
+y(i)
+k
+eλ(i)
+1 s(i)+λ(i)
+0 ds(i) = 1.
+(16)
+i) When y(i)
+k
+> −∞and ¯y(i)
+k
+= ∞, there is
+eλ(i)
+0 (0 −eλ(i)
+1 y(i)
+k ) = λ(i)
+1
+⇒λ(i)
+0
+= log(−λ(i)
+1 ) −λ(i)
+1 y(i)
+k .
+Substituting this into the objective function, we have
+λ(i)
+1 z(i) + λ(i)
+0
+=λ(i)
+1 (z(i) −y(i)
+k ) + log(−λ(i)
+1 ),
+which is maximized when λ(i)
+1
+= (y(i)
+k −z(i))−1. Then λ(i)
+0
+=
+−log
+
+z(i) −y(i)
+k
+
++ y(i)
+k (z(i) −y(i)
+k )−1.
+ii) When y(i)
+k
+= −∞and ¯y(i)
+k
+< ∞, there is
+eλ(i)
+0 (eλ(i)
+1
+¯y(i)
+k −0) = λ(i)
+1
+⇒λ(i)
+0
+= log(λ(i)
+1 ) −λ(i)
+1 ¯y(i)
+k .
+Substituting this into the objective function, we have
+λ(i)
+1 z(i) + λ(i)
+0
+=λ(i)
+1 (z(i) −y(i)
+k ) + log(−λ(i)
+1 ),
+which is maximized when λ(i)
+1
+= (¯y(i)
+k −z(i))−1.Then λ(i)
+0
+=
+−log
+
+¯y(i)
+k −z(i)
++ ¯y(i)
+k (z(i) −¯y(i)
+k )−1.
+ii) When y(i)
+k
+> −∞and ¯y(i)
+k
+< ∞, the constraint is
+equivalent to
+λ(i)
+1 e−λ(i)
+0
+= e¯y(i)
+k λ(i)
+1 −ey(i)
+k λ(i)
+1 .
+The objective function can be replaced by eλ(i)
+1 z(i)+λ(i)
+0 . Then
+λ(i)
+1 =arg max
+x
+xeux
+ebx −eax =arg min
+x (e(b−u)x −e(a−u)x)x−1,
+where b = ¯y(i)
+k , a = y(i)
+k , u = z(i) for the simplicity of
+notation. Let
+l(x) := (e(b−u)x −e(a−u)x)x−1,
+then
+l′(x) = {[(b −u)x −1]e(b−u)x−[(a −u)x −1]e(a−u)x}x−2.
+Let
+J(x) = [(b −u)x −1]e(b−u)x −[(a −u)x −1]e(a−u)x,
+then J′(x) = xe(a−u)x[(b−u)2e(b−a)x −(a−u)2]. Moreover,
+we get that l(x) is maximized at the non-zero solution to the
+equation J(x) = 0.
+APPENDIX F
+PROOF OF LEMMA 6
+(i) Given a random variable X, the fact that its expectation
+exists actually yields that E [X+] < ∞and E [X−] < ∞,
+where X+ = max{X, 0} and X−= −min{X, 0}. Therefore
+E|X| = EX+ + EX−< ∞. Now if X ∼pyk|y1:k−1(· | t),
+the information set I1 guarantees that EX < ∞and therefore
+E|X| < ∞.
+(ii) When ∥s∥> 2, there is log(1 + ∥s∥2) < ∥s∥, then
+Z
+log(1 + s⊤s) pyk|y1:k−1(s | y1:k−1)ds
+=
+Z
+∥s∥≤2
+log(1 + s⊤s) pyk|y1:k−1(s | y1:k−1)ds
++
+Z
+∥s∥>2
+log(1 + s⊤s) pyk|y1:k−1(s | y1:k−1)ds
+< log(5) + E∥s∥< ∞,
+and the proof is completed.
+APPENDIX G
+PROOF OF LEMMA 7
+Under the assumption of linear Gaussian system, we have
+the prediction error is subjected to the Gaussian distribution,
+and its explicit distribution is given as
+yk −Hkx−
+k ∼N(0, HkP −
+k H⊤
+k + Rk).
+Notice that when the observations y1:k−1 and control inputs
+u0:k−1 are given, the random variable x−
+k has a fixed value
+x−
+k , it follows that
+pyk−Hkx−
+k |y1:k−1(· | y1:k−1) ∼N(0, HkP −
+k H⊤
+k + Rk)
+⇒pyk|y1:k−1(· | y1:k−1) ∼N(Hkx−
+k , HkP −
+k H⊤
+k + Rk),
+and the proof is completed.
+APPENDIX H
+PROOF OF THEOREM 7
+According to Lemma 7, there is
+pyk|y1:k−1(· | y1:k−1) ∼N(Hkx−
+k , Σk).
+Then, according to the definition of the KF-based predictor,
+there is
+ˆpyk|y1:k−1(· | y1:k−1) ∼N(Hkˆx−
+k , ˆΣk).
+Next, during the iteration of the Kalman filter, we have
+E(xk+1 −ˆx−
+k+1) =Fk(I −KkHk)E(xk −ˆx−
+k )
+=
+" k
+Y
+i=1
+Fi(I −KiHi)
+#
+F0(x0 −ˆx+
+0 ).
+It follows that
+Hkx−
+k −Hkˆx−
+k = HkE(x−
+k ) −HkE(ˆx−
+k )
+(i)
+= HkE(xk) −HkE(ˆx−
+k )
+(ii)
+= HkE(xk) −(HkE(xk) −ek)
+= ek,
+
+15
+where (i) holds because E(xk −x−
+k ) = 0, (ii) holds because
+HkE(xk+1 −ˆx−
+k+1) = ek. Then, there is gu
+k ∼N(ek, Σk) and
+ˆgu
+k ∼N(0, ˆΣk), and the expected likelihood functional can be
+evaluated as
+L(F, y1:n)
+(i)
+= −H(y1:n) −
+n
+X
+k=1
+DKL (gu
+k(·)∥ˆgu
+k(·))
+(ii)
+= −
+n
+X
+k=1
+H(yk | xk, y1:k−1) + H(xk | xk−1, yk−1)
++ H(xk−1 | y1:k−1) + DKL (gu
+k(·)∥ˆgu
+k(·))
+(iii)
+= −
+n
+X
+k=1
+H(yk | xk) + H(xk | xk−1)
++ H(xk−1 | y1:k−1) + DKL (gu
+k(·)∥ˆgu
+k(·)) ,
+where (i) follows from Theorem 1, (ii) follows from the chain
+rule of conditional entropy, and (iii) holds because of the
+Markov property of the stochastic dynamical system. Then,
+we can calculate each part separately:
+H(yk | xk) = dy
+2 (ln(2π) + 1) + 1
+2 ln |Rk|,
+H(xk | xk−1) = dx
+2 (ln(2π) + 1) + 1
+2 ln |Qk−1|,
+H(xk−1 | y1:k−1) = dx
+2 (ln(2π) + 1) + 1
+2 ln |P +
+k−1|,
+DKL(gu
+k(·)∥ˆgu
+k(·))= 1
+2
+"
+e⊤
+k ˆΣ−1
+k ek+tr(ˆΣ−1
+k Σk)−ln |Σk|
+|ˆΣk|
+−dy
+#
+.
+Substituting above expressions into L(F, y1:n), it equals
+−1
+2
+n
+X
+k=1
+n
+e⊤
+k ˆΣ−1
+k ek+tr[ˆΣ−1
+k Σk]+ln |ˆΣk||Rk||Qk−1||P +
+k−1|
+−ln |Σk| + (2 ln(2π) + 2)dx + ln(2π)dy} ,
+(17)
+and the proof is completed.
+REFERENCES
+[1] M. Khodak, M.-F. F. Balcan, A. Talwalkar, and S. Vassilvitskii, “Learn-
+ing predictions for algorithms with predictions,” Advances in Neural
+Information Processing Systems, vol. 35, pp. 3542–3555, Dec. 2022.
+[2] A. N. Elmachtoub and P. Grigas, “Smart “predict, then optimize”,”
+Management Science, vol. 68, no. 1, pp. 9–26, Jan. 2022.
+[3] Y. Li, X. Chen, and N. Li, “Online optimal control with linear dynamics
+and predictions: Algorithms and regret analysis,” in Advances in Neural
+Information Processing Systems, vol. 32. Curran Associates, Inc., 2019.
+[4] D. Bertsekas and I. Rhodes, “Recursive state estimation for a set-
+membership description of uncertainty,” IEEE Transactions on Auto-
+matic Control, vol. 16, no. 2, pp. 117–128, Apr. 1971.
+[5] L. Xie, Y. C. Soh, and C. de Souza, “Robust kalman filtering for uncer-
+tain discrete-time systems,” IEEE Transactions on Automatic Control,
+vol. 39, no. 6, pp. 1310–1314, Jun. 1994.
+[6] B. Hassibi, A. Sayed, and T. Kailath, “Linear estimation in krein spaces.
+ii. applications,” IEEE Transactions on Automatic Control, vol. 41, no. 1,
+pp. 34–49, Jan. 1996.
+[7] X.-M. Shen and L. Deng, “Game theory approach to discrete h/sub /spl
+infin// filter design,” IEEE Transactions on Signal Processing, vol. 45,
+no. 4, pp. 1092–1095, Apr. 1997.
+[8] C. D. Karlgaard and H. Schaub, “Huber-based divided difference filter-
+ing,” Journal of Guidance, Control, and Dynamics, vol. 30, no. 3, pp.
+885–891, 2007.
+[9] M. A. Gandhi and L. Mili, “Robust kalman filter based on a general-
+ized maximum-likelihood-type estimator,” IEEE Transactions on Signal
+Processing, vol. 58, no. 5, pp. 2509–2520, May 2010.
+[10] Y. Wang, W. Zheng, S. Sun, and L. Li, “Robust information filter based
+on maximum correntropy criterion,” Journal of Guidance, Control, and
+Dynamics, vol. 39, no. 5, pp. 1126–1131, 2016.
+[11] B. Chen, X. Liu, H. Zhao, and J. C. Principe, “Maximum correntropy
+kalman filter,” Automatica, vol. 76, pp. 70–77, Feb. 2017.
+[12] Y. Huang, Y. Zhang, Y. Zhao, P. Shi, and J. A. Chambers, “A novel
+outlier-robust kalman filtering framework based on statistical similarity
+measure,” IEEE Transactions on Automatic Control, vol. 66, no. 6, pp.
+2677–2692, Jun. 2021.
+[13] S. Shafieezadeh Abadeh, V. A. Nguyen, D. Kuhn, and P. M. Moha-
+jerin Esfahani, “Wasserstein distributionally robust kalman filtering,” in
+Advances in Neural Information Processing Systems, vol. 31.
+Curran
+Associates, Inc., 2018.
+[14] S. Wang, Z. Wu, and A. Lim, “Robust state estimation for linear
+systems under distributional uncertainty,” IEEE Transactions on Signal
+Processing, vol. 69, pp. 5963–5978, 2021.
+[15] S. Wang, “Distributionally robust state estimation for nonlinear systems,”
+IEEE Transactions on Signal Processing, vol. 70, pp. 4408–4423, 2022.
+[16] J. C. Spall and K. D. Wall, “Asymptotic distribution theory for the
+kalman filter state estimator,” Communications in Statistics - Theory
+and Methods, vol. 13, no. 16, pp. 1981–2003, Jan. 1984.
+[17] J. C. Spall, “The kantorovich inequality for error analysis of the kalman
+filter with unknown noise distributions,” Automatica, vol. 31, no. 10, pp.
+1513–1517, Oct. 1995.
+[18] J. L. Maryak, J. C. Spall, and G. L. Silberman, “Uncertainties for
+recursive estimators in nonlinear state-space models, with applications to
+epidemiology,” Automatica, vol. 31, no. 12, pp. 1889–1892, Dec. 1995.
+[19] J. Maryak, J. Spall, and B. Heydon, “Use of the kalman filter for
+inference in state-space models with unknown noise distributions,” IEEE
+Transactions on Automatic Control, vol. 49, no. 1, pp. 87–90, Jan. 2004.
+[20] M. Branicki and A. J. Majda, “Quantifying bayesian filter performance
+for turbulent dynamical systems through information theory,” Commu-
+nications in Mathematical Sciences, vol. 12, no. 5, pp. 901–978, 2014.
+[21] A. Knittel, M. Hawasly, S. V. Albrecht, J. Redford, and S. Ramamoorthy,
+“Dipa: Probabilistic multi-modal interactive prediction for autonomous
+driving,” IEEE Robotics and Automation Letters, vol. 8, no. 8, pp. 4887–
+4894, Aug. 2023.
+[22] R. Huang, H. Xue, M. Pagnucco, F. Salim, and Y. Song, “Multimodal
+trajectory prediction: A survey.”
+[23] D. Feng, A. Harakeh, S. L. Waslander, and K. Dietmayer, “A review and
+comparative study on probabilistic object detection in autonomous driv-
+ing,” IEEE Transactions on Intelligent Transportation Systems, vol. 23,
+no. 8, pp. 9961–9980, Aug. 2022.
+[24] H. V. Roberts, “Probabilistic prediction,” Journal of the American
+Statistical Association, vol. 60, no. 309, pp. 50–62, Mar. 1965.
+[25] T. Gneiting, “Editorial: Probabilistic forecasting,” Journal of the Royal
+Statistical Society Series A: Statistics in Society, vol. 171, no. 2, pp.
+319–321, Apr. 2008.
+[26] R. Buizza, “The value of probabilistic prediction,” Atmospheric Science
+Letters, vol. 9, no. 2, pp. 36–42, 2008.
+[27] T. Gneiting and M. Katzfuss, “Probabilistic forecasting,” Annual Review
+of Statistics and Its Application, vol. 1, no. 1, pp. 125–151, 2014.
+[28] T. Gneiting and A. E. Raftery, “Strictly proper scoring rules, prediction,
+and estimation,” Journal of the American Statistical Association, vol.
+102, no. 477, pp. 359–378, Mar. 2007.
+[29] H. Heffes, “The effect of erroneous models on the kalman filter
+response,” IEEE Transactions on Automatic Control, vol. 11, no. 3, pp.
+541–543, Jul. 1966.
+[30] S. Sangsuk-Iam and T. Bullock, “Analysis of discrete-time kalman filter-
+ing under incorrect noise covariances,” IEEE Transactions on Automatic
+Control, vol. 35, no. 12, pp. 1304–1309, Dec. 1990.
+[31] Q. Ge, T. Shao, Z. Duan, and C. Wen, “Performance analysis of the
+kalman filter with mismatched noise covariances,” IEEE Transactions
+on Automatic Control, vol. 61, no. 12, pp. 4014–4019, Dec. 2016.
+[32] S. Wei and J. C. Spall, “Uncertainty quantification for the extended
+and the deterministic-gain kalman filters,” in 2022 American Control
+Conference (ACC), Jun. 2022, pp. 2341–2346.
+[33] F. Aliev and L. Ozbek, “Evaluation of convergence rate in the central
+limit theorem for the kalman filter,” IEEE Transactions on Automatic
+Control, vol. 44, no. 10, pp. 1905–1909, Oct. 1999.
+[34] M. Abdar, F. Pourpanah, S. Hussain, D. Rezazadegan, L. Liu,
+M. Ghavamzadeh, P. Fieguth, X. Cao, A. Khosravi, U. R. Acharya,
+V. Makarenkov, and S. Nahavandi, “A review of uncertainty quan-
+tification in deep learning: Techniques, applications and challenges,”
+Information Fusion, vol. 76, pp. 243–297, Dec. 2021.
+
+16
+[35] J. Bravo, T. Alamo, M. Gegúndez, and D. Marín, “Combined stochastic
+and deterministic interval predictor for time-varying systems,” in 2015
+23rd Mediterranean Conference on Control and Automation (MED), Jun.
+2015, pp. 833–839.
+[36] A. D. Carnerero, D. R. Ramirez, and T. Alamo, “Probabilistic inter-
+val predictor based on dissimilarity functions,” IEEE Transactions on
+Automatic Control, vol. 67, no. 12, pp. 6842–6849, Dec. 2022.
+[37] V. Mirasierra, M. Mammarella, F. Dabbene, and T. Alamo, “Prediction
+error quantification through probabilistic scaling,” IEEE Control Systems
+Letters, vol. 6, pp. 1118–1123, 2022.
+[38] M. A. Chappell, A. R. Groves, B. Whitcher, and M. W. Woolrich,
+“Variational bayesian inference for a nonlinear forward model,” IEEE
+Transactions on Signal Processing, vol. 57, no. 1, pp. 223–236, Jan.
+2009.
+[39] J. Daunizeau, K. J. Friston, and S. J. Kiebel, “Variational bayesian
+identification and prediction of stochastic nonlinear dynamic causal
+models,” Physica D: Nonlinear Phenomena, vol. 238, no. 21, pp. 2089–
+2118, Nov. 2009.
+[40] Vá. Smidl and A. Quinn, “Variational bayesian filtering,” IEEE Transac-
+tions on Signal Processing, vol. 56, no. 10, pp. 5020–5030, Oct. 2008.
+[41] H. Li, D. Medina, J. Vilà-Valls, and P. Closas, “Robust variational-based
+kalman filter for outlier rejection with correlated measurements,” IEEE
+Transactions on Signal Processing, vol. 69, pp. 357–369, 2021.
+[42] P. Djuric, J. Kotecha, J. Zhang, Y. Huang, T. Ghirmai, M. Bugallo,
+and J. Miguez, “Particle filtering,” IEEE Signal Processing Magazine,
+vol. 20, no. 5, pp. 19–38, Sep. 2003.
+[43] A. Doucet and A. M. Johansen, “A tutorial on particle filtering and
+smoothing: Fifteen years later,” Handbook of nonlinear filtering, vol. 12,
+no. 656-704, p. 3, 2009.
+[44] M. S. Arulampalam, S. Maskell, N. Gordon, and T. Clapp, “A tutorial
+on particle filters for online nonlinear/non-gaussian bayesian tracking,”
+IEEE Transactions on signal processing, vol. 50, no. 2, pp. 174–188,
+2002.
+[45] F. Gustafsson, “Particle filter theory and practice with positioning ap-
+plications,” IEEE Aerospace and Electronic Systems Magazine, vol. 25,
+no. 7, pp. 53–82, 2010.
+[46] K. P. Wabersich, L. Hewing, A. Carron, and M. N. Zeilinger, “Proba-
+bilistic model predictive safety certification for learning-based control,”
+IEEE Transactions on Automatic Control, vol. 67, no. 1, pp. 176–188,
+Jan. 2022.
+[47] D. Landgraf, A. Völz, F. Berkel, K. Schmidt, T. Specker, and
+K. Graichen, “Probabilistic prediction methods for nonlinear systems
+with application to stochastic model predictive control,” Annual Reviews
+in Control, vol. 56, p. 100905, Jan. 2023.
+[48] A. P. Dawid and M. Musio, “Theory and applications of proper scoring
+rules,” METRON, vol. 72, no. 2, pp. 169–183, Aug. 2014.
+[49] S. P. Adam, S.-A. N. Alexandropoulos, P. M. Pardalos, and M. N.
+Vrahatis, “No free lunch theorem: A review,” in Approximation and
+Optimization : Algorithms, Complexity and Applications, ser. Springer
+Optimization and Its Applications, I. C. Demetriou and P. M. Pardalos,
+Eds.
+Cham: Springer International Publishing, 2019, pp. 57–82.
+Tao Xu (S’22) received the B.S. degree in the School of Mathematical
+Sciences from Shanghai Jiao Tong University (SJTU), Shanghai, China.
+He is currently working toward the Ph.D. degree with the Department of
+Automation, SJTU. His research interests mainly include differential game,
+prediction and learning, optimization and control in stochastic dynamical
+system.
+Jianping He (SM’19) is currently an associate professor in the Department of
+Automation at Shanghai Jiao Tong University. He received the Ph.D. degree in
+control science and engineering from Zhejiang University, Hangzhou, China,
+in 2013, and had been a research fellow in the Department of Electrical and
+Computer Engineering at University of Victoria, Canada, from Dec. 2013
+to Mar. 2017. His research interests mainly include the distributed learning,
+control and optimization, security and privacy in network systems.
+Dr. He serves as an Associate Editor for IEEE Tran. Control of Network
+Systems, IEEE Open Journal of Vehicular Technology, and KSII Trans.
+Internet and Information Systems. He was also a Guest Editor of IEEE TAC,
+International Journal of Robust and Nonlinear Control, etc. He was the winner
+of Outstanding Thesis Award, Chinese Association of Automation, 2015. He
+received the best paper award from IEEE WCSP’17, the best conference paper
+award from IEEE PESGM’17, and was a finalist for the best student paper
+award from IEEE ICCA’17, and the finalist best conference paper award from
+IEEE VTC20-FALL.

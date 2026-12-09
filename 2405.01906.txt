@@ -1,0 +1,320 @@
+TITLE: Instance-Conditioned Adaptation for Large-scale Generalization of Neural Routing Solver
+ARXIV: 2405.01906
+COMMENT: accepted by IEEE Transactions on Intelligent Transportation Systems
+JOURNAL_REF: IEEE Transactions on Intelligent Transportation Systems, 2026
+============================================================
+Content selection saved. Describe the issue below:
+
+## Instance-Conditioned Adaptation for Large-scale Generalization of Neural Routing Solver
+
+In modern intelligent transportation systems (ITS), particularly in freight transportation and logistics, real-time route planning is crucial. It presents unique challenges driven by high uncertainty in service requests, where the number of service customers can vary drastically, ranging from hundreds to thousands. Existing neural methods struggle to maintain performance under such significant variations, which severely limits their practical applicability. To address this crucial shortcoming, this work proposes a novel Instance-Conditioned Adaptation Model (ICAM) designed for better large-scale generalization. In particular, we design a simple yet efficient instance-conditioned adaptation function that adjusts the policy based on the specific geometry and density of the current traffic scenario to improve model adaptability with minimal computational overhead. Furthermore, we propose a powerful yet low-complexity instance-conditioned adaptation module to generate better solutions for instances across various scales. Extensive experiments on synthetic, benchmark, and real-world instances demonstrate that ICAM can consistently achieve promising generalization performance across four widely studied large-scale route planning scenarios. Notably, our proposed method delivers high-quality solutions with remarkably fast inference speed, providing a scalable and efficient solution for real-time intelligent transportation operations. Our code is available at https://github.com/CIAM-Group/ICAM.
+
+## I Introduction
+
+As a fundamental component of route planning, the Vehicle Routing Problem (VRP) plays a crucial role in Intelligent Transportation Systems (ITS), where the solution quality directly affects the transportation cost and service efficiency [1, 2, 3, 4], specifically in freight transportation and logistics. The route planning in real-world ITS faces unique challenges driven by the high uncertainty in service requests. A practical ITS algorithm must deliver high-quality performance in real-time across various scenarios. However, efficiently solving VRPs is a challenging task due to their NP-hard nature. Over the past few decades, extensive metaheuristics, such as LKH3 [5] and HGS [6], have been proposed to address different VRP variants. In particular, Memetic Algorithms (MAs) have proven to be a representative and powerful class of metaheuristics [7, 8, 9]. For example, advanced MAs have been developed to tackle complex VRPs, such as soft-clustered and hard-clustered VRP [10, 11]. Although these heuristics have shown promising results for specific problems, their designs heavily rely on expert knowledge and a deep understanding of each problem. Moreover, as the problem scale grows, the search space expands exponentially, making it increasingly challenging for traditional metaheuristics to balance solution quality and computational efficiency. These limitations greatly hinder the practical application of classical heuristic algorithms in time-sensitive ITS applications.
+
+Over the past few years, different neural routing solvers have been explored [12, 13, 14, 15, 16, 17]. Compared to leading heuristics, learning-based methods can significantly reduce reliance on handcrafted rules while maintaining competitive solution quality. These neural models learn to solve problems directly from data, offering distinct advantages when expert knowledge is unavailable or expensive to acquire. Among them, constructive neural models incrementally build complete solutions from partial ones for a given instance without iterative search, and they usually have a faster runtime compared to traditional metaheuristics, making them a desirable choice for tackling real-world problems. Existing mainstream constructive neural models can be divided into two categories: supervised learning (SL)-based [18, 19] and reinforcement learning (RL)-based ones [20, 21, 22, 23, 24]. The SL-based method requires a large number of problem instances with labels (i.e., near-optimal solutions) as training data. However, obtaining sufficient near-optimal solutions for complex problems is computationally expensive, which impedes practicality. In contrast, RL-based methods can learn neural models by repeatedly interacting with the environment without any labeled data. While current RL-based constructive methods perform well on small-scale instances (e.g., 100-node instances), they struggle to generate reasonably good solutions for instances with much larger scales typical of real-world logistics. This work focuses on label-free RL methods, aiming to address the limitations of large-scale generalization and provide a scalable and efficient solution for real-time intelligent transportation operations.
+
+To address the crucial limitation of RL-based methods on large-scale generalization, two different types of attempts have been explored. The first one is to perform an extra search procedure on model inference to improve the quality of solutions over greedy generation [25, 26]. However, this approach typically requires expert-designed search strategies and can be time-consuming when dealing with large-scale problems. The second approach is to train the model on instances of varying scales [27, 28, 29]. However, learning cross-scale features effectively for better generalization performance remains a key challenge for RL-based neural routing solvers.
+
+As shown in Figure 1, with different numbers of nodes, the geometric structures of two instances and their optimal solutions are quite different, which could provide valuable information for the solvers. The instance-specific information (e.g., node-to-node distances) has also been leveraged by different RL-based methods, as shown in Table I. However, regarding the information incorporation strategy, existing methods either simply utilize the node-to-node distances to bias the output score in the decoding phase [30, 31, 32] or refine the information via a complex policy [33, 34]. Although these methods improve the model’s convergence efficiency and final performance, they cannot truly capture instance-specific features according to the changes in geometric structures. Therefore, they still struggle to achieve a satisfying generalization performance, especially for large-scale instances.
+
+The embedding includes node embedding and context embedding. In FER, the information is used to refine node embeddings via an extra network, and SCA and Meta-SAGE use the scale information to update context embedding. Unlike them, ICAM updates node embeddings by incorporating information into the attention calculations in the encoding phase.
+
+In Pointerformer, node-to-node distances are used in the attention calculation of the decoder but are not employed in the encoder.
+
+In this paper, we propose a powerful RL-based constructive method called Instance-Conditioned Adaptation Model (ICAM). When facing diverse geometric structures and patterns of instances across different scales, ICAM can effectively capture the instance-specific features (i.e., distance and scale) via the proposed instance-conditioned adaptation function. To make the model better aware of instance-specific information, we incorporate these features into the whole solution construction process (i.e., embedding, attention, and compatibility) via a powerful yet low-complexity instance-conditioned adaptation attention mechanism. Therefore, ICAM can directly generate promising solutions for instances across quite different scales, which improves the large-scale generalization performance for RL-based neural routing solvers. The key contributions of this paper can be summarized as follows:
+
+We design a simple yet efficient instance-conditioned adaptation function to adaptively incorporate the geometric structure of cross-scale instances with a small computational overhead.
+
+We systematically investigate the differences in incorporating information between various attention mechanisms, and then further develop a powerful yet low-complexity Adaptation Attention Free Module (AAFM) to explicitly capture instance-specific features during the solution construction process.
+
+Extensive experiments on synthetic, benchmark, and real-world instances demonstrate that ICAM achieves promising generalization performance across four widely studied routing problems (TSP, CVRP, ATSP, and CVRPTW) while maintaining remarkably fast inference speeds.
+
+The remainder of this paper is organized as follows. Section II reviews related methods for solving routing problems. Section III presents the details of the proposed ICAM. The experimental results for four different routing problems, along with detailed discussions, are presented in Section IV and Section V, respectively. Furthermore, we provide a comprehensive ablation study in Section VI. Finally, Section VII concludes our work and discusses future work.
+
+## II Related Work
+
+## II-A VRP in ITS
+
+The VRP serves as a key problem of modern ITS. Recent progress in ITS has demonstrated promising results of heuristic approaches for complex variants, including classic CVRP [37], Heterogeneous CVRP [38], Split and Deliver VRP [39], and Multi-Depot CVRP [40]. However, these methods often rely heavily on extensive expert knowledge, which significantly limits their broader applicability. On the other hand, learning-based routing solvers have been increasingly applied to address diverse ITS scenarios, such as CVRP [41], Electric CVRP [42], Capacitated Arc Routing [4], and VRP with Backhauls [43]. While these contributions have significantly advanced the handling of VRP with specific constraints, the challenge of robust large-scale generalization remains a critical bottleneck for deploying these neural solvers across varying ITS scenarios.
+
+## II-B Non-conditioned Neural Solvers
+
+Most neural routing solvers are trained on a fixed scale (e.g., 100 nodes). They usually perform well on instances with the scale trained on, but their performance could drop dramatically on instances with different scales [22, 44]. To mitigate the poor generalization performance, an extra search procedure is usually required to find a better solution. Some widely used search methods include beam search [45, 26], Monte Carlo tree search (MCTS) [46, 47, 48], and active search [21, 25]. However, these procedures are very time-consuming, can still perform poorly on instances with significantly different scales, and may require expert-designed strategies for specific problems (e.g., MCTS for TSP). Recently, some methods simplify large-scale VRPs through decomposition policies [49, 50, 51, 52, 53, 54, 55]. Although these methods possess good generalization abilities, they typically rely on well-designed divide-and-conquer policies and overlook the dependency between stages, which makes model design challenging and heavily dependent on expert knowledge. In contrast, our constructive solver relies minimally on domain knowledge.
+
+## II-C Varying-scale Training in Neural Solvers
+
+Training the neural solver directly on instances with different scales is another popular method to improve its generalization performance. Expanding the training scale can bring a broader range of cross-scale data. Training using these data enables the model to learn more scale-independent features, thereby achieving better large-scale generalization performance. This straightforward approach can be traced back to [18] and [27], which try to train the model on instances with varying scales to improve solving performance. Subsequently, a series of works have been developed to utilize the varying-scale training scheme to improve the generalization performance of their own neural solvers [56, 28, 36, 29, 32]. However, current RL-based models also face the challenge of efficiently capturing cross-scale features from varying-scale training data, which severely hinders their generalization ability on large-scale problems. Similar to the varying-scale training scheme, a few SL-based neural routing solvers learn to construct partial solutions with various scales during training and achieve a good generalization performance [57, 58]. Nevertheless, in real-world applications, it could be very difficult to obtain high-quality labeled solutions for SL-based model training. To address this, some recent works utilize model-based search techniques to generate high-quality pseudo-labels [59]. While this realizes effective SL-like training, designing advanced search strategies often requires significant domain knowledge, which introduces an additional computational cost to the training process. In contrast, our RL-based method learns directly from interactions without external labels and effectively captures cross-scale features, enabling ICAM to achieve promising generalization on instances of varying scales.
+
+## II-D Information-conditioned Neural Solvers
+
+Recently, several studies have shown that incorporating auxiliary information (e.g., the distance between each pair of nodes for VRPs) can facilitate model training and enhance solving performance. In [35], the scale-related feature is added to the context embedding of the decoder to make the model scale-aware during the decoding phase. [31], [30] and [32] use the distance to bias the output score in the decoding phase, thereby guiding the model toward more efficient exploration. Especially, [34] employ a local policy network to catch distance knowledge and integrate it into the compatibility calculation, and in [33], the distance-related feature is utilized to refine node embeddings to improve the model exploration. None of them incorporates the information into the whole neural solution construction process and fails to achieve satisfactory generalization performance on large-scale instances. Other recent studies employ distance-based search space reduction strategies [60, 61]. While reducing the computational difficulty via distance-based search space reduction, manually restricting the search space increases the risk of the model becoming trapped in local optima. Our method avoids this by retaining global awareness via soft attention biases.
+
+By systematically analyzing the existing works, we find that the following two aspects are very important for neural solvers to obtain better generalization performance:
+
+Instance-Conditioned Information: Given that routing instances exhibit diverse geometric structures and patterns across different scales, effectively capturing instance-specific features is crucial for achieving robust generalization performance.
+
+Varying-Scale Training: Training the neural solver on instances of varying scales facilitates the learning of more scale-independent features, thereby improving large-scale generalization performance.
+
+Unlike many existing baselines, ICAM effectively leverages the synergy between instance-conditioned information and varying-scale training. It achieves superior large-scale generalization performance through a streamlined, constructive architecture. ICAM does not rely on complex multi-stage designs, expensive labeled data, or risk-prone search space restrictions, while still maintaining fast inference runtime to construct high-quality solutions. These characteristics meet critical and urgent requirements in freight transportation and logistics.
+
+## III Instance-Conditioned Adaptation
+
+In this section, we detail our proposed ICAM for large-scale generalization. The core of ICAM is a novel instance-conditioned adaptation function, $f(N,d_{ij})$, designed to capture instance-specific scale and distance information. This function is deeply integrated into two key components of ICAM: 1) our proposed efficient Adaptation Attention Free Module (AAFM), which replaces traditional MHA, and 2) the compatibility calculation, which further enhances the solution quality by combining the model’s learned selection bias with the raw geometric bias of instances. Finally, we employ a three-stage varying-scale training strategy for the model. The following subsections will describe the design specifics of each component in sequence.
+
+## III-A Instance-Conditioned Adaptation Function
+
+In this work, we propose a straightforward yet efficient instance-conditioned adaptation function $f(N,d_{ij})$ to incorporate the instance-specific information into the neural model:
+
+where $N$ is the scale information (e.g., the total number of nodes), $d_{ij}$ represents the distance between node $i$ and node $j$, and $\alpha>0$ is the learnable parameter. From an ITS perspective, $f(N,d_{ij})$ serves as a dynamic traffic state adapter. Specifically, $N$ represents the fluctuation in real-world traffic demand (e.g., peak vs. off-peak periods), while $d_{ij}$ encodes the spatial distribution of service requests. This explicit conditioning allows ICAM to adaptively adjust its exploration strategy in response to varying traffic states. For the proposed $f(N,d_{ij})$, to enable the model to better perceive the underlying structural changes across varying-scale instances, we perform the following operations:
+
+The pair-wise distance $d_{ij}$ is the most direct instance-specific feature in routing problems. Our adaptation function is designed to yield a larger score for shorter distances, which is achieved by the negative sign in $f(N,d_{ij})$ and given adaptation weight $\alpha>0$.
+
+The scale $N$ is another crucial instance-specific feature as it directly reflects the node density. We use its logarithm (i.e., $\log_{2}N$) to enable the model to effectively perceive density changes and avoid extreme numerical values in large-scale instances.
+
+This only learnable parameter $\alpha$ allows the model to automatically learn the degree of adaptability across varying-scale instances with minimal extra time and memory overhead, enabling the model to maintain high efficiency when tackling large-scale instances.
+
+By incorporating $f(N,d_{ij})$ throughout the entire neural solution construction process (AAFM and Compatibility), the model is expected to be more aware of instance-specific information and, consequently, generate a better solution for each instance.
+
+## Less Is More
+
+To demonstrate the superiority of our proposed function $f(N,d_{ij})$, we report its performance on solving the TSP1000 instances using the seminal POMO model [44], and compare it with three typical information incorporation approaches: (1) Simple node-to-node distances [31, 32]; (2) Node-to-node distances with a bias coefficient $\alpha$ introduced [30]; and (3) An extra local policy as adopted in [34]. We incorporate four different incorporation approaches into all attention calculations (see Equation 13) in both the encoder and decoder, respectively. Moreover, we also combine them with the compatibility calculation in the decoder [34, 32]. Note that we train all models solely on 100-node instances with $100$ epochs. At each epoch, we process $1,000$ batches of instances, each with a batch size of $bs=64$, for all models. The remaining model parameters are consistent with those of the original POMO model.
+
+As shown in Table II, these impressive results highlight the effectiveness of our proposed function $f(N,d_{ij})$. Compared with other approaches, our proposed function can significantly improve the generalization of the original model with a very small time and memory overhead.
+
+## III-B Instance-Conditioned Adaptation Model
+
+In addition to the instance-conditioned adaptation function, the model structure is also crucial to achieve a promising generalization performance. Most existing models adopt the encoder-decoder structure, which is developed from Transformer [22, 34]. Without loss of generality, taking well-known POMO [44] as an example, this subsection briefly reviews the prevailing neural solution construction pipeline and discusses how to efficiently incorporate the instance-specific information.
+
+## Rethinking Attention Mechanism in Neural Routing Solvers
+
+Given an instance $S=\{\mathbf{s}_{i}\}_{i=1}^{N}$, $\mathbf{s}_{i}$ represents the features of each node (e.g., the coordinates of each city in TSPs). These features are transformed into initial embeddings $H^{(0)}=(\mathbf{h}_{1}^{(0)},\ldots,\mathbf{h}_{N}^{(0)})$ via a linear projection. The initial embeddings pass through $L$ attention layers to get node embeddings $H^{(L)}=(\mathbf{h}_{1}^{(L)},\ldots,\mathbf{h}_{N}^{(L)})$. The attention layer consists of a Multi-Head Attention (MHA) sub-layer [62] and a Feed-Forward (FF) sub-layer. During the decoding process, POMO model generates a solution in an autoregressive manner. For the example of TSP, in the $t$-step construction, the context embedding is composed of the first visited node embedding and the last visited node embedding, i.e., $\mathbf{h}_{(C)}^{t}=[\mathbf{h}_{\pi_{1}}^{(L)},\mathbf{h}_{\pi_{t-1}}^{(L)}]$. The new context embedding $\hat{\mathbf{h}}_{(C)}^{t}$ is then obtained via the MHA operation on $\mathbf{h}_{(C)}^{t}$ and $H^{(L)}$. Finally, the model yields the selection probability for each unvisited node $p_{\boldsymbol{\theta}}(\pi_{t}=i\mid S,\pi_{1:t-1})$ by calculating compatibility on $\hat{\mathbf{h}}_{(C)}^{t}$ and $H^{(L)}$.
+
+From the above description, MHA operation is the core component of Transformer-like routing solvers. In the self-attention mode, MHA performs a scaled dot-product attention for each head. The self-attention calculation is written as
+
+where $X$ represents the input, $W^{Q}$, $W^{K}$ and $W^{V}$ are three learning matrices, and $d_{k}$ is the dimension for $K$. In a Transformer-based routing solver, the MHA incurs primary memory usage and computational cost. Additionally, the MHA calculation is not suitable for capturing the relationship between nodes. It cannot directly take advantage of the pair-wise distances between nodes.
+
+## Adaptation Attention Free Module
+
+As shown in Figure 2, the proposed ICAM is also developed from the encoder-decoder structure, we remove all high-complexity MHA operations in both the encoder and decoder, and replace them with the proposed novel module, named Adaptation Attention Free Module (AAFM). As shown in Figure 3, AAFM is based on the AFT-full operation [63], which offers more excellent speed and memory efficiency than MHA. The proposed AAFM can be expressed as
+
+where $Q,K,V$ are also separately obtained via Equation 2, $\sigma$ represents Sigmoid function, $\odot$ represents the element-wise product, $A=\{\mathbf{a}_{ij}\}$, $\forall i,j\in 1,\ldots,N$ denotes the pair-wise adaptation bias computed by our adaptation function $f(N,d_{ij})$ in Equation 1. The detailed calculation of AAFM is shown in Figure 4.
+
+We motivate this design choice by highlighting the limitations of the standard MHA, namely its inability to explicitly learn relative position biases and its high computational complexity, especially for large-scale instances. In contrast, the proposed AAFM can explicitly capture relative position biases via the designed adaptation function $f(N,d_{ij})$ (as the bias matrix $A$). By injecting the scale and distance information into AAFM, it can generate more informative node representations $H^{(L)}$ and current state $\hat{\mathbf{h}}_{(C)}^{t}$, which inherently reflect the unique geometric structure of each instance (as shown in Figure 6). Furthermore, AAFM exhibits lower computational overhead than MHA, resulting in lower complexity and a faster inference time. For a detailed discussion of the comparison of AAFM and MHA, please refer to Section V-A.
+
+## Compatibility with Adaptation Bias
+
+To further improve the solving performance, we integrate $f(N,d_{ij})$ into the compatibility calculation [30, 34]. The new compatibility $u^{t}_{i}$ can be expressed as
+
+where $\xi$ is the clipping parameter, $\hat{\mathbf{h}}_{(C)}^{t}$ and $\mathbf{h}_{i}^{(L)}$ are calculated via AAFM instead of MHA. $a_{t-1,i}$ represents the adaptation bias between each remaining node and the current node. Note that in the AAFM of the decoder, the node masking state in the current step $t$ is added to $A$ additionally.
+
+By incorporating the adaptation function $a_{t-1,i}$ into the compatibility calculation, we provide effective guidance for making final decisions. This design allows the policy to fully combine two distinct sources of bias: (1) the learned selection bias from the model itself, and (2) the explicit geometric bias $a_{t-1,i}$ provided by the instance itself, which indicates spatially favorable nodes. Through the proposed compatibility calculation with adaptation bias, ICAM can make more informative node selections, which is especially critical for large-scale instances.
+
+This dual-integration strategy is validated by our ablation study, as shown in Appendix B. The results clearly show that applying the function in both modules (AAFM+CAB) achieves significantly better performance than applying it in only one. All learnable biases $\alpha$ are simply trained end‑to‑end together with all other model parameters. We provide the convergence curves of learnable bias $\alpha$ throughout the training process for different problems in Appendix A.
+
+Finally, the probability of generating a complete solution $\mathbf{\pi}$ for instance $X$ is calculated as
+
+## III-C Varying-scale Training
+
+To enable the model to be aware of the scale information better and simultaneously learn various pair-wise biases of training instances at different scales, we develop a three-stage training scheme to enable the proposed ICAM to incorporate instance-conditioned information more effectively. Note that to ensure a fair comparison with baseline models, we additionally conduct an ablation study about comparison under consistent varying-scale training settings. For experimental results and analysis, please refer to Appendix B-A. The detailed settings of our three-stage training scheme are as follows:
+
+## Stage 1: Warming-up on Small-scale Instances
+
+We employ a warm-up procedure in the first stage. Initially, the model is trained for several epochs on small-scale instances. For example, we use a total of $256,000$ randomly generated TSP100 instances for each epoch in the first stage to train the model for 100 epochs. A warm-up training can make the model more stable in the subsequent varying-scale training.
+
+## Stage 2: Learning on Varying-scale Instances
+
+In the second stage, we train the model on varying-scale instances for much longer epochs. For each batch, the scale $N$ is randomly sampled from the discrete uniform distribution Unif([$100$,$500$]) for all problems. Considering GPU memory constraints, we decrease the batch size with the scale increases. ICAM is trained by the REINFORCE [64] algorithm, and the loss function (denoted as $\mathcal{L}_{\mathrm{POMO}}$) used in the first and second stages is the same as in POMO [44]. The gradient ascent with an approximation of the loss function can be written as
+
+where $R\left(\pi^{i}\mid S_{m}\right)$ represents the total reward (e.g., the negative value of tour length) of instance $S_{m}$ given a specific solution $\pi^{i}$. Equation 10 is a baseline as adopted in [44].
+
+## Stage 3: Top-$k$ Elite Training
+
+Under the POMO structure, $N$ trajectories are constructed in parallel for each instance during training. In the third stage, we want the model to focus more on the best $k$ trajectories among all $N$ trajectories. To achieve this, we design a new loss $\mathcal{L}_{\mathrm{Top}}$, $\mathcal{L}_{\mathrm{Top}}$ only focus on the $k$ best trajectories out of $N$ trajectories, and its gradient ascent can be expressed as
+
+We combine $\mathcal{L}_{\mathrm{Top}}$ with $\mathcal{L}_{\mathrm{POMO}}$ as the joint loss in the training of the third stage, i.e.,
+
+where $\beta\in[0,1]$ is a coefficient balancing the original loss and the new loss.
+
+## IV Experiments
+
+In this section, we conduct a comprehensive comparison between ICAM and other classical and learning-based solvers using Traveling Salesman Problem (TSP), Capacitated Vehicle Routing Problem (CVRP), Asymmetric Traveling Salesman Problem (ATSP), and CVRP with Time Windows (CVRPTW) instances of different scales.
+
+## IV-A Relevance to Intelligent Transportation Systems
+
+The four VRP variants addressed in this study (TSP, CVRP, ATSP, and CVRPTW) serve as representative case studies within the ITS context, which represent diverse contingencies and emergency situations encountered in real-world transportation scenarios. Specifically, capacity limits and time windows simulate delivery fleets operating under finite cargo space and strict service-level agreements. Furthermore, the cost structures in TSP and ATSP capture varying urban topologies, where asymmetric costs reflect real-world restrictions such as one-way streets or unexpected road closures.
+
+## IV-B Experimental Setup
+
+## Problem Setting
+
+For all problems, the instances of training and testing are generated randomly. Specifically, we generate the instances with a setup as prescribed in [22] for TSPs and CVRPs, and we follow the data generation method in MatNet [65] for ATSP. For the test set, unless stated otherwise, we generate $10,000$ instances for the $100$-node case and $128$ instances for cases with larger scale. Specifically, for capacity settings in CVRP and CVRPTW, we follow the approach in [57, 58]. For CVRPTW, we use the problem setup provided by [66].
+
+## Model Architecture
+
+Our proposed function $f(N,d_{ij})$ and AAFM are adaptable to different models, depending on the specific problem. For TSPs, CVRPs, and CVRPTW, ICAM is developed from the well-known POMO model [44]. For CVRPTW, we make only minimal adjustments to our CVRP model for incorporating additional time-related information, which includes: (1) we augment the node input features to include the time window (i.e., earliest and latest arrival times) in addition to coordinates and demand, and (2) we add the end time of serving the current node to the decoder’s context embedding to account for the time constraint. Considering the specificity of ATSPs, we replace the backbone network with MatNet [65]. We remove all original attention calculations in POMO and MatNet (including both the encoder and decoder) and replace them with our proposed AAFM. Additionally, as shown in Equation 5, in the decoding phase, we modify the compatibility calculation by adding our adaptation function $f(N,d_{ij})$, following the approach in [34] and [30], so as to improve the model performance further. Notably, we retain our original adaptation function ($f(N,d_{ij})$) to all tested problems, which only incorporates distance and scale information. We observe that this function already provides a robust foundation for generalization, enabling the model to effectively handle large-scale CVRPTW instances.
+
+## Model Setting
+
+For all experiments, the embedding dimension is set to $128$, and the dimension of the feed-forward layer is set to $512$. We set the number of attention layers in the encoder to $12$ to generate better node embeddings11 1 For ATSP model, the 12-layer encoder represents two independent 6-layer encoders, following MatNet architecture [65].. For the ATSP model, we change the dimension of the input feature to $50$, i.e., the distance of the 50 nearest nodes to each node in both row and column elements. Further, these features are transformed into different initial embeddings via different 128-dimensional linear projections in a 6-layer row encoder and a 6-layer column encoder, respectively. The clipping parameter $\xi=50$ in Equation 5 for better training convergence [31]. We train and test all experiments using a single NVIDIA GeForce RTX 3090 GPU with 24GB of memory.
+
+## Training Setting
+
+For all models, we use Adam [67] as the optimizer, and the initial learning rate $\eta$ is set to $10^{-4}$. Every epoch, we process $1,000$ batches for all problems. For each instance, $N$ different solutions are always generated in parallel, following in [44]. The rest of the training settings are as follows:
+
+In the first stage of the process, we set different batch sizes for different problems due to memory constraints: $256$ for (A)TSP and $128$ for CVRP(TW). We use instances for a scale of $100$ to train corresponding models for $100$ epochs. Additionally, the capacity for CVRP(TW) instances is fixed at $50$.
+
+In the second stage, we optimize memory usage by adjusting batch sizes according to the changed scale. For (A)TSP, the batch size $bs=\left[160\times(\frac{100}{N})^{2}\right]$. In the case of CVRP(TW), the batch size $bs=\left[128\times(\frac{100}{N})^{2}\right]$. We train the TSP model for $2,200$ epochs and the CVRP(TW) model for $700$ epochs in this stage. For the ATSP model, the training duration is $100$ epochs attributed to the fast convergence. Furthermore, the capacity of each batch is consistently set by randomly sampling from Unif([$50$,$100$]) for CVRP(TW).
+
+In the last stage, we adjust the learning rate $\eta$ to $10^{-5}$ across all models to enhance model convergence and training stability. The parameter $\beta$ and $k$ are set to $0.1$ and $20$, respectively. The training period is standardized to $200$ epochs for all models, and other settings are consistent with the second stage.
+
+Note that for each problem, we use the same model on all scales and distributions. The detailed information about the hyperparameter settings can be found in Table III.
+
+All datasets are obtained from Omni_VRP[29] and contain 128 instances, and the runtime marked with an asterisk (*) is proportionally adjusted (128/1000) to match the size of our test datasets.
+
+## Baseline
+
+We compare ICAM with the following methods:
+
+Classical Solver: Concorde [68], LKH3 [5], HGS [6] and OR-Tools [69]. These methods provide nearly optimal solutions for all problem instances, allowing us to establish optimality gaps for all learning-based methods.
+
+Constructive Neural Solvers: POMO[44], MatNet[65], ELG[34], Pointerformer [31], Omni_VRP [29], BQ [58], LEHD [57], MVMoE [66], ReLD [70], and MTPOMO [71]. As ICAM is a constructive neural solver, these baselines represent the state of the art in this category, which we aim to improve upon, particularly in terms of large-scale generalization. Notably, POMO and MatNet serve as the backbones for our ICAM models, making it crucial to include them in the comparison despite their poor performance.
+
+Two-stage Neural Solvers: Att-GCN+MCTS [46], DIMES [47], SO [51], DIFUSCO [48], H-TSP [50], T2T [72] and GLOP [52]. This group represents an alternative paradigm for solving large-scale routing problems, often by combining learning with a well-designed decomposition or search strategy. Comparing our method with these methods shows that the constructive ICAM remains highly competitive with these more complex, multi-stage solvers.
+
+Instance fnl4461 cannot be solved due to the OOM issue.
+
+## Metrics and Inference
+
+We use objective values, optimality gaps, and total inference times to evaluate each method. Specifically, the optimality gap measures the discrepancy between the solutions generated by learning and non-learning methods and the optimal solutions, which are obtained using LKH3 for all problems. Note that times for classical solvers, which run on a single CPU, and for learning-based methods, which utilize GPUs, are inherently different. Therefore, these times should not be directly compared.
+
+For most neural solvers, we directly execute the source code provided by the authors using default settings. Note that the results marked with an asterisk (*) are directly obtained from the corresponding papers. For TSPs and CVRPs, following [44], we report three types of results: using a single trajectory, the best result from multiple trajectories, and results derived from instance augmentation. For ATSPs, we remove instance augmentation and report only the best result from multiple trajectories using a greedy strategy, rather than the sampled ones adopted by MatNet.
+
+## IV-C Performance Evaluation
+
+## Results on VRPs with Scale $\leq 1,000$
+
+The experimental results with uniform distribution and scale $\leq 1,000$ are reported in Table IV. Our method stands out for consistently delivering superior inference performance, complemented by remarkably fast inference times, across various problem instances. Although it cannot surpass Att-GCN+MCTS on TSP100, POMO on CVRP100, MatNet on ATSP100, and ReLD on CVRPTW100, the time it consumes is significantly less, such as MatNet requires over an hour compared to our $7$s. On TSP1000 instances, our model impressively reduces the optimality gap to less than 3% in just $2$ seconds. When switching to a multi-greedy strategy, the optimality gap further narrows to 1.9% in $30$ seconds. With the instance augmentation, ICAM can achieve the optimality gap of 1.58% in less than $4$ minutes. To the best of our knowledge, for instances with up to $1,000$ nodes, ICAM shows state-of-the-art generalization performance among all RL-based constructive methods in the four different tested problems. The comprehensive results demonstrate that ICAM can consistently generate highly efficient solutions for various route planning scenarios in real-time, which can directly translate to improved service efficiency and reduced energy consumption in modern ITS.
+
+## Results on Cross-distribution VRP Instances
+
+We use the TSP/CVRP$1,000$ datasets with rotation and explosion distributions to evaluate the cross-distribution performance of ICAM. As shown in Table V, ICAM can still achieve the best performance on specific distribution instances and the fastest speed of all comparable models. These results confirm that the same adaptation function $f(N,d_{ij})$ can perform well across problem instances with different distributions. Our experiments on two non-uniform distributions serve as a critical case study for diverse city topologies, verifying ICAM’s robustness in adapting to varying geographical layouts, ensuring reliable deployment across diverse transportation networks.
+
+## Results on Benchmark Dataset
+
+We further evaluate the performance using well-known benchmark datasets from TSPLIB [73] with scale $\leq 5000$ (see Table VI), CVRPLIB Set-X [74] with scale $\leq 1000$ (see Table VII), and Set-XXL [75] with scale $\in[3000,7000]$ (see Table VIII). In TSPLIB datasets, although ICAM exhibits marginally inferior performance compared to SL-based models (i.e., BQ and LEHD) with scale $\leq 2000$, it demonstrates superior solution quality in larger-scale instances exceeding $2000$ nodes, which better reflect real-world scenarios. In Set-X and Set-XXL benchmarks, ICAM consistently outperforms all baseline models across instances with scale $\in[100,7000]$. These results further highlight the robust generalization capability of ICAM.
+
+## Applicability to Real-World Systems
+
+Following the experimental protocols in recent ITS studies [76, 77, 4], we conduct a comprehensive case study using real-world road networks derived from the OpenStreetMap (OSM) platform [78]. Specifically, we employ the dataset provided by [79] and select eight representative cities (Beijing, Chicago, London, Melbourne, Seoul, Sydney, Tokyo, Toronto) across four continents (Asia, Europe, North America, and Oceania) to ensure diverse urban layout structures.
+
+Following the methodology outlined in [79], we have randomly sampled subgraphs to generate datasets with 100 and 500 customer locations (128 instances per dataset). To better reflect practical logistics conditions, we focus on the more realistic CVRP. Node demands and vehicle capacities are set according to the standard configurations described in [57]. As illustrated in Figure 5, the acquired real-world data exhibits typical distribution characteristics that differ significantly from synthetic uniform data, providing a meaningful testbed for real-world applicability.
+
+In this experiment, we have compared ICAM with mainstream RL-based constructive solvers. All models are trained exclusively on synthetic uniformly distributed instances and are not fine-tuned on any real-world problem. Near-optimal solutions obtained by the HGS heuristic [6] are served as references for calculating optimality gaps. The results presented in Table IX demonstrate that ICAM can better address the distribution shift from synthetic Euclidean spaces to real-world road network distances without any retraining, and significantly outperform other learning-based methods. Notably, ICAM delivers high-quality solutions with extremely fast inference speeds, making it a highly scalable solution for real-time intelligent transportation systems. These results demonstrate ICAM’s strong adaptability and its potential for deployment in practical ITS.
+
+## V Discussions
+
+## V-A AAFM vs. MHA
+
+In language modeling, the relation (e.g., semantic difference) between two tokens is difficult to represent directly by position bias $w_{i,j}$. However, in routing problems, the relation between two nodes can be directly represented by only the distance information computed from the node coordinates, just as a traditional heuristic solver (e.g., LKH3 [5]) can solve a specific instance by only inputting the distance-based adjacency matrix. In classic neural vehicle routing solvers using MHA, e.g., POMO[44], the relation between two nodes is computed by mapping the node coordinates into a high-dimensional hidden space. In short, MHA cannot directly take advantage of the pair-wise distances between nodes. However, explicit relative position information is valuable for achieving better performance for routing problems.
+
+To investigate the effectiveness of AAFM compared to MHA in information integration, we train a new ICAM that replaces AAFM with the standard MHA, denoted as ICAM-MHA. ICAM-MHA is trained in exactly the same settings, including three-stage training, the adaptation function, and hyperparameters. The only difference between the two models is the attention mechanism. Considering the special design of MHA, the way that we integrate the adaptation bias matrix $A$ with Self-Attention in MHA can be expressed as
+
+As shown in Table X, ICAM-MHA also has good large-scale generalization performance. This result again demonstrates the effectiveness of the proposed adaptation function and three-stage training scheme. In addition, we can observe that replacing MHA with AAFM can further improve performance while significantly reducing running time. The advantages of ICAM over ICAM-MHA become more significant as the problem scale increases. The good scalability performance of ICAM may stem from the ability of AAFM to integrate instance-conditioned information more efficiently.
+
+## V-B Comparison with Learning-enhanced Metaheuristic
+
+To further demonstrate the performance of ICAM, we compared ICAM against a representative learning-enhanced metaheuristic GANCP [80], using its provided default settings. Since the efficacy of GANCP relies on the consistency between training and testing distributions, we utilize the CVRPLib Set-X benchmark [74] for evaluation. This benchmark aligns with the instance generation rules used to train GANCP, thereby ensuring a fair comparison. We report the best objective value selected from the 5 candidate solutions generated by population-based GANCP.
+
+The results presented in Table XI demonstrate that ICAM consistently outperforms GANCP across all scale ranges, achieving a lower average overall optimality gap (4.28% vs. 5.69%). Notably, ICAM is orders of magnitude faster, requiring only 0.6 seconds on average, compared to 20.5 seconds for GANCP.
+
+## V-C Further Improvement of Solutions
+
+To further explore the performance limits of our model, we apply a 2-opt local search to refine the solutions generated by ICAM (specifically the ICAM aug$\times$8 version), following a common practice in neural routing solvers [48, 72]. We set the maximum number of iterations to 1000 to ensure that the local search had sufficient opportunity to converge.
+
+As presented in Table XII, with the aid of 2-opt, ICAM achieves better solutions (e.g., reducing the gap from 1.581% to 1.327% on TSP1000). Notably, we also observe that the 2-opt search approach typically stops within $100$ iterations (i.e., it already converged), even when allowed up to $1000$ iterations, which suggests that the initial greedy-decoded solutions are already of high quality and leave limited room for simple local refinement. Even when augmented with 2‑opt, ICAM remains orders of magnitude faster than LKH3 (e.g., 4 minutes versus 8.2 hours for TSP1000).
+
+These results further validate the robustness of ICAM. It delivers high-quality solutions quickly and can be flexibly combined with lightweight local search to provide better solutions with a small computational overhead.
+
+## V-D Capturing Instance-specific Features
+
+Given the diverse variations in patterns and geometric structures across different scales, we argue that instance-conditioned adaptation is crucial for improving the generalization of RL-based neural routing solvers. While various approaches have been explored for integrating auxiliary information, current RL-based methods still struggle to achieve a satisfying generalization performance, especially for large-scale instances. The RL-based models generally adopt a heavy encoder and light decoder structure, where the quality of node embeddings generated by the encoder plays a pivotal role in overall performance. Given the diverse geometric structures and patterns of instances across different scales, we argue that the ability of node embeddings to adaptively capture instance-specific features across varying-scale instances is crucial for improving generalization performance.
+
+To verify whether the node embeddings can effectively capture instance-specific features, we calculate the correlation between pair-wise node features using the cosine similarity between node embeddings generated by the encoder. The cosine similarity calculation is defined as:
+
+where $e_{i}$ and $e_{j}$ represent the embeddings generated by the encoder of node $i$ and node $j$, respectively, $dim$ is the embedding dimension, $\epsilon$ is a small value to avoid division by zero ($\epsilon=1e-8$ in this work). It is easy to check the range of $\mathrm{Similarity}(e_{i},e_{j})$ is $[-1,1]$. A similarity value $1$ means the two compared embeddings are exactly the same, a value $-1$ means they are in the opposite direction. Once we have this similarity matrix for embeddings, we can compare it with the distance matrix of nodes to check whether they share similar patterns. For an easy visualization comparison, we can calculate the inverse distance matrix with the component $\hat{d}_{ij}=\max_{i,j}{d_{ij}}-d_{ij}$ and further normalize the whole matrix to the range $[-1,1]$ via $\hat{d}_{ij}=2\cdot\frac{\hat{d}_{ij}}{\max_{i,j}{\hat{d}_{ij}}}-1$, where a value $\hat{d}_{ij}=1$ means node $i$ and node $i$ are at exactly the same location, and $\hat{d}_{ij}=-1$ means they are far away from each other. In this way, if the node embeddings can successfully capture instance-specific features, their similarity matrix should exhibit some similar patterns to the normalized inverse distance matrix.
+
+We conduct a case study on TSP to demonstrate the instance-conditioned adaptation ability of different models, as shown in Figure 6. According to the results, the representative RL-based models (i.e., ELG and POMO) all fail to effectively capture instance-specific features in their node embeddings. On the other hand, our proposed ICAM can generate instance-conditioned node embeddings, of which the embedding correlation matrix shares similar patterns with the original distance matrix. These results clearly demonstrate that ICAM can successfully capture instance-specific features in its embeddings, leading to its promising generalization.
+
+## V-E Complexity Analysis
+
+As shown in Table XIII, we report the model size, memory usage per instance, and total inference time for different RL-based constructive models. We report the complexity of the model under adopting the multi-greedy strategy. For GPU memory, we report the average GPU memory usage per instance of each method for each problem. Due to our 12-layer encoder, we have more parameters than POMO and ELG. However, since the heavy encoder is only called once for solution construction, our ICAM method achieves the lowest memory usage and the fastest inference time for all TSPs.
+
+## VI Ablation Study
+
+In this section, we conduct a detailed ablation study and analysis to demonstrate the effectiveness and robustness of ICAM, mainly including:
+
+Comparison under consistent training setting (see Appendix B-A);
+
+Effects of different components of adaptation function (see Appendix B-B);
+
+Effects of adaptation function applied to different modules (see Appendix B-C);
+
+Effects of different stages (see Appendix B-D);
+
+Effects of deeper encoder (see Appendix B-E);
+
+The performance of POMO-Adaptation (see Appendix B-F);
+
+Please note that, unless stated otherwise, the results presented in the ablation study reflect the best result from multiple trajectories. We do not employ instance augmentation in the ablation study, and the performance of TSP instances is used as the primary criterion for evaluation.
+
+## VII Conclusion
+
+In this work, we have proposed a novel ICAM to improve large-scale generalization for RL-based neural routing solvers. We design a simple yet efficient instance-conditioned adaptation function to significantly improve the generalization performance of existing models with a small time and memory overhead. Further, the instance-conditioned information is more effectively incorporated into the whole neural solution construction process via a powerful yet low-complexity AAFM and the new compatibility calculation. The experimental results on various TSP, CVRP, and ATSP instances show that ICAM achieves promising generalization abilities compared to other representative methods.
+
+In the future, we aim to develop more efficient inference strategies for ICAM, such as employing it as a repair operator within existing local search frameworks or developing more efficient instance augmentation techniques. We also plan to extend its applicability to routing problems with complex constraints by integrating more instance-conditioned information in $f(N,d_{ij})$, and non-routing problems by extending the definition of the adaptation function beyond geometric distance to capture domain-specific constraints, all while maintaining good performance.
+
+## References
+
+This is the supplementary material for “Instance-Conditioned Adaptation for Large-scale Generalization of Neural Routing Solver”.
+
+## Appendix A Convergence curves of learnable biases
+
+Our proposed adaptation function is differentiable and forms part of both the AAFM and the subsequent compatibility module in the model. Its learnable parameters are simply trained end‑to‑end together with all other model parameters. In this work, we initialize the parameter to $1.0$ and use the gradient-based Adam optimizer to train all the model parameters (including the parameter of the adaptation function) for all experiments.
+
+The convergence curves of learnable bias $\alpha$ throughout the training process for TSP and CVRP are shown in Figure 7. According to the result, the parameter will converge to different values for different encoder and decoder layers.
+
+## Appendix B Detailed Ablation Study
+
+## B-A Comparison under Consistent Training Settings
+
+To improve the ability to be aware of scale, we implement a varying-scale training scheme. To ensure a fair comparison with baseline models, we conduct the consistent varying-scale training with 200 epochs (VST200) for both our proposed ICAM as well as the representative RL-based POMO and ELG models. The SL-based LEHD and BQ are not included in this experiment since it is difficult to obtain high-quality solutions for a large number of instances up to 500 nodes. As shown in Table XIV, our proposed varying-scale training (VST) method can also significantly improve the generalization performance of POMO and ELG. For example, ELG-VST200 can obtain a $6.9\%$ optimality gap on TSP1000 while the gap is $11.588\%$ for the original ELG. However, it should be emphasized that our proposed ICAM can achieve a better generalization after only $20$ epochs of varying-scale training. Given the substantial variations in patterns and geometric structures across different-scale routing instances, we argue that this stems from a better instance-conditioned adaptation of ICAM. These experimental results and analyses can be found in Section V-D.
+
+## B-B Effects of Different Components of Adaptation Function
+
+In our adaptation function, except for the fundamental scale and pair-wise distance information, we additionally impose a learnable parameter. To better illustrate the effectiveness of this function, we conduct ablation experiments for the components, and the experimental results are shown in Table XV. The results show that both a learnable parameter $\alpha$ and scale $N$ can significantly improve the model performance.
+
+## B-C Effects of Adaptation Function Applied to Different Modules
+
+Given that we apply the adaptation function to both the AAFM and the subsequent compatibility calculation, we conduct three different experiments to validate the efficacy of this function. The data presented in Table XVI indicates a notable enhancement in the solving performance across various scales when instance-conditioned information is integrated into the model. This improvement emphasizes the importance of including detailed, fine-grained information in the model. It also highlights the critical role of explicit instance-conditioned information in improving the adaptability and generalization capabilities of RL-based models. In particular, the incorporation of richer instance-conditioned information allows the model to more effectively comprehend and address the challenges, especially in the context of large-scale problems.
+
+## B-D Effects of Different Stages
+
+Our training is divided into three different stages, each contributing significantly to the overall effectiveness. The performance improvements achieved at each stage are detailed in Table XVII. After the first stage, which uses only short training epochs, the model performs outstandingly with small-scale instances but underperforms when dealing with large-scale instances. After the second stage, there is a marked improvement in the ability to solve large-scale instances. By the end of the final stage, the overall performance is further improved. Notably, in our ICAM, the capability to tackle small-scale instances is not affected despite the instance scales varying during the training.
+
+## B-E Effects of Deeper Encoder
+
+We conduct an ablation study of ICAM with 6 and 12 layers, respectively. From these results in Table XVIII, we can see that a deeper encoder structure helps the model perform better in larger-scale instances. The ICAM-6L can already obtain promising results with fewer parameters. Furthermore, ICAM-12L can outperform ICAM-6L on large-scale instances. Due to our 12-layer encoder, ICAM-12L has more parameters than ICAM-6L. However, since the heavy encoder is only called once for the solution construction process, there is no obvious time difference between the models with 12-layer and 6-layer encoder.
+
+## B-F The Performance of POMO-Adaptation
+
+We conduct an ablation study on the three-stage training for POMO equipped with our proposed adaption function. According to Table XIX, the adaption function and three-stage training scheme can significantly improve the generalization performance of POMO on large-scale problem instances. However, ICAM still performs better than POMO-Adaptation, both in terms of inference time and solution lengths.
+
+## Appendix C Applicability to Real-world Systems
+
+To further validate the effectiveness of ICAM in real-world systems, we have conducted a comprehensive case study using real-world road networks obtained from the OpenStreetMap (OSM) platform. We provide a visualization of instances sampled from different real-world cities in Figure 8. For more analysis and experimental results, please refer to Section IV-C.
+
+## Appendix D Capturing Instance-specific Features
+
+We conduct a case study on TSP to demonstrate the instance-conditioned adaptation ability for different models, where the results are shown in Figure 9. According to the results, the representative RL-based models (i.e., ELG and POMO) all fail to effectively capture instance-specific features in their node embeddings. On the other hand, our proposed ICAM can generate instance-conditioned node embeddings, of which the embedding correlation matrix shares similar patterns with the original distance matrix. These results clearly show that ICAM can successfully capture instance-specific features in its embeddings, which leads to its promising generalization performance. For more details, please see Section V-D.

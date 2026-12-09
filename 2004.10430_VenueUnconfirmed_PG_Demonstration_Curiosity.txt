@@ -1,0 +1,816 @@
+Policy Gradient from Demonstration and Curiosity
+Jie Chen∗
+Interactive Entertainment Group
+Tencent
+Shenzhen, China
+jeremyjchen@tencent.com
+Wenjun Xu
+Robotics Research Center
+Pengcheng Laboratory
+Shenzhen, China
+xuwj@pcl.ac.cn
+Abstract
+With reinforcement learning, an agent could learn complex behaviors from high-
+level abstractions of the task. However, exploration and reward shaping remained
+challenging for existing methods, especially in scenarios where the extrinsic feed-
+back was sparse. Expert demonstrations have been investigated to solve these
+difﬁculties, but a tremendous number of high-quality demonstrations were usually
+required. In this work, an integrated policy gradient algorithm was proposed to
+boost exploration and facilitate intrinsic reward learning from only limited number
+of demonstrations. We achieved this by reformulating the original reward function
+with two additional terms, where the ﬁrst term measured the Jensen-Shannon diver-
+gence between current policy and the expert’s demonstrations, and the second term
+estimated the agent’s uncertainty about the environment. The presented algorithm
+was evaluated by a range of simulated tasks with sparse extrinsic reward signals,
+where only one single demonstrated trajectory was provided to each task. Supe-
+rior exploration efﬁciency and high average return were demonstrated in all tasks.
+Furthermore, it was found that the agent could imitate the expert’s behavior and
+meanwhile sustain high return.
+1
+Introduction
+Over the last decade, reinforcement learning (RL) [22] has achieved impressive success in various
+applications. Based on experiences collected through interaction with the environment, an agent
+learned a decision making strategy by means of trial and error. Mnih et al., 2015 [25] trained an
+agent with Deep Q Networks (DQN) to play Atari games and achieved professional human level
+performance across a set of 49 games. In 2016, by incorporating human knowledge, Monte-Carlo
+Tree Search (MCTS), and self-play, Silver et al., [19] built the very ﬁrst agent, AlphaGo, to defeat a
+professional human Go player. Recently, with the help of large-scale distributed training infrastructure,
+reinforcement learning has been applied to real-time strategy multiplayer video games, which were
+thought to be very challenging due to issues like long time horizons, partially observable environment,
+and high-dimensional state and action spaces. The OpenAI Five (Berner et al., 2019) defeated the
+Dota 2 world champion in 2019 [3]. Vinyals et al., 2019 proposed the AlphaStar agent to master the
+game of StarCraft II and was rated at Grandmaster level [14].
+Alongside the tremendous success of reinforcement learning, exploration [12] and reward shaping [21]
+remained challenging for existing algorithms. The agent struggled to learn especially when the
+extrinsic reward signals were sparse or the exploration spaces were huge. Recently, reinforcement
+learning from demonstration has attracted intensive research interest as a promising way to address
+these problems, however, existing algorithms usually required a tremendous number of high-quality
+∗Jie Chen received his Ph.D degree from The University of Hong Kong in 2017, and worked as a postdoctoral
+research fellow in Harvard University. Currently, he is a senior researcher in Tencent.
+Preprint. Under review.
+arXiv:2004.10430v2  [cs.LG]  9 Jun 2020
+
+demonstrations or included a human expert in the learning loop, which were often difﬁcult or
+unavailable.
+To this end, an integrated algorithm has been proposed in this work, named Policy Gradient from
+Demonstration and Curiosity (PGfDC), with the aim of facilitating exploration boosting and intrinsic
+reward learning from limited number of demonstrations in scenarios where the extrinsic reward signals
+were extremely sparse. The intuition behind PGfDC was: during interaction with the environment,
+when the extrinsic reward signals were sparse or even absent, an agent should imitate the demonstrated
+behaviors, when it got struggled in states where neither extrinsic reward nor demonstration data
+were available, an agent should attempt to explore novel states to minimize its uncertainty about the
+environment. After sufﬁcient number of iterations, the agent could explore the environment on its
+own.
+To facilitate PGfDC, the original extrinsic reward function was reformulated by two additional terms
+which were derived from demonstration and curiosity, respectively. The demonstration term was
+established by computing the Jensen-Shannon divergence [10] between the agent’s current policy
+and that of the expert. The concept of occupancy measure was introduced to approximate the policy
+divergence, by measuring the difference between self-generated data and the expert demonstration. To
+estimate the curiosity term, a neural network has been implemented to embed the agent’s observations
+and predict the consequences of its actions, uncertainties about the environment were measured to
+represent the curiosity reward. PGfDC was supposed to leverage expert demonstration and curiosity
+information to: (1) Reduce required number of demonstrations. (2) Improve exploration efﬁciency.
+(3) Imitate the expert and meanwhile achieve high return. These properties were desired by and could
+beneﬁt real-world applications, for instance, human robot interaction, autonomous driving, and game
+AI. Furthermore, PGfDC was compatible with most policy gradient algorithms, e.g., Proximal Policy
+Optimization (PPO) [18] and Trust Region Policy Optimization (TRPO) [17].In this work, PGfDC
+was evaluated on a range of grid world environments, where the original extrinsic reward signals
+were all extremely sparse.
+2
+Related work
+Curiosity driven exploration. Various work focused on using curiosity to boost learning. Pathak et
+al., 2017 [15] designed an intrinsic curiosity module (ICM) by formulating curiosity reward as the
+uncertainty in an agent’s ability to predict the consequence of its action. ICM improved exploration
+efﬁciency in scenarios where extrinsic reward signals were scarse or even absent. Burda et al., 2018
+performed a large-scale study of purely curiosity-driven learning across 54 standard benchmark
+environments [6]. However, purely curiosity-driven learning might sometimes become infeasible or
+dangerous in real-world settings. For example, in autonomous driving and human robot interaction,
+unexpected movements might occur and lead to catastrophe.
+Reinforcement learning from demonstration. Expert demonstrations have been introduced to
+guide the learning process. Hester et al., 2017 proposed the Deep Q-learning from Demonstrations
+(DQfD) and stored the demonstrations in experience replay buffer [23]. In Silver et al., 2016 [19],
+demonstration data was used to pre-train the policy network. Although reinforcement learning from
+demonstration had the potential to relieve exploration dilemma in sparse reward scenarios, existing
+algorithms tended to require a tremendous number of high-quality data but often failed to fully
+leverage the value of the demonstrations.
+Inverse reinforcement learning. Inverse reinforcement learning (IRL) and inverse optimal control
+(IOC) have provided a set of algorithms to directly learn the reward functions from demonstrations,
+as in Ng et al., 2000 [13], Abbeel et al., 2004 [16], Ziebart et al., 2008 [27], and Finn et al., 2016 [7].
+However, it was difﬁcult to make an IRL algorithm effective since: (1) IRL asked for a number of
+high-quality expert demonstrations. (2) IRL was inherently underdeﬁned as different reward functions
+might result in similar behaviors.
+Reward learning from preference. A large amount of work have been conducted on reinforcement
+learning from human preferences or ratings. Christiano et al., 2017 explored learning objectives
+deﬁned in terms of human preferences between pairs of trajectory segments, and demonstrated the
+effectiveness of the method on Atari games and simulated robot locomotion without access to the
+extrinsic reward signals [9]. In Ibarz et al., 2018 [1], expert demonstrations and trajectory preferences
+were combined, where a reward function was learned from the preferences and the demonstrations
+2
+
+were used by a DQfD algorithm. However, preference learning might get struggled when encountered
+with tasks where qualiﬁed experts were not available. Moreover, the number and the quality of
+preferences required by an agent grew with the complexity of environments, making the learning
+process inefﬁcient and sometimes even intractable.
+3
+Preliminaries
+3.1
+Markov decision process
+In this work, the problems considered were under the standard Markov Decision Process (MDP)
+setting. An MDP was formalized by the tuple: ⟨S, A, r, p0, T, γ⟩, where S and A represented for
+the state space and action space, r = r(s, a, s′) was the reward function, p0 was the probability
+distribution of the initial state, T = T(s′|s, a) denoted the transition function of the environment,
+and γ ∈(0, 1) was the discount factor. An agent interacted with the environment over time based
+on policy π(a|s), mapping state to action probability. At time step t, the agent received st from the
+state space S, selected at from the action space A according to π(at|st), transitioned to the next state
+st+1 based on T = T(st+1|st, at), and received a scalar reward signal rt = r(st, at, st+1). The
+discounted return was Rt = P∞
+k=0 γkrt+k, and expectation of Rt was usually evaluated to reﬂect
+performance of the policy π:
+J(π) = Eπ[r(s, a, s′)] = E(s0,a0,s1,a1,s2,...)[Rt]
+(1)
+where (s0, a0, s1, a1, s2, ...) was a trajectory generated from interaction with the environment.
+Correspondingly, the value function could be deﬁned as Vπ(s) = Eπ[Rt|st = s], the ac-
+tion value function was Qπ(s, a) = Eπ[Rt|st = s, at = a], and the advantage function was
+Aπ(s, a) = Qπ(s, a) −Vπ(s). The objective of RL algorithms was to discover the optimal policy
+that can maximize the expectation of discounted return Eπ[Rt].
+3.2
+Policy gradient
+Unlike value-based reinforcement learning, the policy gradient methods directly modelled and
+optimized the policy πθ(a|s) parameterized by θ. And the learning objective was deﬁned as:
+J(πθ) = Eπθ[r(s, a, s′)] =
+X
+s∈S
+dπθ(s)Vπθ(s) =
+X
+s∈S
+dπθ(s)
+X
+a∈A
+πθ(a|s)Qπθ(s, a)
+where J(πθ) could be used to measure the performance of policy πθ(a|s), where dπθ(s) represented
+the stationary distribution of Markov chain for πθ(a|s). According to the policy gradient theorem:
+∇θJ(πθ) =
+X
+s∈S
+dπθ(s)
+X
+a∈A
+∇θπθ(a|s)Qπθ(s, a) = Eπθ[∇θlogπθ(a|s)Qπθ(s, a)]
+where θ could be optimized via gradient ascent. To solve ∇θJ(πθ), Qπθ(s, a) should be com-
+puted. Normally, Qπθ(s, a) could be approximated with methods like Monte-Carlo estimation
+(REINFORCE), Temporal-Difference learning, or with an auxiliary critic model (actor-critic policy
+gradient). Furthermore, to reduce variance, the advantage function Aπθ(s, a) was introduced to
+substitute Qπθ(s, a), and hence, ∇θJ(πθ) = Eπθ[∇θlogπθ(a|s)Aπθ(s, a)].
+4
+Methodology
+With the widespread use and advances of RL, the signiﬁcance and difﬁculty of exploration and
+reward design have been highlighted. In real-world scenarios, the extrinsic reward signal was usually
+extremely sparse and hard to be reshaped, which affected the exploration efﬁciency. Introducing
+demonstrations or curiosity has proven to be effective in sparse reward settings. The demonstrations
+were often exploited in the following ways: (1) Store in the experience replay buffer. (2) Pre-train the
+policy network. (3) Infer an intrinsic reward function. Curiosity was deployed to encourage the agent
+to explore novel states or perform actions to reduce its uncertainty about the environment dynamics.
+In this work, to fully leverage demonstration data and curiosity, the above two ideas were combined
+to formulate a new policy gradient method which was boosted from both demonstration and curiosity
+(PGfDC). PGfDC was supposed to outperform existing methods since: (1) It required limited number
+3
+
+Figure 1: Workﬂow of the PGfDC algorithm.
+of demonstrations. (2) It could guarantee superior exploration efﬁciency. (3) It could imitate the
+expert and meanwhile achieve high return, which was desired in areas like human robot interaction,
+autonomous driving, and game AI.
+The overall workﬂow of the proposed PGfDC algorithm was shown in Figure. 1. There were two
+sub-modules, namely the normal RL module and the intrinsic reward learner. For the reinforcement
+learning module, the agent interacted with the environment and received reward signals estimated by
+the current reward function erk:
+erk = re + λdrk
+d + λcrk
+c
+(2)
+where re was the original extrinsic reward function of the environment, rk
+d represented the intrinsic
+reward function learned from demonstrations at the kth iteration, rk
+c was the intrinsic reward function
+learned from curiosity at the kth iteration, and λd and λc were the corresponding weighting coefﬁ-
+cients. The collected interaction data was stored as ⟨s, a, r, s′⟩, and was sent to the intrinsic reward
+learner. Within the intrinsic reward learner, the discriminator network was updated with pre-stored
+expert demonstrations and the interaction data, and the curiosity network was simultaneously opti-
+mized with gradients computed from the collected interaction data. Then the reward function was
+updated to erk+1. The intrinsic reward learner could work synchronously or asynchronously [11] with
+the standard reinforcement learning module. Details of PGfDC were summarized in the appendix.
+4.1
+Policy gradient from demonstration and curiosity
+4.1.1
+Reward learning from demonstration
+Reinforcement learning from demonstration has proved to be an efﬁcient and intuitive way of
+transferring expert’s knowledge and preference to the agent. The agent could either infer a reward
+function from the demonstrations as in inverse reinforcement learning, or boost its exploration
+through a pre-trained policy. However, existing methods usually asked for a tremendous number
+of high-quality demonstration data while failed to fully leverage the data. To address these issues,
+the demonstrations were used to formulate an additional penalty term to the original learning
+objective in this work, measuring the Jensen-Shannon divergence between the current policy πθ(a|s)
+and the demonstrations. Speciﬁcally, suppose the provided demonstrations were expressed as
+DE = ⟨τ0, τ1, ..., τN⟩, where τi = ⟨(si
+0, ai
+0), (si
+1, ai
+1), ..., (si
+T , ai
+T )⟩, and DE was generated from an
+implicit expert policy πE. Then the reformulated learning objective was obtained:
+min
+θ
+L(πθ) = −J(πθ) + λdDJS(πθ, πE)
+(3)
+where λd ∈(0, 1) was the weighting coefﬁcient. It was impossible to directly estimate DJS(πθ, πE)
+as πE was unknown, thus the concept of occupancy measure was introduced to approximate
+DJS(πθ, πE).
+Deﬁnition 1. (Occupancy measure) Let ρπθ(s) : S →R denote the unnormalized distribution of
+state visitation by following policy πθ in the environment, ρπθ(s) = P∞
+t=0 γtP(st = s|πθ), then
+the unnormalized distribution of state-action pairs ρπθ(s, a) = ρπθ(s)πθ(a|s) was termed occupancy
+measure of policy πθ.
+According to Theorem 2 of (Syed et al., 2008 [24]), πθ was the only policy whose occupancy measure
+was ρπθ, given that ρπθ was the occupancy measure for πθ(a|s) =
+ρπθ (s,a)
+P
+a′ ρπθ (s,a′). Therefore, the
+4
+
+Figure 2: Reward learning from curiosity.
+Jensen-Shannon divergence between πθ and πE could be substituted by:
+DJS(πθ, πE) = DJS(ρπθ, ρπE)
+(4)
+Kang et al., 2018 [5] derived a lower bound for DJS(ρπθ, ρπE), which could be reformulated as:
+DJS(ρπθ, ρπE) ≥max
+w
+E(s,a)∼ρπE [log(Dw(s, a))] + E(s,a)∼ρπθ [1 −logDw(s, a)]
+(5)
+where Dw(s, a) : S × A →(0, 1), and w was the parameters. Actually, the right side of Equation
+(5) could be viewed as the learning objective of discriminator in Generative Adversarial Network
+(GAN), with πθ working as the generator. In order to train Dw(s, a), state-action pairs from ρπE
+were labeled as true, while the state-action pairs generated by ρπθ were labeled as false. Substitute
+Equation (5) into Equation (3), the following learning objective was obtained:
+min
+θ
+max
+w
+−J(πθ) + λd(E(s,a)∼ρπE [logDw(s, a)] + E(s,a)∼ρπθ [1 −logDw(s, a)])
+(6)
+which was equivalent to:
+min
+θ
+max
+w
+−Eπθ[r(s, a, s′)] + λdEπE[logDw(s, a)] + λdEπθ[1 −logDw(s, a)]
+(7)
+Furthermore, Equation (7) could be re-organized as:
+min
+θ
+max
+w
+−Eπθ[r(s, a, s′) + λd(logDw(s, a) −1)] + λdEπE[logDw(s, a)]
+(8)
+In Equation (8), the original reward function was reshaped by λd(logDw(s, a)−1), as the constant −1
+could be removed. Thus, based on Equation (1), provided with input tuple ⟨s, a, s′⟩, the demonstration
+reward was:
+rd(s, a, s′) = logDw(s, a)
+(9)
+4.1.2
+Reward learning from curiosity
+Following [15], curiosity in PGfDC consisted of three sub-modules: feature embedding Ge, inverse
+model Gi, and the forward model Gf. In Ge, the input state s ∈S was encoded as a feature vector
+F(s). Then the feature vectors of two consequent states, F(st) and F(st+1) were concatenated and
+fed into Gi to generate prediction for the action eat taken by the agent to move from st to st+1. Ge
+and Gi could be combined to formulate a joint model:
+Gei = Gei(eat|st, st+1, θei)
+(10)
+where θei was the network parameters and was optimized through minimizing Lei(eat, at). As discrete
+actions were used in this work, Lei could be cross-entropy. For the forward model Gf, feature vector
+F(st) and the corresponding action at were taken as the input to predict feature vector eF(st+1) of
+the state at next time step:
+Gf = Gf( eF(st+1)|F(st), at, θf)
+(11)
+where the network parameters θf were optimized by minimizing the mean squared loss function
+Lf( eF(st+1), F(st+1)) = 1
+2∥eF(st+1) −F(st+1)∥2
+2. In this work, θei and θf were jointly updated
+and the loss functions Lei and Lf were combined and formulated as:
+min
+θei,θf Lcuriosity = (1 −β)Lei + βLf
+(12)
+5
+
+(a)
+(b)
+(c)
+Figure 3: Experiment environments. (a) 14 × 14 −GridWorld. (b) 14 × 14 −KeyWorld. (c)
+4 −RoomMaze.
+where β was the controlling weighting factor and β ∈(0, 1). The training data was collected while
+the agent was interacting with the environment and was stored in the tuple ⟨st, at, st+1⟩. Lf was
+used to calculate the curiosity reward, and a transformation function ez−1
+ez+1 was applied to Lf to scale
+it to the range of [0, 1]. Therefore, given the input tuple ⟨s, a, s′⟩, the curiosity reward was:
+rc(s, a, s′) = eLf ( e
+F (s′),F (s′)) −1
+eLf ( e
+F (s′),F (s′)) + 1
+(13)
+Figure. 2 illustrated the workﬂow of the curiosity reward module.
+5
+Experimental Evaluation
+In this section, performance of the proposed PGfDC algorithm was experimentally evaluated on the
+following aspects: (1) Given limited number of demonstrations, could PGfDC guarantee superior
+exploration efﬁciency? (2) Considering the extremely sparse extrinsic reward of environments, could
+PGfDC guarantee high return at convergence? (3) Given demonstrations from the expert, could
+PGfDC imitate the expert’s behavioral preference and meanwhile achieve high empirical return?
+5.1
+Environment settings
+In order to comprehensively investigate performance of the proposed algorithm, three variants of the
+grid world environment have been designed and implemented [8]: (1) An empty grid world with the
+size of 14 × 14, where the agent was required to reach for the terminal state (14 × 14 −GridWorld,
+Figure. 3(a)). (2) A grid world environment of the size 14 × 14, where the agent had to pick up a
+key ﬁrst, and then open a door with the key to reach for the terminal state (14 × 14 −KeyWorld,
+Figure. 3(b)). (3) A grid world maze composed of four connected rooms, where each of the room has
+the size of 8 × 8, the agent was required to navigate through the rooms and reach for the terminal
+state (4 −RoomMaze, Figure. 3(c)). For all of the three environments, a sparse extrinsic reward
+was given when the agent reached the terminal state:
+re = 1 −0.9
+nt
+Nmax
+(14)
+where nt was the number of time steps taken by the agent, and Nmax denoted the maximum number
+of time steps. For each environment, only one single demonstrated trajectory was provided to the
+agent: τ = {st, at}T
+t=0, and the PGfDC algorithm was compared with four baselines: (1) A human
+expert. (2) Policy trained with Advantage Actor Critic (A2C) [2]. (3) Policy learned with Proximal
+Policy Optimization (PPO). (4) A random policy. In the following subsections, implementation
+details of PGfDC were brieﬂy overviewed, including the policy network, the discriminator, and the
+curiosity.
+6
+
+(a)
+(b)
+(c)
+Figure 4: Learning curves of PGfDC against baselines. (a) 14 × 14 −GridWorld. (b) 14 × 14 −
+KeyWorld. (c) 4 −RoomMaze.
+(a)
+(b)
+(c)
+Figure 5: Learning curves of PGfDC with and without demonstration information [15]. (a) 14 ×
+14 −GridWorld. (b) 14 × 14 −KeyWorld. (c) 4 −RoomMaze.
+5.2
+Network architectures
+5.2.1
+Policy network
+A2C, PPO, and PGfDC shared the same policy network architecture, where the input state st
+was passed through three consecutive convolution layers, with ﬁlter numbers of 16, 32, and 64,
+respectively, and the kernel size was 2 × 2. A rectiﬁed linear unit (RELU) was used after each
+convolution layer, and a max pooling operation with the size of 2 × 2 was deployed after the ﬁrst
+convolution layer. The output of the last convolution layer was ﬂattened to be fed into two separate
+fully connected layers to predict the action probability distribution and the value function, where
+each fully connected layer had the size of 64 and a Tanh activation function after it. To get the action
+probability distribution, another fully connected layer with size equivalent as that of the action space
+was implemented, followed by a softmax operation. On the other hand, an output layer with 1 hidden
+unit was used to predict the value function.
+5.2.2
+Discriminator network
+The input action at was passed through a 2-layer MLP with RELU activations and 16 and 8 hidden
+units correspondingly to obtain the action feature vector. The input state st was passed through a
+sequence of two convolution layers with ﬁlter numbers of 16 and 32, a RELU and a max pooling
+operation with size of 2 × 2 were deployed after each convolution layer. The output of the last
+convolution layer was ﬂattened and fed into a 2-layer MLP with RELU activations and 16 and 4
+hidden units correspondingly to obtain the state feature vector. The action feature vector and the state
+feature vector were concatenated and passed through a fully connected layer with size of 4, followed
+by a RELU. To predict the discriminator reward rd, an output layer with 1 hidden unit and a sigmoid
+activation function was used. Learning rate of the discriminator was set to be 10−3 for all of the three
+environments.
+7
+
+(a) Average return
+(b) Average discriminator score
+Figure 6: Evaluation results of the trained policies.
+5.2.3
+Curiosity network
+Adapted from [15], architecture of the curiosity network was illustrated in Figure. 2. The curiosity
+module was composed of three components: the feature embedding Ge, the inverse model Gi, and
+the forward model Gf. The feature embedding mapped the input states st and st+1 into feature
+vectors F(st) and F(st+1) with a sequence of four convolution layers with the same ﬁlter number
+of 16 and kernel size of 3 × 3, an ELU activation function was used after each convolution layer.
+The output of the last convolution layer was ﬂattened to generate a 32-dimensional feature vector.
+For the inverse model, F(st) and F(st+1) were concatenated and passed through a fully connected
+layer with RELU activation and 64 hidden units, followed by an output layer activated by the sigmoid
+function to predict the action. In the forward model, the embedded feature vector F(st) and action at
+were concatenated and fed into a fully connected layer with 128 hidden units and the RELU, followed
+by an output layer with 32 hidden units to predict the feature vector of st+1, eF(st+1). For all the
+environments, learning rate of the curiosity was set to be 10−3, and β was 10−2.
+5.3
+Experimental results
+Figure. 3 showed the three experimental environments, and the corresponding learning curves were
+depicted in Figure. 4. Only one single demonstrated trajectory was provided to the agent in each
+environment. The hyperparameters of PGfDC as well as other experimental details were summarized
+in the Appendix. Figure. 4(a) illustrated the learning curves of the environment 14×14−GridWorld.
+The proposed PGfDC algorithm started to converge after about 100 iterations, the PPO converged
+after approximately 360 iterations, while the A2C algorithm failed to converge within 460 iterations.
+Figure. 4(b) showed the learning curves in the environment 14 × 14 −KeyWorld, where PGfDC
+succeeded to converge at around 280th iteration, the PPO algorithm succeeded to converge after about
+380 iterations, while A2C still failed within 460 iterations. The learning curves for the environment
+4 −RoomMaze were provided in Figure. 4(c). In this task, the proposed PGfDC started to converge
+at 300th iteration approximately, however, neither PPO nor A2C converged within 460 iterations in
+this task. In addition, an ablation study has been performed by removing the demonstration reward
+term rd. Figure. 5 illustrated the comparison of PGfDC with and without demonstration information.
+Without demonstration, PGfDC degenerated to the method presented in [15]. In all the tasks, PGfDC
+with demonstration outperformed the one without demonstration.
+Evaluation of the learned policies was performed using 10 different random seeds, and for each seed,
+the average return was computed with 10 independent rollout episodes. The evaluation results were
+shown in Figure. 6(a). In all of the three experiments, the proposed PGfDC algorithm achieved higher
+returns compared with A2C and PPO. Speciﬁcally, the average returns of PGfDC were 0.820, 0.962,
+and 0.963 for the environments 14×14−GridWorld, 14×14−KeyWorld, and 4−RoomMaze,
+respectively. In the 4 −RoomMaze environment, neither A2C nor PPO succeeded. A2C achieved
+0.154 on average, while the average return of PPO was 0.293.
+8
+
+The abovementioned experimental evaluations have validated that: (1) Given one single demonstrated
+trajectory, the proposed PGfDC algorithm succeeded to converge at much higher exploration efﬁciency
+compared with A2C and PPO in all three environments. (2) Considering the extremely sparse extrinsic
+reward of the tasks, PGfDC successfully achieved higher average return against A2C and PPO in all
+of the tasks. In order to investigate the third aspect of the proposed algorithm, which was: provided
+with demonstrations from the expert, could PGfDC imitate the expert’s behavior while achieve high
+return at the same time, the 14 × 14 −GridWorld environment was used as the testbed.
+Two independent and distinct demonstrated trajectories were provided to the agent separately to
+facilitate two independent experimental runs, and thus two discriminators have been learned with
+the demonstrations to determine whether the input sample came from the expert or not (based on
+Equation (5)). The experimental results were shown in Figure. 6(b), and the average discriminator
+score, Eπθ[Dw(s, a)], was calculated to reﬂect the similarity between expert and the policy. Again,
+the evaluations were performed using 10 different random seeds, and for each seed, the average
+discriminator score was computed with 10 independent rollout episodes. Provided with demonstration-
+1, PGfDC achieved 0.859 on average. As comparison, the discriminator scored the expert for 0.910,
+while A2C and PPO only received 0.121 and 0.137, respectively, given that the random policy
+achieved an average discriminator score of 0.135. With demonstration-2, the proposed PGfDC
+algorithm achieved an average score of 0.550, the expert’s average score was 0.586, while A2C, PPO
+and the random policy received 0.162, 0.156, and 0.194, respectively. Therefore, the experimental
+results have validated that the proposed algorithm had the potential of imitating expert and meanwhile
+achieving considerably high return.
+6
+Conclusion
+Alongside the development of reinforcement learning algorithms, reward shaping and exploration
+remained challenging for existing methods. An agent might struggle to discover useful information,
+especially when interacting with environment where the extrinsic feedback was sparse. An integrated
+algorithm has been developed in this work, the PGfDC, with the purpose to boost exploration
+and facilitate intrinsic reward learning in sparse reward scenarios from only limited number of
+demonstrations. In PGfDC, the original reward function was reformulated by two additional terms, rd
+and rc, where rd was the intrinsic reward learned from demonstrations with a discriminator network,
+and rc represented the intrinsic reward signal derived from curiosity. To comprehensively evaluate
+the performance of PGfDC, three grid world-like environments have been designed, where the
+original extrinsic reward was extremely sparse. For each environment, only one single demonstrated
+trajectory was provided. The experimental results validated that: (1) Provided with limited number of
+demonstrations, PGfDC could guarantee superior exploration efﬁciency. (2) PGfDC could achieve
+high return in sparse reward scenarios. (3) PGfDC could imitate the expert’s behavioral preference
+and meanwhile achieve high empirical return. Details of the implementation were given. And in
+theory, PGfDC was compatible with most policy gradient algorithms. Future work would be focused
+on extending PGfDC to real-world applications, e.g., computer games and human robot interaction.
+References
+[1] Ibarz B, Leike J, Pohlen T, and et al. Reward learning from human preferences and demonstrations in atari.
+Advances in neural information processing systems, pages 8011–8023, 2018.
+[2] Mohammad Babaeizadeh, Iuri Frosio, Stephen Tyree, Jason Clemons, and Jan Kautz. Reinforcement
+learning through asynchronous advantage actor-critic on a gpu. arXiv preprint arXiv:1611.06256, 2016.
+[3] Berner, Christopher, and et al. Dota 2 with large scale deep reinforcement learning. arXiv preprint arXiv,
+1912.06680, 2019.
+[4] Christopher Berner, Greg Brockman, Brooke Chan, Vicki Cheung, Przemysław D˛ebiak, Christy Dennison,
+David Farhi, Quirin Fischer, Shariq Hashme, Chris Hesse, et al. Dota 2 with large scale deep reinforcement
+learning. arXiv preprint arXiv:1912.06680, 2019.
+[5] Kang Bingyi, Zequn Jie, and Jiashi Feng. Policy optimization with demonstrations. International
+Conference on Machine Learning, pages 2469–2478, 2018.
+[6] Yuri Burda, Harri Edwards, Deepak Pathak, Amos Storkey, Trevor Darrell, and Alexei A. Efros. Large-scale
+study of curiosity-driven learning. arXiv preprint arXiv, 1808.04355, 2018.
+9
+
+[7] Finn Chelsea, Sergey Levine, and Pieter Abbeel. Guided cost learning: Deep inverse optimal control via
+policy optimization. International conference on machine learning, pages 49–58, 2016.
+[8] Maxime Chevalier-Boisvert, Lucas Willems, and Suman Pal. Minimalistic gridworld environment for
+openai gym. https://github.com/maximecb/gym-minigrid, 2018.
+[9] Christiano, Paul F., and et al. Deep reinforcement learning from human preferences. Advances in Neural
+Information Processing Systems, pages 4299–4307, 2017.
+[10] Bent Fuglede and Flemming Topsoe. Jensen-shannon divergence and hilbert space embedding. Interna-
+tional Symposium on Information Theory, 2004. ISIT 2004. Proceedings., page 31, 2004.
+[11] Volodymyr Mnih, Adria Puigdomenech Badia, Mehdi Mirza, Alex Graves, Timothy Lillicrap, Tim
+Harley, David Silver, and Koray Kavukcuoglu. Asynchronous methods for deep reinforcement learning.
+International conference on machine learning, pages 1928–1937, 2016.
+[12] Ashvin Nair, Bob McGrew, Marcin Andrychowicz, Wojciech Zaremba, and Pieter Abbeel. Overcoming
+exploration in reinforcement learning with demonstrations. 2018 IEEE International Conference on
+Robotics and Automation (ICRA), pages 6292–6299, 2018.
+[13] Andrew Y. Ng and Stuart J. Russell. Algorithms for inverse reinforcement learning. International
+Conference on Machine Learning, 1:663–670, 2000.
+[14] Vinyals O, Babuschkin I, Czarnecki W M, and et al. Grandmaster level in starcraft ii using multi-agent
+reinforcement learning. Nature, 575(7782):350–354, 2019.
+[15] Deepak Pathak, Pulkit Agrawal, Alexei A. Efros, and Trevor Darrell. Curiosity-driven exploration by self-
+supervised prediction. Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition
+Workshops, pages 16–17, 2017.
+[16] Abbeel Pieter and Andrew Y. Ng. Apprenticeship learning via inverse reinforcement learning. Proceedings
+of the twenty-ﬁrst international conference on Machine learning, 1, 2004.
+[17] John Schulman, Sergey Levine, Pieter Abbeel, Michael Jordan, and Philipp Moritz. Trust region policy
+optimization. International conference on machine learning, pages 1889–1897, 2015.
+[18] John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. Proximal policy
+optimization algorithms. arXiv preprint arXiv:1707.06347, 2017.
+[19] David Silver, Aja Huang, and et al. Mastering the game of go with deep neural networks and tree search.
+Nature, 529.7587:484, 2016.
+[20] David Silver, Aja Huang, Chris J Maddison, Arthur Guez, Laurent Sifre, George Van Den Driessche, Julian
+Schrittwieser, Ioannis Antonoglou, Veda Panneershelvam, Marc Lanctot, et al. Mastering the game of go
+with deep neural networks and tree search. nature, 529(7587):484, 2016.
+[21] Avi Singh, Larry Yang, Kristian Hartikainen, Chelsea Finn, and Sergey Levine. End-to-end robotic
+reinforcement learning without reward engineering. arXiv preprint arXiv:1904.07854, 2019.
+[22] Richard S Sutton and Andrew G Barto. Reinforcement learning: An introduction. MIT press, 2018.
+[23] Hester T, Vecerik M, Pietquin O, and et al. Deep q-learning from demonstrations. Thirty-Second AAAI
+Conference on Artiﬁcial Intelligence, 2018.
+[24] Syed Umar, Michael Bowling, and Robert E. Schapire. Apprenticeship learning using linear programming.
+Proceedings of the 25th international conference on Machine learning, pages 1032–1039, 2008.
+[25] Mnih V, Kavukcuoglu K, Silver D, and et al. Human-level control through deep reinforcement learning.
+Nature, 518.7540:529–533, 2015.
+[26] Deheng Ye, Zhao Liu, Mingfei Sun, Bei Shi, Peilin Zhao, Hao Wu, Hongsheng Yu, Shaojie Yang, Xipeng
+Wu, Qingwei Guo, et al. Mastering complex control in moba games with deep reinforcement learning.
+arXiv preprint arXiv:1912.09729, 2019.
+[27] Brian D. Ziebart, Andrew Maas, J.Andrew Bagnell, and Anind K. Dey. Maximum entropy inverse
+reinforcement learning. Proceedings of the Twenty-Third AAAI Conference on Artiﬁcial Intelligence,
+8:1433–1438, 2008.
+10
+
+A
+Broader impact
+For real world sequential decision making problems, the proposed PGfDC algorithm has the potential to reduce
+the difﬁculty of exploration. For instance, the magnitude of states and actions involved in Go can reach to 10170
+and 10360 [20], while in the Multi-player Online Battle Arena (MOBA) game, Honor of Kings, the magnitude
+of states and actions involved in the 1v1 mode can reach to 10600 and 1018000. To train one single hero in the
+Honor of Kings, Ye et al., [26] used 48 NVIDIA P40 GPU cards and 18, 000 CPU cores, not to mention that the
+game has dozens of heroes in total. The presented PGfDC algorithm demonstrates the potential to reduce the
+overall training cost of applying reinforcement learning (RL) to such large scale games. Moreover, for physical
+systems like robots and autonomous vehicles, it is impossible to build thousands of duplicates to exhaustively
+explore the state and action spaces as in computer games, which prevents the widespread application of RL.
+The PGfDC algorithm may beneﬁt the deployment of RL to such areas. We have also experimentally validated
+that the proposed PGfDC algorithm can work properly with only limited number of demonstrations, which
+further paved its way to physical systems, where it is usually difﬁcult to collect a large number of high-quality
+demonstrations.
+On the other hand, the presented PGfDC algorithm shows the potential to reduce the burden of reward shaping.
+In many real world settings, the external reward signals are extremely sparse, which increases the difﬁculty of
+training a RL agent. Reward shaping becomes essential in such scenarios, since it can make the original reward
+signals dense and guide the agent to collect more effective training samples. For instance, the original feedback
+in Dota 2 is provided only at the end of the game as win, lose, or draw. In order to train a RL agent to play Dota
+2, Berner et al., [4] shaped the original reward function by introducing terms as hero death, health changed,
+lane assign, etc. However, it is non-trivial to do reward shaping, especially when the number of reward terms
+increases. The PGfDC algorithm serves as an alternative to automatically shape the original reward function
+with only limited number of demonstrations, which may save tremendous human efforts.
+11
+
+B
+Hyperparameters
+Table 1: Hyperparameters used by PGfDC
+PPO hyperparameters
+γ
+α
+λGAE
+αentropy
+αvalue
+clip
+λc
+λd
+S
+A
+Nmax
+0.99
+10−3
+0.95
+10−2
+0.5
+0.2
+10−3
+10−2
+R3×7×7
+R3
+192
+0.99
+10−3
+0.95
+10−2
+0.5
+0.2
+10−4
+10−3
+R3×7×7
+R5
+1960
+0.99
+10−3
+0.95
+10−2
+0.5
+0.2
+10−4
+10−3
+R3×7×7
+R3
+1536
+12
+
+C
+Synchronous PGfDC
+Algorithm 1 Synchronous PGfDC with PPO
+1: Initialize policy parameters θ0
+p, value function parameters φ0
+p, and clip ϵ
+2: Initialize discriminator parameters w0, curiosity parameters ⟨θ0
+ei, θ0
+f⟩
+3: Initialize experience replay buffer DG to store generated trajectories
+4: Load expert demonstrations DE, state-action pairs ⟨s, a⟩in DE were labeled as 1
+5: for k = 1, 2, . . . do
+6:
+for l = 1, 2, . . . do
+7:
+Collect set of trajectories Dl by running policy π(θl
+p) in the environment
+8:
+Compute state value estimates, eVπ(θl
+p)(st)
+9:
+Compute advantage estimates, eAπ(θlp)(st, at)
+10:
+Update θl
+p by minimizing the PPO-Clip objective:
+θl+1
+p
+= argmaxθ
+1
+|Dl|T
+X
+τ∈Dl
+T
+X
+t=0
+min[ πθ(st, at)
+πθl
+p(st, at)A
+πθlp(st, at), g⟨ϵ, A
+πθlp(st, at)⟩]
+(A.1)
+11:
+Update φl
+p by maximizing the mean-squared error:
+φl+1
+p
+= argminφ
+1
+|Dl|T
+X
+τ∈Dl
+T
+X
+t=0
+[Vφ(st) −eVπ(θlp)(st)]
+(A.2)
+12:
+Store Dl into DG in the tuple format ⟨st, at, st+1⟩
+13:
+end for
+14:
+Output θk
+p and φk
+p
+15:
+16:
+for m = 1, 2, . . . do
+17:
+State-action pairs ⟨s, a⟩in DG were labeled as 0
+18:
+Sample batches from DE and DG
+19:
+Update wm by maximizing:
+wm+1 = max
+w
+E(s,a)∼DE[log(Dw(s, a))] + E(s,a)∼DG[1 −logDw(s, a)]
+(A.3)
+20:
+end for
+21:
+Output wk
+22:
+23:
+for n = 1, 2, . . . do
+24:
+Sample a batch from DG
+25:
+Update θn
+ei and θn
+f by minimizing the loss deﬁned in Equation (12):
+⟨θn+1
+ei
+, θn+1
+f
+⟩= min
+θei,θf Lcuriosity = min
+θei,θf(1 −β)Lei + βLf
+(A.4)
+26:
+end for
+27:
+Output θk
+ei and θk
+f
+28:
+29:
+Update the reward function:
+erk = re + λdrk
+d + λcrk
+c
+(A.5)
+30: end for
+31: Output the parameters ⟨θp, φp, w, θei, θf⟩
+13
+
+D
+Asynchronous PGfDC
+Algorithm 2 Asynchronous PGfDC with PPO
+1: Initialize policy parameters θ0
+p, value function parameters φ0
+p, and clip ϵ
+2: Initialize discriminator parameters w0, curiosity parameters ⟨θ0
+ei, θ0
+f⟩
+3: Initialize experience replay buffer DG to store generated trajectories
+4: Load expert demonstrations DE, state-action pairs ⟨s, a⟩in DE were labeled as 1
+5:
+6: Process 1: PPO
+7: repeat
+8:
+Collect set of trajectories Dg by running policy π(θp) in the environment
+9:
+Compute state value estimates, eVπ(θp)(st)
+10:
+Compute advantage estimates, eAπ(θp)(st, at)
+11:
+Update θp by maximizing the PPO-Clip objective:
+θp = argmaxθ
+1
+|Dg|T
+X
+τ∈Dg
+T
+X
+t=0
+min[ πθ(st, at)
+πθp(st, at)Aπθp(st, at), g⟨ϵ, Aπθp(st, at)⟩]
+(A.6)
+12:
+Update φp by minimizing the mean-squared error:
+φp = argminφ
+1
+|Dg|T
+X
+τ∈Dg
+T
+X
+t=0
+[Vφ(st) −eVπ(θp)(st)]
+(A.7)
+13:
+Store Dg into DG in the tuple format ⟨st, at, st+1⟩
+14:
+Periodically
+15:
+7−→Request for the latest discriminator parameters w from Process 2
+16:
+7−→Request for the latest curiosity parameters ⟨θei, θf⟩from Process 3
+17:
+7−→Update the reward function:
+er = re + λdrd + λcrc
+(A.8)
+18: until True, output the parameters ⟨θp, φp, w, θei, θf⟩
+19:
+20: Process 2: discriminator learner
+21: repeat
+22:
+State-action pairs ⟨s, a⟩in DG were labeled as 0
+23:
+Sample batches from DE and DG
+24:
+Update w by maximizing:
+w = max
+w
+E(s,a)∼DE[log(Dw(s, a))] + E(s,a)∼DG[1 −logDw(s, a)]
+(A.9)
+25:
+Upon request, return the latest discriminator parameters w
+26: until True
+27:
+28: Process 3: curiosity learner
+29: repeat
+30:
+Sample a batch from DG
+31:
+Update θei and θf by minimizing the loss deﬁned in Equation (12):
+⟨θei, θf⟩= min
+θei,θf Lcuriosity = min
+θei,θf(1 −β)Lei + βLf
+(A.10)
+32:
+Upon request, return the latest curiosity parameters ⟨θei, θf⟩
+33: until True
+14

@@ -1,0 +1,1495 @@
+
+--- PAGE 1 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 1
+Inferring Latent Temporal Sparse Coordination
+Graph for Multi-Agent Reinforcement Learning
+Wei Duan, Student Member, IEEE, Jie Lu, Fellow, IEEE, and Junyu Xuan, Senior Member, IEEE
+arXiv:2403.19253v3 [cs.LG] 10 Apr 2026
+Abstract—Effective agent coordination is crucial in coopera-
+tive Multi-Agent Reinforcement Learning (MARL). While agent
+cooperation can be represented by graph structures, prevailing
+graph learning methods in MARL are limited. They rely solely on
+one-step observations, neglecting crucial historical experiences,
+leading to deficient graphs that foster redundant or detri-
+mental information exchanges. Additionally, high computational
+demands for action-pair calculations in dense graphs impede
+scalability. To address these challenges, we propose inferring
+a Latent Temporal Sparse Coordination Graph (LTS-CG) for
+MARL. The LTS-CG leverages agents’ historical observations
+to calculate an agent-pair probability matrix, where a sparse
+graph is sampled from and used for knowledge exchange between
+agents, thereby simultaneously capturing agent dependencies and
+relation uncertainty. The computational complexity of this proce-
+dure is only related to the number of agents. This graph learning
+process is further augmented by two innovative characteristics:
+Predict-Future, which enables agents to foresee upcoming ob-
+servations, and Infer-Present, ensuring a thorough grasp of the
+environmental context from limited data. These features allow
+LTS-CG to construct temporal graphs from historical and real-
+time information, promoting knowledge exchange during policy
+learning and effective collaboration. Graph learning and agent
+training occur simultaneously in an end-to-end manner. Our
+demonstrated results on the StarCraft II benchmark underscore
+LTS-CG’s superior performance.
+Index Terms—Multi-agent reinforcement learning, multi-agent
+cooperation, coordination graph, graph structure learning.
+I. INTRODUCTION
+Effective agent coordination is crucial in cooperative Multi-
+Agent Reinforcement Learning (MARL), which offers an
+instrumental approach to control multiple intelligent agents
+to fulfil various tasks, including coordinating traffic lights
+throughout a city [1], orchestrating multi-robot formations [2],
+and optimizing the behaviour of unmanned aerial vehicles [3]
+One efficient approach to training multiple agents in dynamic
+environments involves decomposing the global value function
+into manageable segments for each agent. This methodology
+is exemplified by techniques such as VDN employing the
+sum of independent agent value functions [4], QMIX utiliz-
+ing a monotonic mixture instead of a simple sum [5], and
+QTRAN using a hyper-edge that connects all agents without
+factorization [6]. Within this framework, each agent selects
+actions to maximize its own value function and contributes to
+maximising the total reward.
+While these methods balance computational efficiency with
+effective agent interaction and complex decision-making, in
+The authors are with the Australian Artificial Intelligence Institute (AAII),
+Faculty of Engineering and Information Technology, University of Technology
+Sydney, Ultimo, NSW 2007, Australia. (Email: wei.duan@student.uts.edu.au,
+jie.lu@uts.edu.au,junyu.xuan@uts.edu.au)
+(a) (b) (c)
+Fig. 1: The current methods to infer latent graphs in MARL
+can be categorized into three types: (a) fully connected un-
+weighted graphs, (b) fully connected weighted graphs, and (c)
+sparse weighted graphs. These methods rely solely on one-step
+observations, leading to deficient graphs that foster redundant
+or detrimental information exchanges and suffer from high
+computational complexity for action-pair calculations.
+the real world, agents should not only consider their own
+observations but also take into account the situations of others
+when taking action [7]. Effective cooperation among agents
+emerges as a pivotal factor in achieving specific objectives.
+This cooperation can be assumed to have some latent graph
+structures [8]. Since the agent graph is not explicitly given,
+the inference of meaningful dynamic graph topology has been
+a persistent challenge.
+The current methods to address this problem can be broadly
+categorized into three types, illustrated in Fig.1. The first
+type involves employing fully connected unweighted graphs,
+such as PIC [9] and DCG [10]. The second type incorporates
+fully connected weighted graphs, such as GraphMIX [11] and
+DICG[12]. The third type utilizes weighted sparse graphs, such
+as SOP-CG [13] and CASEC [14]. However, these methods
+exhibit the following limitations: (1) They primarily focus
+on one-step observations and fail to consider the value of
+historical trajectory data, which more accurately represents
+agents’ behaviours and is more meaningful to help to learn
+policies [15]. This overreliance on one-step data can lead
+to suboptimal graph learning, producing graphs that may
+encourage redundant or even counterproductive information
+exchanges, thereby impeding effective policy learning. (2)
+The computation-intensive nature of action-pair calculations
+in coordination graphs (CG) [8] poses significant scalability
+challenges, especially in fully-connected settings. For instance,
+in a system with N agents, each having A actions, the
+computational complexity of these methods is O(A2N2). This
+complexity becomes increasingly problematic as the number
+of agents and actions increases.
+In this paper, we address these limitations by proposing a
+novel approach called Latent Temporal Sparse Coordination
+Graph (LTS-CG) for MARL. LTS-CG efficiently infers graphs
+
+--- PAGE 2 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 2
+using agents’ observation trajectories to generate an agent-
+pair probability matrix, where the probability is absorbed
+and trained together with Graph Convolutional Networks
+(GNN) parameters. The computational complexity of this
+procedure scales quadratically with the number of agents
+N, which renders our approach scalable and suitable for
+handling complex MARL scenarios. Subsequently, a sparse
+graph is sampled from this matrix, which simultaneously
+captures agent dependencies underlying the trajectories and
+models the relation-uncertainty between agents. Driven by
+the goal of creating meaningful graphs, we enhance agents’
+understanding of their peers and the environment by em-
+bedding two essential characteristics into the graph: Predict-
+Future and Infer-Present. Predict-Future empowers agents to
+predict upcoming observations using current observations and
+the sampled graph, providing valuable insights for immediate
+decision-making. Infer-Present aids each partially observed
+agent in comprehending the full environmental context and
+deducing the current state with the graph’s information. LTS-
+CG leverages both historical and real-time data for graph train-
+ing, considering local and global perspectives. The temporal
+structure of the learned graph encapsulates past experiences,
+with edge weights reflecting ongoing observations. This facili-
+tates knowledge exchange during policy learning and supports
+historical and present insights for effective cooperation. The
+computational complexity of our method is O(TN2), where
+T represents the observation length used for graph learning,
+making it more efficient than action-pair-based methods.
+The main insight behind designing our method is to enable
+simultaneous graph inference and multi-agent policy learning,
+facilitating efficient end-to-end training using standard policy
+optimization methods. We evaluate LTS-CG on the StarCraft
+II benchmark, demonstrating its superior performance. The
+ablation results empirically proved that using trajectories for
+learning the coordination graph is more effective than rely-
+ing on one-step observations, and having the Predict-Future
+and Infer-Present characteristics improves the performance of
+LTS-CG. The contributions of this paper are summarized as
+follows:
+• We pioneer the treatment of agent trajectories as data
+streams in MARL with LTS-CG. Our method leverages
+these trajectories to infer latent temporal sparse graphs,
+facilitating knowledge exchange between agents.
+• By sampling sparse graphs from trajectories-generated
+agent probability matrices, LTS-CG captures agent de-
+pendencies and models the uncertainty of relations be-
+tween agents simultaneously, with computational com-
+plexity only related to the number of agents.
+• LTS-CG further infers the graph from both local and
+global standpoints to encode Predict-Future and Infer-
+Present characteristics. This meaningful graph enables
+agents to gain historical and present perspectives to
+achieve effective cooperation.
+The rest of the paper is organized as follows. In Sec. II,
+we give a definition of our task, followed the related work in
+Sec. III. In Sec. IV, we described our approach. We report
+experimental studies in Sec. V and conclude in Sec. VI.
+II. PRELIMINARIES
+We focus on cooperative multi-agent tasks
+modelled as a Partially Observable Markov Decision
+Process (POMDP) [16] consisting of a tuple
+⟨I,S,{Ai}n
+i=1,P,{Oi}n
+i=1,{σi}n
+i=1,R,γ⟩, where I is the
+finite set of nagents, s∈Sis the true state of the environment.
+At each time step, each agent iobserves the state partially by
+drawing observation oi
+t ∈Oi and selects an action ai
+t ∈Ai
+according to its own policy σi. Individual actions form a
+joint action a= (a1,...,an), which leads to the next state s′
+according to the transition function P(s′|s,a) and a reward
+R(s,a) shared by all agents. Each agent has local action-
+observation history τi,t = (oi,0,ai,0,...,oi,t−1,ai,t−1,oi,t) ∈
+(Oi × Ai)t × Oi. This paper considers episodic tasks
+yielding episodes (s0,{oi
+0}n
+i=1,a0,r0,...,sT,{oi
+T}n
+i=1)
+of varying finite length T. Agents learn to
+collectively maximize the global return Qtot(s,a) =
+Es0:T ,a0:T
+T
+t=0 γtR(st,at) |s0 = s,a0 = a , where
+γ ∈[0,1) is the discount factor.
+Learning the underlying relation of agents can be seen as
+the inference of a meaningful dynamic graph topology. This
+graph is denoted as G= {V,E}where V= Iis node/agent
+set and Eis the edge/relation set between agents.
+III. RELATED WORK
+A. Graph-based MARL
+MARL faces the challenge of dealing with the exponen-
+tially growing size of joint action spaces among agents [17].
+The paradigm of CTDE [18, 19] strikes a balance between
+computational efficiency and multi-agent interaction but falls
+short in handling dependencies between agents. Graph Neural
+Networks (GNNs) [20, 21] have demonstrated remarkable ca-
+pability in modelling relational dependencies [22, 23], making
+graphs a compelling tool for graph-based MARL, which can
+be generally divided into two types. One type involves using
+graphs as coordination graphs during policy training, such as
+DCG [10], SOP-CG [13] and CASEC [14]. In this approach,
+the total action-value function is defined as:
+Qtot(st,a)= 1
+1
+|V|i∈V
+qi ai|st +
+|E|{i,j}∈E
+qij ai,aj|st ,
+(1)
+where the first term calculates the Q-value of each action (also
+known as utility function), and the second term evaluates every
+action-pair of agents (also known as payoff function). This
+method explicitly assesses the quality of joint actions between
+different agents. The other type uses graphs to facilitate
+information exchange among agents, such as DICG [24] and
+G2ANet [25]. It is formulated as:
+mi = AGGj∈Ni (f(oj,aj)), Qtot =
+n
+Qi(oi,ai,mi) (2)
+i=1
+where Ni means the neighbours of agent i. f(·) transfers the
+original observation and action into embedding, and AGG(·)
+aggregates the embedding based on graph topology to generate
+the message mi. This message provides additional knowledge
+that aids agents in decision-making and represents an implicit
+
+--- PAGE 3 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 3
+Predict-future
+. . . . . .
+Trajectory
+Feature
+Extractor
+Sample
+Observation Trajectory
+Mixing
+Network
+Agent 1
+. . . . . .
+Agent N
+. . .
+Agent-pair
+Predictor
+. . . . . .
+Recurrent
+Graph Convolution
+Agent-pair
+probability Learned graph
+Infer-present
+Attention
+Graph
+Convolution
+Readout
+Pooling
+Attention
+Graph
+Convolution
+Cooperative MARL
+Inter-Agent Sparse Graph Learning
+Fig. 2: The framework of LTS-CG. LTS-CG consists of two key modules: Inter-Agent Sparse Graph Learning and
+Cooperative MARL. The former follows an encoder-decoder framework: the encoder generates the sparse graph structure,
+while the decoder—guided by two graph loss functions—learns Predict-Future for anticipating future steps and Infer-Present
+for deducing current states. The temporal graph structure integrates past experiences and adjusts edge weights based on current
+observations. This graph is then fed into the attention-based graph convolution of the Cooperative MARL module, enabling
+knowledge exchange for effective coordination. Graph learning and agent training occur end-to-end.
+coordination between agents. Although these methods do
+not strictly calculate the payoff-utility function based on the
+coordination graph, they build upon the same idea of reasoning
+about joint actions based on interactions between agents [24].
+As the graph itself is not explicitly given, inferring graph
+topology remains a critical prerequisite for training MARL.
+From the perspective of graph structure, existing methods for
+graph inference can be broadly categorized into three types: (a)
+creating fully connected unweighted graphs by directly linking
+all nodes/agents explicitly, such as DGN [26], PIC [9] and
+DCG [10], or implicitly such as MAAC [27], ROMA [28]; (b)
+employing attention mechanisms to calculate fully connected
+weighted graphs, such as GraphMIX [11] and DICG [12];
+(c) designing drop-edge criteria to generate sparse weighted
+graphs, such as random drop edges in G2ANet [23], select
+sparse graph from candidate set in SOP-CG [13], drop edges
+based on variance of payoff functions in CASEC [14], and
+and generate event graphs with certain rules in CAAC [29].
+Despite this progress, these methods exhibit the following
+limitations: one is that they primarily focus on one-step obser-
+vations and fail to consider the value of historical trajectory
+data, which more accurately represents agents’ behaviours and
+is more meaningful to help to learn policies [15]; another is
+that the computation-intensive nature of action-pair calcula-
+tions in coordination graphs (CG) [8] poses significant scala-
+bility challenges, which becomes increasingly problematic as
+the number of agents and actions increases (See: V-A1 and
+V-E).
+B. Graph Structure Learning
+To learn a relational graph between agents that take a series
+of actions within specific time steps, two promising directions
+are worth considering: learning a graph for multiple time series
+forecasting and inferring a graph for trajectory prediction. For
+the former, Yu et al. [30] explored pairwise similarities or
+connections among them to enhance forecasting accuracy. Wu
+et al. [31] presented a framework for modelling multivariate
+time series data and learning graph structures that can be used
+with or without a pre-defined graph structure. Satorras et al.
+[32] proposed an approach that balances accuracy and compu-
+tational efficiency, allowing the flexibility to infer either fully
+connected or bipartite graphs. Regarding trajectory prediction,
+Kipf et al. [33] proposed NRI, a variational autoencoder that
+leverages a latent-variable approach to learn a latent graph.
+On the other hand, LDS [34] and GTS [35] focus on learning
+probabilistic graph models by optimizing performance over
+the graph distribution mean. To further adaptively connect
+multiple nodes, Li et al. [36] proposed a group-aware rela-
+tional reasoning approach to infer hyperedges. In the context
+of MARL, the absence of labelled data poses a challenge
+for traditional trajectory prediction or multiple time series
+forecasting methods. Borrowing the learning capabilities from
+these two directions while fully leveraging the information
+available in MARL remains an underexplored area.
+IV. THE PROPOSED METHOD
+The framework of LTS-CG is illustrated in Fig. 2. To
+efficiently infer the underlying relation from past experiences,
+LTS-CG samples a sparse graph from the agent-pair prob-
+ability matrix generated by agents’ observation trajectories.
+The core of LTS-CG lies in creating a meaningful graph
+that enhances agents’ understanding of their peers and the
+environment. This is achieved through two key characteristics:
+Predict-Future and Infer-Present, which enable agents to share
+
+--- PAGE 4 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 4
+knowledge and gain both historical and present insights,
+fostering effective cooperation. Detailed descriptions of each
+component are provided in the subsequent sections.
+A. Latent Temporal Sparse Graphs Learning
+1) Sparse Graph Construction: The accumulated observa-
+tion trajectories of all agents encapsulate their experiences
+of interactions with the environment and their cooperation.
+To efficiently capture the underlying relationships, instead of
+directly learning the structure of the inter-agent sparse graph
+A, we utilize observation trajectories {Oi}n
+i=1 to generate
+the agent-pair probability matrix θ ∈[0,1]n×n. This matrix
+parameterizes the element-wise Bernoulli distribution [34],
+which allows us to sample a graph representing the relevant
+connections between agents. This graph learning objective is
+achieved by minimizing the loss of function
+min
+EA∼Ber(θ(ω)) [L(A,ω,OT)]. (3)
+ω
+Here, OT = {Oi
+T}n
+i=1, and Oi
+T = {oi
+0,...,oi
+T}denotes the
+observation trajectory for agent i over the time steps T.
+Each element of A is sampled from a Bernoulli distribution
+Ber(θ(ω)), with ω denoting the trainable weight. In Eq. (3),
+the adjacent probability θis absorbed together with the GNNs
+parameters ω, making the gradient computation more efficient
+and having better scalability [35]. In the following, we give
+the details about how to infer the inter-agent sparse graph A
+and how to define the graph learning loss function L.
+To acquire knowledge about the temporal dependence of
+each agent and the relationship between agents, we establish
+the observation experience extractor foe(·) to help us capture
+the temporal dependence of each agent zi by employing
+convolution along the time dimension, followed by a fully
+connected layer, defined as
+zi
+= foe(Oi
+T) = FC(CONV(Oi
+T)), (4)
+where FC(·) is a fully connected layer and CONV(·) is the
+convolution layer performed along the temporal dimension.
+Since the episodes may end before reaching the maximum
+time step, zeros are padded in Oi
+T to ensure consistent input
+length across episodes. This convolutional layer plays a crucial
+role in capturing each agent’s latent behaviour patterns over
+time, enhancing the model’s ability to discern dynamic and
+temporal patterns in the agents’ interactions. Then the agent-
+pair predictor fap(·) utilize the temporal dependencies of every
+agent-pair (zi and zj) to calculate adjacent probability θij as
+follows
+θij= fap(zi∥zj) = FC(FC(zi∥zj)), (5)
+where ∥denotes concatenation along the feature dimension.
+We adopt multi-layer perceptrons (MLPs) to model and learn
+fap(·), leveraging the universal approximation theorem [37] to
+enhance their representational capacity.
+To enable backpropagation through the Bernoulli sampling,
+we apply the Gumbel parameterization trick [38, 39]. This
+technique leverages the properties of the Gumbel distribu-
+tion to approximate the sampling process in a differentiable
+manner, allowing gradients to flow through the stochastic
+operation. In the context of Bernoulli sampling, the Gumbel
+trick involves generating two Gumbel-distributed random vari-
+ables, denoted as g1
+ij and g2
+ij, for each element Aij in the
+adjacency matrix. These random variables are sampled from
+a Gumbel distribution with a location parameter of 0 and a
+scale parameter of 1. The sampled values from the Gumbel
+distribution are then used to compute the logits for the sigmoid
+function in the Bernoulli sampling equation. Specifically, the
+logits are calculated as:
+Aij= sigmoid log (θij/(1−θij))+ g1
+ij−g2
+ij /s , (6)
+where g1
+ij,g2
+ij∼Gumbel(0,1) for all i,j, θij represents the
+probability parameter for the Bernoulli distribution, and s is
+a temperature parameter that controls the sharpness of the
+sampling process. As the temperature s →0,Aij = 1 with
+probability θij and 0 with remaining probability. By applying
+Eq. (5) and Eq. (6), we convert the observation trajectories
+OT into an agent-pair probability θ. We subsequently sample
+to obtain the inter-agent graph A for further learning and
+utilization in cooperative MARL.
+2) Meaningful Graph Learning: Motivated by the idea that
+the graph should enhance the agents’ understanding of other
+agents and the environment, we further learn the graph to have
+the following two essential characteristics.
+Predict-Future means by exploiting the graph, we aim to
+empower agents to predict future steps effectively, enabling
+them to make better decisions in the current time step. We use
+the diffusion convolutional gated recurrent unit introduced in
+Diffusion Convolutional Recurrent Neural Network (DCRNN)
+[40] and leverage the learned graphs A to process the obser-
+vations of all agents Ot = {oi
+t}n
+i=1 as follows
+Rt = sigmoid (WR ⋆A [Ot∥Ht−1] + bR),
+Ct = tanh (WC ⋆A [Ot∥(Rt ⊙Ht−1] + bC)
+Ut = sigmoid (WU ⋆A [Ot∥Ht−1] + bU),
+Ht = Ut ⊙Ht−1 + (1−Ut) ⊙Ct,
+(7)
+where the graph convolution ⋆A is defined as
+WQ⋆AY=
+K
+k=0
+wQ
+k,1 D−1
+O A k
++ wQ
+k,2 D−1
+I AT k Y, (8)
+with DO and DI being the out-degree and in-degree matrix of
+learned agent-pair matrix A, respectively. Here, wQ
+k,1,wQ
+k,2,bQ
+for Q= R,U,C are model parameters and K is the diffusion
+degree. We adopt a 1-layer DCRNN and set K = 3 in our
+experiments.
+To capture both temporal and spatial dependencies between
+agents, we feed a T-step observations {oi
+t+1:t+T}n
+i=1 into
+Eq.(7), to forecast the future changes in the current T-step
+observation. The output of the hidden state in every step repre-
+sents the prediction of how the current observation will change
+in the next step, denoted as Ht+1:t+T = {∆oi
+t+1:t+T}n
+i=1.
+Then, the Predict-Future is achieved by calculating the fol-
+lowing loss function
+Lpre =
+n
+i
+T
+t′=1
+oi
+t+t′ + ∆oi
+t+t′−oi
+t+1+t′ 2. (9)
+
+--- PAGE 5 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 5
+Since Eq. (9) is calculated by the observation of each agent,
+Predict-Future is a local-level characteristic of LTS-CG. Em-
+ploying the message-passing mechanism of GNNs [41], it
+enables agents to predict future observations based on their
+own current observations and the passed information from
+neighbouring agents.
+Infer-Present is designed to assist every partially observed
+agent in gaining the ability to grasp the entire environmen-
+tal context and deduce the current state with the informa-
+tion provided by the graph. Given the current observation
+{oi
+t}n
+i=1, we first generate the observation embeddings matrix
+Et = [e1⊤
+t ,...,en⊤
+t ] using the ongoing observation extractor
+ei
+t = fobs(oi
+t), where fobs is a MLPs. Then we adopt an
+attention mechanism to dynamically calculate the edge weight
+between every pair of agents resulting in the attention edge-
+weight matrix, defined as
+µij
+t =
+exp(ej⊤
+t Waei
+t)
+k∈Ni exp(ek⊤
+t Waei
+t), Cij
+t = µij
+t , (10)
+where Ni represents the neighbors of agent i in the graph
+and Wa is trainable parameter of attention mechanism. The
+weighted-agent-pair matrix is updated as A′
+t = CtA, and
+the graph convolution [42] is performed using the following
+equation
+Hl
+t = ReLUˆ
+AtH(l−1)
+t W(l−1)
+, (11)
+where lis the index of GNN layers,ˆ
+˜
+1
+˜
+1
+At =
+D−
+2 A′
+D−
+2
+t
+,˜
+Dii =
+jA′
+t[i,j], and H0
+t = Et . The current sparse graph A′
+t not
+only encapsulates historical information within its structure
+but also captures the ongoing agent relationships through the
+edge weights. The message-passing mechanism of the GNN in
+Eq.(11) enables agents to exchange their knowledge effectively
+at every time step. The current feature of the entire graph at
+the t-step is defined as
+gt = READOUT(
+N
+i
+Ht[i,:]), (12)
+where READOUT(·) is an average function aggregating all
+the agents’ information to obtain the entire graph feature. The
+Infer-Present is achieved by
+Linf=
+T
+t=1
+∥gt−st∥2 , (13)
+where st denotes the actual state of the environment at the
+t step. Infer-Present is a global-level characteristic of LTS-
+CG that utilizes graph convolution to facilitate a seamless
+exchange of observations among agents, allowing the en-
+tire graph (comprising all agents/nodes and their relation-
+ships/edges) to represent the current state of the environment
+collectively.
+With the above two characters, the generalized loss function
+for the graph learning Eq.(3) now can be formalized as
+L(A,w,OT) = Lg = Lpre + Linf. (14)
+B. Cooperative MARL with LTS-CG
+In our LTS-CG design, graph inference and multi-agent
+policy learning are integrated for efficient end-to-end training.
+The Inter-Agent Sparse Graph Learning module follows
+an encoder-decoder framework: the encoder generates the
+sparse graph structure, while the decoder—guided by the two
+graph loss functions mentioned earlier—refines the encoder’s
+weights.
+At the start of training, the buffer stores a fully connected
+inter-agent graph, allowing agents to cooperate and make
+informed decisions from the outset. As training progresses, our
+method learns a temporally sparse graph, which is stored in
+the buffer and reused in subsequent training iterations, thereby
+accelerating the learning process. During testing, only the
+encoder is used to generate the graph structure. The resulting
+graph is then fed into an attention-based graph convolution
+part of Cooperative MARL module, dynamically adjusting
+edge weights at each time step. This temporal sparse graph
+ensures that agents always have access to the most up-to-date
+information for effective decision-making and coordination
+throughout the training process.
+Leveraging the learned graph A at every time step and fol-
+lowing the Eq.(10), the current observation {oi
+t}n
+i=1 are used to
+compute the edge weights in A. These edge weights determine
+the importance of cooperating with neighbouring agents. Con-
+sequently, we obtain the latent temporal sparse coordination
+graph, encompassing historical information within its structure
+and ongoing agent relationships through its edge weights. The
+exchanged knowledge mi = Hl
+t[i,:] between agents is then
+shared on this graph. Using Eq.(11), what information should
+be exchanged is calculated during cooperation. This process
+enhances the agents’ perception, prediction, and decision-
+making capabilities. With this knowledge, the local action-
+value function is defined as Qi(τi,ai,mi). To keep the balance
+of computational efficiency with effective agent interaction and
+complex decision-making, we build our algorithm on top of
+the QMIX [5] to integrate all the individual Q values. The
+total-action value is monotonic in the per-agent values, which
+is formulated as
+argmax
+a
+.
+Qtot(τ,a) = argmaxa1 Q1 (τ1,a1,m1)
+.
+.
+argmaxan Qn(τn,an,mn)
+.
+(15)
+The entire framework is trained by minimizing the loss func-
+tion
+(16)
+L(θ) = LTD(θ−) + λLg(θg), where θ includes all parameters in the model, Lg represents
+the graph loss from Eq. (14) and λis the weight of graph loss.
+The TD loss LTD(θ−) in Eq. (16) is defined as
+LTD(θ−)= r+γmax
+a′ Qtot s′
+,a′
+; θ′
+−Qtot(s,a; θ−)
+2
+,
+(17)
+where θ′denotes the parameters of a periodically updated tar-
+get network, as commonly employed in DQN. By training with
+the Eq. (16), our method enables simultaneous graph inference
+and multi-agent policy learning, facilitating efficient end-to-
+end training using standard policy optimization methods.
+
+--- PAGE 6 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 6
+Fig. 3: Performance of our method and baselines on six maps of the StarCraft II benchmark [43]. The Y-axis is the test winning
+rate of the game. The X-axis is the training steps.
+V. EXPERIMENTS
+In this section, we design experiments to answer the follow-
+ing questions: (1) How does LTS-CG compare in performance
+with graph-based methods on complex cooperative multi-
+agent tasks? (See: V-A1) (2) How does LTS-CG compare
+in performance with non-graph methods? (See: V-A2) (3)
+How does LTS-CG perform across a variety of scenarios?
+(See: V-B) (4) Is the utilization of trajectories for learning
+the coordination graph more effective than relying on one-
+step observations? (See: V-C1) (5) Is sampling from the
+Attention Matrix necessary? (See: V-C2) (6) Does having the
+Predict-Future and Infer-Present characteristics improve the
+performance of LTS-CG? (See: V-C3) (7) What are the effects
+of varying the weights for Lg on the experimental outcomes?
+(See: V-C4)
+To answer the above questions, our experiments involve the
+following three environments:
+• StarCraft II benchmark (SMAC) [43]: consists of
+different maps with varying numbers of agents. Our
+experiments included scenarios with a minimum of eight
+agents, comprising both homogeneous and heterogeneous
+agent setups. All the experiments are carried out with
+difficulty=7.
+• Tag (MPE) [18]: is a task based on the particle world
+environment. In this scenario, a group of agents chases
+several adversaries on a map containing three randomly
+generated obstacles. The agents receive a global reward
+for each collision with an adversary. The adversaries
+move faster, making it crucial for the agents to collaborate
+effectively to surround them. We tested the common
+setup of 10 agents chasing 3 adversaries, and we further
+extended this to 20 agents chasing 5 adversaries to
+evaluate the scalability of different methods.
+• Gather: is an extension of the Climb Game [44]. In
+the original Climb Game, each agent has three possible
+actions, A= {a0,a1,a2}. Action a0 yields no reward un-
+less all agents choose it, at which point it provides a high
+reward. The other two actions are sub-optimal but can
+yield positive rewards without requiring perfect coordi-
+nation. We followed the setup from the MULTI-AGENT
+COORDINATION BENCHMARK (MACO) [14] for our
+experiments.
+We employ distinct 2-layer GNNs as specified in Eq.(11)
+to facilitate the acquisition of the Infer-present characteristic
+and to compute the knowledge exchanged during agents’
+cooperation. The graph loss λ, the character-balance weight b
+and cin Eq (16) are set to 1. Experiences are stored in a first-
+in-first-out (FIFO) replay buffer during the training phase, and
+all settings are repeated with five random seeds for consistency.
+The experiments are finished with Intel Xeon Gold 6226R
+CPUs and NVIDIA Quadro RTX 8000 GPUs (48 GB) GPU.
+The software that we use for experiments is Python 3.7.13,
+PyTorch 1.13.1, PyYAML 6.0, numpy 1.21.5 and CUDA 11.6.
+More experimental details and our implementation can be
+found at https://github.com/Wei9711/LTSCG
+A. Performance Comparison on StarCraft II
+1) Comparison with Graph-based Methods: We utilize sev-
+eral state-of-the-art baseline algorithms for our experiments.
+Below, we provide a brief introduction of each method and
+the detailed settings we used:
+• QMIX 1 [5] is effective but without cooperation be-
+tween agents. We adopt the configuration specified in
+the StarCraft Multi-Agent Challenge [43] for the QMIX
+algorithm.
+1https://github.com/oxwhirl/pymarl
+
+--- PAGE 7 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 7
+Fig. 4: Performance comparison on the 25m and 27m vs 30m
+maps. Due to the high computational complexity, SOP-CG and
+DCG could not complete 2 million steps within a week, and
+CASEC exceeded the 48 GB GPU memory limit.
+• DCG 2 [10] directly links all the agents to get an
+unweighted fully connected graph. The graph is used to
+calculate the action-pair values function. For DCG, we
+employ a low-rank payoff approximation with K = 1 (as
+described in Eq.(5) of the original paper) and incorporate
+privileged information through the action representation
+learning technique. This corresponds to the DCG-S (rank
+1) setting outlined in the original paper.
+• DICG 3 [12] uses attention mechanisms to calculate
+weighted fully connected graph. The graph is used to pass
+information between agents. We utilize the DICG algo-
+rithm in the context of the centralised training centralised
+execution (CTCE) paradigm. This approach involves
+using QMIX as the base policy learning framework.
+The graph learning procedure strictly follows the DICG
+methodology.
+• SOP-CG 4 [13] selects sparse graphs from a pre-
+calculated candidate set. In line with the original paper,
+we adopt the tree organization GT for SOP-CG. In
+this configuration, the agents are organized in a tree
+structure with n−1 edges, ensuring that all agents form
+a connected component.
+• CASEC 5[14] drops some edges on the weighted fully
+connected graph according to the variance payoff func-
+tion. We employ the construction q var (Eq.(4) in the
+paper) and q var loss (Eq. 8 in the paper) strategies de-
+scribed in the original paper. The weight of the sparseness
+loss term is set to λsparse = 0.3 in our experiments.
+Results: Fig. 3 presents the results of our method compared
+to the performance of other algorithms on six different maps.
+The experimental results clearly demonstrate the superiority of
+our approach LTS-CG across all scenarios (shown in black).
+Firstly, our method exhibited faster convergence than the com-
+pared methods on all six maps in the early stages of training
+(below 0.6 mil for 8m, 2 mil for MMM2, and 1 mil for other
+maps). This indicates that our approach enables the agents
+to quickly learn effective cooperative strategies and achieve
+high-performance levels. Moreover, our method demonstrated
+a smaller standard deviation in performance compared to the
+2https://github.com/wendelinboehmer/dcg
+3https://github.com/sisl/DICG
+4https://github.com/yanQval/SOP-CG
+5https://github.com/TonghanWang/CASEC-MACO-benchmark
+Fig. 5: Performance comparison of non-graph-based methods
+on 3s5z and 8m vs 9m.
+other methods, such as CASEC in 3s5z, DICG in 8m vs 9m
+and DCG in 10m vs 11m. The reduced variability suggests
+that our approach consistently produces reliable and stable
+cooperative behaviours, resulting in more predictable and
+robust performance across different maps. Notably, our method
+achieved consistent and competitive performance across all
+six maps. This indicates that our approach generalizes well
+and is capable of adapting to various environmental conditions
+and agent configurations. The ability to achieve good results
+consistently is essential for real-world applications of multi-
+agent systems.
+Comparing our method to two SOTA approaches, SOP-CG
+and CASEC, which aim to learn sparse graphs for MARL, we
+observed interesting patterns in their performance on specific
+maps. In the 3s5z, 1c3s5z, and 10m vs 11m maps, SOP-CG
+outperformed CASEC. However, in the 8m vs 9m and MMM2
+maps, CASEC exhibited superior performance compared to
+SOP-CG. The varying performance of SOP-CG and CASEC
+indicates the importance of learning the meaningful graph
+based on the environment and agent setup, which further high-
+lights the advantages of our approach in achieving constant and
+competitive performance across diverse scenarios.
+Large maps. We further investigated the performance of the
+proposed method on larger maps: 25m and 27m vs 30m,
+which are designed to test the scalability and efficiency of the
+algorithms under high computational complexity. Due to the
+high computational demands in representing action-pairs, two
+SOTA approaches, SOP-CG and CASEC, could not complete
+the experiments on both maps, and DCG could not finish
+the experiment on the 27 vs 30m map, which is indicative
+of their computational limitations in this context. In Fig. 4,
+the results of our proposed method on these two maps were
+presented. Our approach demonstrated promising performance
+compared to the other methods, even in these challenging
+and computationally intensive scenarios. Notably, the QMIX
+algorithm (shown in blue), which operates without explicit
+cooperation mechanisms or coordination graphs, surprisingly
+outperforms DCG and DICG (shown in light green and pink,
+respectively), which are graph-based learning algorithms. This
+result indicates that while the graph-based approaches are
+designed to foster coordination among agents, the lack of
+a well-constructed coordination graph can be detrimental,
+potentially hindering the policy learning process.
+In summary, the experiments suggest that graph-based co-
+ordination in multi-agent settings must be carefully crafted
+
+--- PAGE 8 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 8
+Fig. 6: Performance comparison of different methods on the TAG and Gather scenarios. The TAG scenario involves agents
+chasing adversaries on a map with obstacles, showing results for 10 agents and 3 adversaries and 20 agents and 5 adversaries
+The Gather scenario is an extension of the Climb Game where precise coordination yields higher rewards.
+Fig. 7: Performance comparison on two maps to evaluate
+whether utilizing trajectories is more effective than relying
+solely on one-step observations.
+Fig. 8: Performance comparison on two maps to evaluate
+whether sampling the graph from the attention matrix is more
+effective than not sampling.
+to ensure that it is conducive to the learning environment.
+The results highlight the necessity for well-designed graph
+structures that enhance rather than impede policy learning, as
+evidenced by the success of LTS-CG in complex scenarios
+where other graph-based methods struggle.
+2) Comparison with Non-graph-based Methods: In this
+subsection, we further include several non-graph-based meth-
+ods for comparison with our proposed method, as these are
+widely accepted as benchmarks and are frequently used to
+assess the performance of new algorithms in the SMAC
+environment:
+• DDN 6[45] uses distributional reinforcement learning to
+factorize the value function by modelling utility functions
+as random variables and applying a quantile mixture. We
+standardized the agent dimensions to 64 instead of the
+original 256 for consistency across methods.
+• MAPPO 7 [46] is a widely used method for coopera-
+tive multi-agent reinforcement learning, which has been
+shown to perform well in both continuous and discrete
+action spaces.
+• MADDPG 8[18] is designed for mixed cooperative-
+competitive environments and leverages centralized train-
+ing with decentralized execution.
+Results: Fig. 5 shows the test win rates of the compared
+methods across different training steps. Our proposed LTS-CG
+method demonstrates competitive and consistent performance
+on the selected maps. On the 3s5z map, while MAPPO initially
+converges faster, LTS-CG surpasses it with a slightly higher
+win rate post-convergence. On the 8m vs 9m map, LTS-CG
+outperforms MAPPO. DDN, standardized to a 64-dimensional
+RNN agent in our experiments, fails to achieve competitive
+results compared to LTS-CG on both maps. Similarly, MAD-
+DPG struggles, with its win rate remaining below 50% after
+2 million training steps, indicating limited effectiveness.
+6https://github.com/j3soon/dfac
+7https://github.com/marlbenchmark/on-policy
+8https://github.com/uoe-agents/epymarl
+B. Performance Comparison on Tag and Gather
+We further evaluated the performance of different methods
+on the TAG and Gather scenarios. Fig. 6 shows the results for
+10 agents and 3 adversaries and the results for 20 agents and
+5 adversaries. The Gather scenario is an extended version of
+the Climb Game, where precise coordination is essential for
+achieving higher rewards.
+Our proposed method, LTS-CG, consistently demonstrates
+competitive performance across both scenarios. In the TAG
+scenario, LTS-CG scales efficiently from 10 to 20 agents,
+maintaining robust performance. Notably, when the number
+of agents increases to 20, two state-of-the-art methods, SOP-
+CG and CASEC, fail to complete training within 7 days under
+the same experimental conditions. The performance of DCG
+drops significantly when scaling from 10 to 20 agents. In the
+
+--- PAGE 9 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 9
+Fig. 9: Evaluate the effectiveness of the different latent temporal sparse graph learning strategies on SMAC and Gather.
+Gather scenario, LTS-CG exhibits the best test return after 0.8
+million steps and demonstrates a promising convergence speed
+compared to DICG. These results illustrate the scalability,
+robustness, and efficiency of LTS-CG across a variety of
+environments and agent numbers, proving its capability to
+handle complex multi-agent scenarios.
+C. Ablation Study
+1) Trajectory Graph Learning vs One-Step Observations:
+We examined the effect of graph generation methods on
+MARL performance in the 3s5z and 10m vs 11m scenarios.
+We considered three settings:
+• OneStepObs-c generates a fully connected graph using
+one-step observations, akin to methods like DICG [12].
+• OneStepObs-s employs one-step observations to create a
+sparse graph, similar to G2ANet [23].
+• LTS-CG(w/oLg) utilizes trajectories for graph generation
+while excluding Predict-Future and Infer-Present charac-
+teristics to solely assess the impact of trajectory-based
+learning.
+As depicted in Fig. 7, LTS-CG(w/oLg) surpasses both
+OneStepObs-c and OneStepObs-s in win percentage over
+training iterations, demonstrating its superior performance
+in cooperative multi-agent settings. This finding underscores
+the significant benefit of trajectory-based graph generation in
+enhancing MARL performance, independent of other factors.
+The shaded areas in the figure represent the variance across
+multiple runs, with LTS-CG(w/oLg) not only achieving higher
+win rates but also exhibiting less variance, reflecting its
+consistent and reliable performance.
+Furthermore, in Fig. 7, the comparison among LTS-
+CG(w/oLg), OneStepObs-c (a method similar to DICG), and
+OneStepObs-s (a method similar to G2ANet) shows that LTS-
+CG(w/oLg) demonstrates the most significant performance
+improvement in terms of win percentage across training it-
+erations. This outcome highlights the advantages of using
+trajectory-based information for graph generation, even with-
+out relying on specialized characteristics like Predict-Future
+and Infer-Present.
+The shaded regions in the graph represent the variance in
+win percentages over multiple runs, providing insights into the
+reliability of the methods. Notably, LTS-CG(w/oLg) achieves
+higher win rates and maintains tighter confidence intervals,
+suggesting a consistent performance advantage over the other
+methods. These experimental results provide strong support
+for the hypothesis that trajectory-based graph learning is more
+effective and robust than one-step observation-based methods,
+contributing significantly to the advancement of cooperative
+multi-agent learning techniques.
+2) The Necessity of Sampling from Attention Matrix: We
+further investigated whether sampling the graph from the
+attention matrix (sparse graph) is more effective than not
+sampling (dense graph). In the latter case, the attention matrix
+is directly used as the adjacency matrix, resulting in a fully
+connected graph. These studies were performed on the 3s5z
+and 10m vs 11m maps. The results are presented in Fig. 8.
+Our method outperforms the fully connected graph ap-
+proach, where the attention matrix is used directly. This
+suggests that relying attention-based matrix is insufficient
+for optimal performance. One potential reason for the lower
+performance is the excessive exchange of messages between
+agents. While communication aims to enhance coordination,
+the large volume of irrelevant messages can overwhelm agents
+and distract them from making optimal decisions.
+In contrast, our method’s sparse graph mitigates this issue
+by restricting message passing to the most relevant agent pairs,
+reducing unnecessary information flow. This allows agents to
+focus on the most critical knowledge for decision-making.
+Furthermore, by treating the attention matrix as a distribution
+and sampling the graph from it, LTS-CG captures the inherent
+uncertainty in dynamic environments more effectively, leading
+to richer representations of agent cooperation and better adapt-
+ability over time.
+3) Latent Temporal Sparse Graph Learning strategies:
+We conducted an evaluation to assess the effectiveness of
+different strategies and examine the importance of the Predict-
+Future and Infer-Present characteristics in graph learning. Our
+investigation focused on the following settings:
+• LTS-CG(w/oLg) excludes both Predict-Future and Infer-
+Present characteristics. This setting implies that we do not
+further refine the learned graph structure after sampling.
+• LTS-CG(Lpre) only incorporates the Predict-Future char-
+acteristic into the learning process.
+• LTS-CG(Linf) only incorporates the Infer-Present char-
+acteristic into the learning process.
+• LTS-CG with both Predict-Future and Infer-Present char-
+acteristics.
+
+--- PAGE 10 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 Fig. 10: Evaluate the effect of the different weights of Lg.
+The final performance is assessed on the 8m vs 9m, 3s5z
+maps of SMAC and the Gather scenario. The results are
+presented in Fig. 9. The ablation study revealed several im-
+portant findings. Firstly, regardless of whether we include the
+Predict-Future, the Infer-Present, or both characteristics, the
+performance was consistently better than not having anyone.
+This trend is consistent across different environments (SMAC
+and Gather), highlighting that each characteristic indepen-
+dently enhances agent coordination and overall performance.
+Moreover, since SMAC is known for its complexity and
+dynamic nature, our method’s performance, incorporating both
+Lpre and Linf, exhibits some variation across different maps.
+This dynamic performance underscores that different maps
+may require different levels of emphasis on prediction and
+inference. To gain deeper insights into these dynamics, we
+extended our investigation to the Gather environment, which
+offers a different set of challenges and complexities. The
+results in this environment confirm the generalizability of our
+findings: Lpre is not redundant but plays a crucial role in
+improving performance when used in conjunction with Linf.
+The synergy between these losses ensures that our method can
+effectively capture temporal dependencies and uncertainties in
+agent relationships, leading to superior outcomes in multi-
+agent coordination tasks. This ablation study confirms the
+significance of two characteristics in LTS-CG for learning
+meaningful graphs to help agents cooperate.
+4) Weight of Graph Loss: We tested the different weight of
+graph loss Lg on two maps, as shown in Fig. 10. (w/o Lg)
+represents the scenario where the MARL training does not in-
+clude the graph loss term, i.e., λ= 0. The results demonstrate
+the positive impact of incorporating Lg in MARL, as com-
+pared to the case without it. Specifically, when Lg = 1,10,50,
+the addition of Lg Consistently improves the performance of
+MARL on both maps. As the value of λ increases, the final
+results during training on both maps first improve and then
+start to decline, which indicates that the weight λof the graph
+loss function has a noticeable influence on the final results. We
+present empirical evidence related to the parameter λ here.
+Since Lg comprises two components, Lpre (predict-future)
+and Linf (infer-present), we further investigated their indi-
+vidual contributions by testing different weight combinations
+{0,1,5,10,50}for each, with 5 independent runs for each
+setting. The results, shown in Fig. 11, depict the average test
+win rate under various weight configurations.
+From this analysis, we observed the following key points:
+(1) Even a minimal inclusion of either Lpre or Linf (i.e.,
+10
+Test Win %
+0
+84.72 85.63 86.38 86.30 85.30
+1
+85.07 86.42 87.29 88.61 89.17
+Linf Weight
+5
+86.53 91.39 93.33 92.50 90.79
+10
+86.80 91.06 93.54 93.75 91.67
+50
+86.25 88.83 88.47 90.00 87.42
+0 1 5 10 50
+Lpre Weight
+Fig. 11: Heatmap illustrating the average test win rate on
+the 8m vs 9m map in the SMAC environment under different
+configurations of the Lpre and Linf weights.
+weights greater than 0) consistently improves the test win rates
+compared to their exclusion. This finding validates the effec-
+tiveness of introducing the Predict-Future and Infer-Present
+mechanisms, leading to more meaningful graph construction
+and improved agent coordination. (2) As the weights of Lpre
+and Linf increase from 0 to 10, the performance improves
+steadily. However, as the weights further increase to 50,
+the performance starts to degrade. This trend suggests that
+a moderate weighting of these losses is beneficial, while
+overly large weights may negatively affect performance by
+overemphasizing certain aspects of the learning process. (3)
+The best performance is achieved when both the weights of
+Lpre and Linf are set to 10, as this configuration yields the
+highest test win rate, indicating an optimal balance between
+the two loss terms.
+Identifying the most appropriate λ value for specific sce-
+narios is a labour-intensive task that requires additional ex-
+perimentation. It involves balancing leveraging the benefits
+of graph-based learning and avoiding potential overfitting or
+performance degradation due to excessive emphasis on the
+graph loss term. This process underscores the nuanced nature
+of parameter tuning in MARL and highlights the need for
+careful consideration when designing and optimizing such
+systems.
+D. Case Study
+In this case study, we visualize the attention and sparse
+matrices alongside the actual game replay to demonstrate the
+interpretability of our model, shown in Fig.12. It highlights
+the most critical interactions among agents at different stages
+of the game:
+• Scenario (a): At the beginning of the game, all agents
+exhibit high attention values towards each other (notably
+in the last column and row of the attention matrix), un-
+derscoring the importance of initial coordination. Even at
+this early stage, the sparse matrix begins reducing edges,
+refining communication to focus on key interactions.
+• Scenario (b): During the combat phase, where three
+Zealots are actively engaged while other agents remain on
+
+--- PAGE 11 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 11
+3
+1 2
+1 2 3
+5
+6
+7
+7
+6
+8
+8
+(a) (b) (c)
+Fig. 12: A case study on the StarCraft II benchmark map 3s5z, featuring 3 Stalkers and 5 Zealots. The top row displays
+screenshots from the actual gameplay replay, while the bottom row illustrates the corresponding attention matrices and final
+sparse matrices.
+Method Graph type Sample
+Edge Data used Graph Calculation
+Time Complexity
+Method 1k steps time (s) 1m steps time (h) GPU Memory
+QMIX × × × ×
+DCG Complete × One-step O(A2N2)
+DICG Complete × One-step O(KN2)
+SOP-CG Sparse × One-step O(A2N2)
+CASEC Sparse × One-step O(A2N2)
+LTS-CG Sparse Yes Trajectories O(T N2)
+QMIX 15.21 ± 2.48 2.7 ± 0.41 1.32 GB
+DCG 32.50 ± 1.71 11.25 ± 1.47 1.59 GB
+DICG 20.12 ± 2.76 7.32 ± 1.69 1.60 GB
+CASEC 28.50 ± 4.65 9.46 ± 1.82 6.38 GB
+SOP-CG 24.22 ± 5.68 13.90 ± 0.56 2.45 GB
+LTS-CG 20.76 ± 2.47 5.64 ± 1.53 3.17 GB
+TABLE II: Running time and GPU consumption on 8m.
+TABLE I: Comparison of different experiment methods in
+terms of graph type, edge sampling, data used for learning
+the graph, and graph calculation time complexity.
+Method 1k steps time (s) 1m steps time (h) GPU Memory
+standby, the attention matrix reveals two distinct blocks
+that correspond to the two separate groups of agents. The
+sparse matrix emphasizes the importance of within-group
+communication over interactions between the groups at
+this point in the game.
+• Scenario (c): After the elimination of agents 4 and 5,
+the attention matrix shows reduced intensity in the rows
+and columns corresponding to these agents. The sparse
+matrix further prunes edges related to the eliminated
+agents, effectively modeling the decreased necessity for
+their participation in the communication network.
+These visualizations of the attention matrix help illustrate how
+LTS-CG dynamically captures the most relevant relationships
+among agents, contributing to a clearer understanding of the
+method.
+QMIX 20.13 ± 3.59 6.79 ± 0.37 1.50 GB
+DCG 33.57 ± 4.65 11.63 ± 0.64 2.37 GB
+DICG 20.74 ± 4.37 7.81 ± 0.46 2.03 GB
+CASEC 30.50 ± 2.03 10.12 ± 0.51 10.64 GB
+SOP-CG 35.46 ± 3.62 19.46 ± 0.80 4.21 GB
+LTS-CG 22.68 ± 3.89 8.84 ± 0.49 4.45 GB
+TABLE III: Running time and GPU consumption on
+10m vs 11m.
+E. Discussion
+This section first summarizes the compared methods in
+terms of graph type, edge sampling, data used for learning
+the graph, and graph calculation time complexity, as shown
+in Tab.I. Next, we highlight the key theoretical differences
+between our LTS-CG method and existing graph-based MARL
+approaches. We also relate this discussion to recent com-
+plementary work on group-aware coordination graphs [47],
+Bayesian ego-graph inference for networked MARL [48], and
+bandwidth-constrained variational message encoding [49].
+1) Graph as Coordination Graph vs. Graph for Message
+Passing: Existing methods like DCG [10], SOP-CG [13],
+CASEC [14], and GACG [47] explicitly model coordination
+between agents using a coordination graph (CG). The graph
+represents action pair coordination, where the Q-function is
+factorized into utility functions qi and payoff functions qij as
+Eq. (1). This explicit coordination allows for direct evaluation
+of the coordination quality but incurs a high computational
+cost, O(A2N2), due to the large number of action pairs
+
+--- PAGE 12 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 12
+Method 1k steps time (s) 1m steps time (h) GPU Memory
+QMIX 26.28 ± 4.58 7.30 ± 0.72 1.93 GB
+DCG 43.67 ± 5.73 18.83 ± 0.58 13.35 GB
+DICG 27.79 ± 6.65 8.94 ± 0.68 3.39 GB
+CASEC / / Out of 48GB GPU
+SOP-CG 516.04 ± 10.76 More than 7 days 25.42 GB
+LTS-CG 31.73 ± 2.89 10.37 ± 0.53 11.91 GB
+TABLE IV: Running time and GPU consumption on 25m.
+required for the payoff functions qij. In contrast, methods like
+DICG [12] and LTS-CG infer implicit graphs that facilitate
+knowledge sharing during policy learning, bypassing direct
+action pair calculations; cooperative MARL with learned mes-
+sage encodings under bandwidth limits has also been studied
+[49]. This approach significantly reduces computational com-
+plexity. For example, LTS-CG operates with a complexity of
+O(TN2), where T is the trajectory length.
+We present the detailed running time and GPU consumption
+for the compared methods on the 8m (Tab. II), 10m vs 11m
+(Tab. III), and 25m (Tab. IV) maps from SMAC. As shown in
+these tables, when the number of agents increases from 8 to
+25, our LTS-CG method maintains acceptable computational
+resource consumption. In contrast, CASEC exceeds the 48GB
+GPU memory limit, and SOP-CG could not complete 1 million
+steps within one week on the 25m map. These findings demon-
+strate that LTS-CG scales efficiently with larger agent counts,
+offering a more practical solution for complex multi-agent
+scenarios compared to other graph-based methods, especially
+in terms of computational resources and runtime efficiency.
+2) Sampling Graphs from Attention Matrix vs. Direct Use
+of Attention Matrix: Unlike DICG [12], which directly uses
+the attention matrix as the graph, LTS-CG introduces a novel
+sampling approach. By treating the attention matrix as a
+distribution and sampling graphs from it, LTS-CG effectively
+captures the uncertainty inherent in dynamic environments,
+in a spirit related to probabilistic graph views in networked
+MARL [48]. This sampling process allows for richer and more
+adaptable representations of agent cooperation, as the graphs
+evolve over time based on the sampled attention weights.
+Consequently, this approach enhances agent adaptability to
+changing environments, resulting in improved performance
+and coordination flexibility.
+3) Trajectories vs. One-step Observation: A key distinction
+in LTS-CG is the use of observation trajectories to generate the
+agent-pair probability matrix, rather than relying on single-step
+observations. We posit that observation trajectories provide a
+more comprehensive view of the temporal dynamics of agent
+interactions, leading to more accurate and meaningful graph
+representations. Empirical results in Sec. V-C1 support the
+validity of this assumption, demonstrating the effectiveness of
+trajectory-based graph construction.
+4) Further Learning the Graph Characteristics: Many ex-
+isting graph-based methods (e.g., DCG[10], DICG[12]) rely
+primarily on attention mechanisms to infer coordination graphs
+but often lack additional regularization techniques, which can
+lead to arbitrary or less informative edges. LTS-CG addresses
+this issue by introducing two distinctive components: Predict-
+Future and Infer-Present. These mechanisms allow agents to
+anticipate future states and optimize their current coordination
+with limited data, respectively. By incorporating these features,
+LTS-CG constructs graphs that are not only spatially but
+also temporally optimized, leading to more meaningful and
+informed cooperation between agents. This enhanced graph
+learning, combined with regularization, results in significantly
+better collaboration and performance across complex, multi-
+agent environments.
+VI. CONCLUSIONS AND FUTURE DIRECTIONS
+This paper introduces LTS-CG, a novel approach for MARL
+that infers a latent temporal sparse graph to enable effective
+information exchange among agents. To efficiently infer the
+graph from past experiences, LTS-CG uses the agents’ ob-
+servation trajectories to generate the agent-pair probability
+matrix. Motivated by the idea that the meaningful graph
+should enrich agents’ comprehension of their peers and the
+environment, we further learn the graph to encode two es-
+sential characteristics: Predict-Future and Infer-Present. The
+former is a local-level characteristic that gives agents valuable
+insights into the future environment, enhancing their decision-
+making capabilities in the current time step. The latter is
+a global-level one that enables partially observed agents to
+deduce the current state, promoting overall cooperation among
+agents. By having them, LTS-CG learns temporal graphs from
+historical and real-time information, facilitating knowledge
+exchange during policy learning and effective collaboration.
+Graph learning and agent training occur simultaneously in an
+end-to-end manner. Experimental evaluations on the StarCraft
+II benchmark demonstrate the superior performance of our
+method over existing ones.
+For future directions, it is imperative to extend the scope of
+graph learning beyond agent-pair relationships. Investigating
+higher-order relationships, such as group dynamics, while
+inferring cooperation graphs can deepen our understanding of
+cooperative behaviours among agents. Additionally, addressing
+the challenges posed by asynchronous scenarios is crucial.
+Developing techniques to effectively learn cooperation graphs
+in such scenarios will enhance the applicability and robustness
+of methods in real-world environments.
+ACKNOWLEDGMENT
+This work is supported by the Australian Research Coun-
+cil under Australian Laureate Fellowships FL190100149 and
+Discovery Early Career Researcher Award DE200100245.
+REFERENCES
+[1] M. Wang, L. Wu, J. Li, and L. He, “Traffic signal
+control with reinforcement learning based on region-
+aware cooperative strategy,” IEEE Trans. Intell. Transp.
+Syst., vol. 23, no. 7, pp. 6774–6785, 2022.
+[2] Y. Rizk, M. Awad, and E. W. Tunstel, “Cooperative
+heterogeneous multi-robot systems: A survey,” ACM
+Comput. Surv., vol. 52, no. 2, pp. 29:1–29:31, 2019.
+[3] J. Cui, Y. Liu, and A. Nallanathan, “Multi-agent rein-
+forcement learning-based resource allocation for UAV
+
+--- PAGE 13 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 networks,” IEEE Trans. Wirel. Commun., vol. 19, no. 2,
+pp. 729–743, 2020.
+[4] P. Sunehag, G. Lever, A. Gruslys, W. M. Czarnecki, V. F.
+Zambaldi, M. Jaderberg, M. Lanctot, N. Sonnerat, J. Z.
+Leibo, K. Tuyls, and T. Graepel, “Value-decomposition
+networks for cooperative multi-agent learning based on
+team reward,” in the 17th International Conference on
+Autonomous Agents and MultiAgent Systems (AAMAS
+2018), Stockholm, Sweden, 2018, pp. 2085–2087.
+[5] T. Rashid, M. Samvelyan, C. S. de Witt, G. Farquhar,
+J. N. Foerster, and S. Whiteson, “QMIX: monotonic
+value function factorisation for deep multi-agent rein-
+forcement learning,” in the 35th International Conference
+on Machine Learning (ICML 2018), Stockholmsm¨
+assan,
+Stockholm, Sweden, vol. 80, 2018, pp. 4292–4301.
+[6] K. Son, D. Kim, W. J. Kang, D. Hostallero, and Y. Yi,
+“QTRAN: learning to factorize with transformation for
+cooperative multi-agent reinforcement learning,” in the
+36th International Conference on Machine Learning
+(ICML 2019), Long Beach, California, USA, vol. 97,
+2019, pp. 5887–5896.
+[7] Y. Hong, Y. Jin, and Y. Tang, “Rethinking individual
+global max in cooperative multi-agent reinforcement
+learning,” in the 36th Annual Conference on Neural
+Information Processing Systems (NIPS 2022), vol. 35,
+2022, pp. 32 438–32 449.
+[8] C. Guestrin, M. G. Lagoudakis, and R. Parr, “Coor-
+dinated reinforcement learning,” in the 19th Interna-
+tional Conference (ICML 2002), University of New South
+Wales, Sydney, Australia, 2002, pp. 227–234.
+[9] I.-J. Liu, R. A. Yeh, and A. G. Schwing, “Pic: Permuta-
+tion invariant critic for multi-agent deep reinforcement
+learning,” in the 3rd Conference on Robot Learning
+(CoRL 2019), Osaka, Japan, vol. 100, 2020, pp. 590–
+602.
+[10] W. Boehmer, V. Kurin, and S. Whiteson, “Deep coordi-
+nation graphs,” in the 37th International Conference on
+Machine Learning (ICML 2020), Virtual Event, vol. 119,
+2020, pp. 980–991.
+[11] N. Naderializadeh, F. H. Hung, S. Soleyman, and
+D. Khosla, “Graph convolutional value decomposi-
+tion in multi-agent reinforcement learning,” CoRR, vol.
+abs/2010.04740, 2020.
+[12] S. Li, J. K. Gupta, P. Morales, R. E. Allen, and M. J.
+Kochenderfer, “Deep implicit coordination graphs for
+multi-agent reinforcement learning,” in the 20th Interna-
+tional Conference on Autonomous Agents and Multiagent
+Systems (AAMAS 2021), Virtual Event, United Kingdom,
+2021, pp. 764–772.
+[13] Q. Yang, W. Dong, Z. Ren, J. Wang, T. Wang, and
+C. Zhang, “Self-organized polynomial-time coordination
+graphs,” in International Conference on Machine Learn-
+ing (ICML 2022), Baltimore, Maryland, USA, vol. 162,
+2022, pp. 24 963–24 979.
+[14] T. Wang, L. Zeng, W. Dong, Q. Yang, Y. Yu, and
+C. Zhang, “Context-aware sparse deep coordination
+graphs,” in the 10th International Conference on Learn-
+ing Representations (ICLR 2022), Virtual Event, 2022.
+13
+[15] A. Pacchiano, J. Parker-Holder, Y. Tang, K. Choroman-
+ski, A. Choromanska, and M. Jordan, “Learning to score
+behaviors for guided policy optimization,” in the 37th
+International Conference on Machine Learning, (ICML
+2020), vol. 119, 13–18 Jul 2020, pp. 7445–7454.
+[16] W. Du and S. Ding, “A survey on multi-agent deep re-
+inforcement learning: from the perspective of challenges
+and applications,” Artificial Intelligence Review, vol. 54,
+no. 5, pp. 3215–3238, 2021.
+[17] A. Oroojlooy and D. Hajinezhad, “A review of coop-
+erative multi-agent deep reinforcement learning,” Appl.
+Intell., vol. 53, no. 11, pp. 13 677–13 722, 2023.
+[18] R. Lowe, Y. Wu, A. Tamar, J. Harb, P. Abbeel,
+and I. Mordatch, “Multi-agent actor-critic for mixed
+cooperative-competitive environments,” in the 30th An-
+nual Conference on Neural Information Processing Sys-
+tems (NIPS 2017), Long Beach, CA, USA, 2017, pp.
+6379–6390.
+[19] J. N. Foerster, G. Farquhar, T. Afouras, N. Nardelli,
+and S. Whiteson, “Counterfactual multi-agent policy
+gradients,” in the 32nd AAAI Conference on Artificial
+Intelligence (AAAI 2018), New Orleans, Louisiana, USA,
+2018, pp. 2974–2982.
+[20] W. Duan, J. Xuan, and J. Lu, “Negative samples-
+enhanced graph convolutional neural networks,” in
+16th International Conference on Intelligent Systems
+and Knowledge Engineering, ISKE 2021, Chengdu,
+China, November 26-28, 2021, S. Chen, J. Hu, T. Li,
+L. Mart´ınez, and J. Liu, Eds. IEEE, 2021, pp. 262–268.
+[Online]. Available: https://doi.org/10.1109/ISKE54062.
+2021.9755440
+[21] Z. Yao, F. Huang, Y. Li, W. Duan, P. Qian, N. Yang, and
+W. Susilo, “Mecon: A gnn-based graph classification
+framework for MEV activity detection,” Expert Syst.
+Appl., vol. 269, p. 126486, 2025. [Online]. Available:
+https://doi.org/10.1016/j.eswa.2025.126486
+[22] Z. Wu, S. Pan, F. Chen, G. Long, C. Zhang, and P. S.
+Yu, “A comprehensive survey on graph neural networks,”
+IEEE Trans. Neural Networks Learn. Syst., vol. 32, no. 1,
+pp. 4–24, 2021.
+[23] Y. Liu, W. Wang, Y. Hu, J. Hao, X. Chen, and Y. Gao,
+“Multi-agent game abstraction via graph attention neural
+network,” in the 34th AAAI Conference on Artificial
+Intelligence (AAAI 2020), New York, NY, USA,, 2020,
+pp. 7211–7218.
+[24] T. Wang, J. Wang, C. Zheng, and C. Zhang, “Learning
+nearly decomposable value functions via communication
+minimization,” in the 8th International Conference on
+Learning Representations (ICLR 2020), Addis Ababa,
+Ethiopia, 2020.
+[25] W. Duan, J. Xuan, M. Qiao, and J. Lu, “Learning from
+the dark: Boosting graph convolutional neural networks
+with diverse negative samples,” in the 36th AAAI Con-
+ference on Artificial Intelligence (AAAI 2022), Virtual
+Event. AAAI Press, 2022, pp. 6550–6558.
+[26] J. Jiang, C. Dun, T. Huang, and Z. Lu, “Graph con-
+volutional reinforcement learning,” in 8th International
+Conference on Learning Representations (ICLR 2020),
+
+--- PAGE 14 ---
+JOURNAL OF LATEX CLASS FILES, VOL. X, NO. X, 2024 Addis Ababa, Ethiopia, 2020.
+[27] S. Iqbal and F. Sha, “Actor-attention-critic for multi-
+agent reinforcement learning,” in the 36th International
+Conference on Machine Learning (ICML 2019), Long
+Beach, California, USA, vol. 97, 2019, pp. 2961–2970.
+[28] T. Wang, H. Dong, V. R. Lesser, and C. Zhang, “ROMA:
+multi-agent reinforcement learning with emergent roles,”
+in the 37th International Conference on Machine Learn-
+ing (ICML 2020), Virtual Event, vol. 119, 2020, pp.
+9876–9886.
+[29] J. Wang and L. Sun, “Reducing bus bunching with asyn-
+chronous multi-agent reinforcement learning,” in Pro-
+ceedings of the Thirtieth International Joint Conference
+on Artificial Intelligence (IJCAI 2021), Virtual Event /
+Montreal, Canada, 19-27 August, 2021, pp. 426–433.
+[30] B. Yu, H. Yin, and Z. Zhu, “Spatio-temporal graph
+convolutional networks: A deep learning framework for
+traffic forecasting,” in the 27th International Joint Con-
+ference on Artificial Intelligence (IJCAI 2018), Stock-
+holm, Sweden, 2018, pp. 3634–3640.
+[31] Z. Wu, S. Pan, G. Long, J. Jiang, X. Chang, and
+C. Zhang, “Connecting the dots: Multivariate time series
+forecasting with graph neural networks,” in The 26th
+ACM SIGKDD Conference on Knowledge Discovery and
+Data Mining (KDD 2020), Virtual Event, CA, USA, 2020,
+pp. 753–763.
+[32] V. G. Satorras, S. S. Rangapuram, and T. Januschowski,
+“Multivariate time series forecasting with latent graph
+inference,” CoRR, vol. abs/2203.03423, 2022.
+[33] T. N. Kipf, E. Fetaya, K. Wang, M. Welling, and R. S.
+Zemel, “Neural relational inference for interacting sys-
+tems,” in the 35th International Conference on Machine
+Learning (ICML 2018), Stockholmsm¨assan, Stockholm,
+Sweden, vol. 80. PMLR, 2018, pp. 2693–2702.
+[34] L. Franceschi, M. Niepert, M. Pontil, and X. He, “Learn-
+ing discrete structures for graph neural networks,” in
+the 36th International Conference on Machine Learning
+(ICML 2019), Long Beach, California, USA, vol. 97,
+2019, pp. 1972–1982.
+[35] C. Shang, J. Chen, and J. Bi, “Discrete graph structure
+learning for forecasting multiple time series,” in the 9th
+International Conference on Learning Representations
+(ICLR 2021), Virtual Event, Austria, 2021.
+[36] J. Li, C. Hua, J. Park, H. Ma, V. M. Dax, and
+M. J. Kochenderfer, “Evolvehypergraph: Group-aware
+dynamic relational reasoning for trajectory prediction,”
+CoRR, vol. abs/2208.05470, 2022.
+[37] K. Hornik, “Approximation capabilities of multilayer
+feedforward networks,” Neural Networks, vol. 4, no. 2,
+pp. 251–257, 1991.
+[38] E. Jang, S. Gu, and B. Poole, “Categorical reparameter-
+ization with gumbel-softmax,” in the 5th International
+Conference on Learning Representations (ICLR 2017),
+Toulon, France, 2017.
+[39] C. J. Maddison, A. Mnih, and Y. W. Teh, “The concrete
+distribution: A continuous relaxation of discrete random
+variables,” in the 5th International Conference on Learn-
+ing Representations (ICLR 2017),Toulon, France, 2017.
+14
+[40] Y. Li, R. Yu, C. Shahabi, and Y. Liu, “Diffusion con-
+volutional recurrent neural network: Data-driven traffic
+forecasting,” in the 6th International Conference on
+Learning Representations (ICLR 2018), Vancouver, BC,
+Canada, 2018.
+[41] W. Duan, J. Lu, Y. G. Wang, and J. Xuan, “Layer-
+diverse negative sampling for graph neural networks,”
+Transactions on Machine Learning Research, 2024.
+[42] T. N. Kipf and M. Welling, “Semi-supervised classifi-
+cation with graph convolutional networks,” in the 5th
+International Conference on Learning Representations
+(ICLR 2017), Toulon, France, April 24-26, 2017.
+[43] M. Samvelyan, T. Rashid, C. S. de Witt, G. Farquhar,
+N. Nardelli, T. G. J. Rudner, C. Hung, P. H. S. Torr,
+J. N. Foerster, and S. Whiteson, “The starcraft multi-
+agent challenge,” in the 18th International Conference
+on Autonomous Agents and MultiAgent Systems (AAMAS
+2019), Montreal, QC, Canada,, 2019, pp. 2186–2188.
+[44] E. Wei and S. Luke, “Lenient learning in independent-
+learner stochastic cooperative games,” J. Mach. Learn.
+Res., vol. 17, pp. 84:1–84:42, 2016.
+[45] W. Sun, C. Lee, and C. Lee, “DFAC framework: Fac-
+torizing the value function via quantile mixture for
+multi-agent distributional q-learning,” in Proceedings of
+the 38th International Conference on Machine Learning
+(ICML 2021) 2021, 18-24 July 2021, Virtual Event, ser.
+Proceedings of Machine Learning Research, vol. 139,
+2021, pp. 9945–9954.
+[46] C. Yu, A. Velu, E. Vinitsky, J. Gao, Y. Wang, A. M.
+Bayen, and Y. Wu, “The surprising effectiveness of
+PPO in cooperative multi-agent games,” in The Annual
+Conference on Neural Information Processing Systems
+(NeurIPS 2022), New Orleans, LA, USA, November 28 -
+December 9, 2022.
+[47] W. Duan, J. Lu, and J. Xuan, “Group-aware coordination
+graph for multi-agent reinforcement learning,” in
+Proceedings of the Thirty-Third International Joint
+Conference on Artificial Intelligence, IJCAI 2024, Jeju,
+South Korea, August 3-9, 2024. ijcai.org, 2024, pp.
+3926–3934. [Online]. Available: https://www.ijcai.org/
+proceedings/2024/434
+[48] ——, “Bayesian ego-graph inference for net-
+worked multi-agent reinforcement learning,” in
+The Thirty-Ninth Annual Conference on Neural
+Information Processing Systems (NeurIPS 2025),
+San Diego, CA, USA, 2025. [Online]. Available:
+https://openreview.net/forum?id=3qeTs05bRL
+[49] W. Duan, J. Lu, E. Yu, and J. Xuan, “Bandwidth-
+constrained variational message encoding for cooperative
+multi-agent reinforcement learning,” in Proceedings of
+the 25th International Conference on Autonomous Agents
+and Multiagent Systems (AAMAS 2026). Paphos,
+Cyprus: IFAAMAS, May 2026. [Online]. Available:
+https://doi.org/10.65109/QXVZ8292

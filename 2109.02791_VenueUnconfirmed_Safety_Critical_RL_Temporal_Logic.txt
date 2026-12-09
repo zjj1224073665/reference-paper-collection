@@ -1,0 +1,2828 @@
+1
+Safety-Critical Learning of Robot Control with
+Temporal Logic Speciﬁcations
+Mingyu Cai1, Cristian-Ioan Vasile1
+Abstract—Reinforcement learning (RL) is a promising ap-
+proach. However, success is limited to real-world applications,
+because ensuring safe exploration and facilitating adequate
+exploitation is a challenge for controlling robotic systems with
+unknown models and measurement uncertainties. The learning
+problem becomes even more difﬁcult for complex tasks over con-
+tinuous state-action. In this paper, we propose a learning-based
+robotic control framework consisting of several aspects: (1) we
+leverage Linear Temporal Logic (LTL) to express complex tasks
+over inﬁnite horizons that are translated to a novel automaton
+structure; (2) we detail an innovative reward scheme for LTL
+satisfaction with a probabilistic guarantee. Then, by applying a
+reward shaping technique, we develop a modular policy-gradient
+architecture exploiting the beneﬁts of the automaton structure
+to decompose overall tasks and enhance the performance of
+learned controllers; (3) by incorporating Gaussian Processes
+(GPs) to estimate the uncertain dynamic systems, we synthesize
+a model-based safe exploration during the learning process using
+Exponential Control Barrier Functions (ECBFs) that generalize
+systems with high-order relative degrees; (4) to further improve
+the efﬁciency of exploration, we utilize the properties of LTL
+automata and ECBFs to propose a safe guiding process. Finally,
+we demonstrate the effectiveness of the framework via several
+robotic environments. We show an ECBF-based modular deep
+RL algorithm that achieves near-perfect success rates and safety
+guarding with high probability conﬁdence during training.
+Keywords—Formal Methods in Robotics and Automation, Deep
+Reinforcement Learning, Control Barrier Function, Gaussian
+Process, Safety-critical Control
+I. INTRODUCTION
+Reinforcement learning (RL) is a sequential decision-making
+process and focuses on learning optimal policies for robots that
+maximize the long-term reward via sampling from unknown
+environments [1]. Markov decision processes (MDP) are often
+employed to model the dynamics robots and interaction with
+environments. Growing research has been devoted to studying
+RL-based motion planning over MDPs without any prior
+knowledge of the complex robot dynamics and uncertainty
+models. This approach has been successfully employed in
+robotics where it was extended to continuous state-action spaces
+via actor-critic methods [2]–[4]. However, the key feature of RL
+is its sole dependence on the exploration of the environment.
+The challenge of interpreting the inner workings of many
+RL algorithms makes it intractable to encode the behaviors
+of the systems during training, especially while the learning
+parameters have not yet converged to a stable control policy.
+Imposing safety critical conditions on robotic systems that avoid
+failure and protect them from physical harm are prime example
+1Department of Mechanical Engineering, Lehigh University, Bethlehem,
+PA, USA. Email: {mingyu-cai, cvasile}@lehigh.edu
+Figure 1:
+The Mars exploration requires a ground rover
+to complete the complex high-level speciﬁcations involving
+regions of interest while avoiding hazardous areas, which
+are deﬁned by humans based on the satellite map created
+using aerial imagery from the helicopter. Due to complex
+environmental settings, there exist unknown uncertainties in
+the dynamic systems. The motivation is to learn desired control
+policies while online identifying unknown model uncertainties
+to guarantee safe exploration.
+of behaviors that need to be enforced. Due to the safety-critical
+requirements of real-world robotic applications during the
+learning process, most modern RL algorithms have limited
+success on physical systems beyond simulated applications. In
+this work, we propose a safety-critical control framework for
+continuous-time systems with uncertain and nominal robotic
+dynamics, integrated with data-driven machine learning and
+formal methods. As an example, in Fig. 1, we consider a
+satellite map of Mars’ surface labeled with unsafe craters and
+areas of interest. The ground robotic rover needs to complete
+a safety-critical and complex goal-oriented task deﬁned in a
+formal language, and is subject to external uncertainties due
+to the inaccurate physical parameters and complex terrain.
+In the ﬁeld of intersections between Artiﬁcial Intelligence
+and robotics, control barrier function (CBF) was introduced as
+a tool to ensure safety-critical constraints are met [5]. Recently,
+several methods addressing the issue of model uncertainty in
+the safety-critical problem using a data-driven approach have
+been proposed. The work [6] pre-speciﬁed the control barrier
+function and control Lyapunov function to achieve stability
+and safety, while reinforcement learning is applied to learn
+the mismatch between the nominal model and true dynamics.
+This strategy has also been extended using GPs to provide
+guarantees of model identiﬁcation [7]. All these works achieve
+the objective of asymptotic stability replying on the control
+arXiv:2109.02791v7  [cs.RO]  26 Aug 2022
+
+2
+Lyapunov function that is challenging to design manually. In
+contrast, we leverage deep RL to synthesize optimal control
+via interactions, while guaranteeing safe exploration during
+learning. This problem of safe exploration is sometimes referred
+to as the safe RL.
+In policy optimization algorithms [2], [8]), RL-agents are
+free but dangerous to explore any behavior during learning,
+as long as it leads to performance improvement. Safe RL
+is an emerging research ﬁeld focusing on ﬁnding optimal
+policies that maximize the expected return while ensuring safe
+exploration i.e., satisfying safety-critical constraints during
+the learning process [9]. As for unknown models with noisy
+measurements, Gaussian Processes (GPs) [10] have been shown
+to be an efﬁcient data-driven method for online non-parametric
+model estimation with probabilistic conﬁdence. The work [11]
+utilizes GPs for reachability analysis and iterative predictions.
+By integrating GPs and CBF, existing works successfully certify
+learning-based policies or dynamic systems while ensuring safe
+exploration [7], [12]–[15]. All of them propose a safety layer
+to correct the neural network controllers that would cause
+the system to leave the safe region, where the GP is used
+for online model identiﬁcation that is projected into the CBF
+constraints. Richard et al. [13] developed a guiding process and
+guaranteed the performance when applying trust region policy
+optimization (TRPO). However, all these works mainly focus
+on conventional simple objectives, and not complex high-level
+robotic speciﬁcations. In this framework, we tackle control
+problems under dynamic uncertainties, achieving temporal logic
+goals via a safe RL approach.
+A. Contributions
+In this paper, we generalize the deep RL-based approach to
+LTL speciﬁcations over both inﬁnite and ﬁnite horizons while
+maintaining safe exploration. Our approach is realized in a
+policy gradient RL setting. The LTL formulas are converted
+to a novel automaton, i.e., Embedded LDGBA (E-LDGBA) to
+synchronously record unvisited accepting sets, which enforce
+the LTL satisfaction. Based on that, we develop a dense
+automaton reward scheme to guide the RL-agent search
+towards the desired behaviors, based on which we create a
+modular version of the Deep Deterministic Policy Gradient
+(DDPG) [3] to achieve goals with ideal performance. Notably,
+the modular architecture admits a distributed mechanism
+allowing to inspect and improve the performance (success
+rates) of overall satisfaction compositionally.
+Then, a safe exploration module is presented and associated
+with an online model identiﬁcation using Bayesian learning,
+which can be regarded as a model-based "shield" through GPs
+and ECBF that can handle systems with higher relative degrees
+and provide guarantees as a bounded conﬁdence evaluation
+for the estimated model. Since safe exploration will limit the
+RL-agent’s interactions, it reduces the efﬁciency of ﬁnding
+optimal policies. To address the issue, we design an exploration
+guiding procedure by integrating the safety violation of the LTL
+automaton structure and the perturbations of ECBF, to facilitate
+the efﬁciency of exploration of deep RL and promote the
+outputs of the deep RL derived from the set of safety policies.
+Finally, we verify that the safety-critical layer and exploration
+guiding module do not impact the original optimality of learned
+policies for LTL satisfaction. We provide detailed comparisons
+with multiple baselines that show the increased performance
+and safety of our deep RL algorithm.
+Our previous work [16] focused only on learning a policy
+satisfying LTL speciﬁcations. However, it did not consider the
+safety of the robot during the learning process. Moreover, it
+did not strive to optimize exploration efﬁciency and did not
+attempt to model learning of system uncertainty. In this work,
+we address these issues and propose a new framework that
+efﬁciently learns control policies for robots while maintaining
+safety during training. From a technical point of view, in this
+paper, we use GPs and ECBFs in a novel way to achieve safe
+learning. In addition, we introduce E-LDGBAs and prove that
+they are language equivalent to their corresponding LDGBAs,
+i.e., they capture the same properties. Lastly, we deﬁne safety
+properties and show how to use the barrier function to enforce
+them.
+B. Related Works
+Recently, there has been increased interest in synthesizing
+optimal controllers for robotic systems subject to several high-
+level temporal logics. Mature works [17]–[20] abstract the
+discrete interactions between robots and environments subject
+to Linear Temporal Logic (LTL) for planning, decision-making,
+and optimization. An actor-critic method has been applied for
+the optimization of temporal logic motion and control in [21].
+However, all of them assume that dynamic systems are known
+to generate low-level navigation controllers. Assuming the
+robotic dynamics to be unknown, learning-based approaches are
+proposed in [22]–[24] by taking deterministic ﬁnite automatons
+(DFAs) as reward machines to guide the LTL satisfaction.
+Another work [25], [26] develop a reward scheme using
+limit deterministic (generalized) Büchi automaton (LDBA or
+LDGBA) [27] with probabilistic guarantees of satisfaction.
+To consider continuous space, previous work [16] proposes a
+provably-correct framework leveraging deep neural networks,
+to effectively guide the agent toward task satisfaction. However,
+none of the above consider the safety-critical aspects during
+the learning process.
+Considering safe RL-based control synthesis subject to LTL,
+Li et al. [28] ﬁrst proposes a safe RL using CBF guided by the
+robustness of Truncated LTL (TLTL) for satisfaction in dynamic
+environments. However, TLTL can only express properties
+over ﬁnite horizons. In contrast, other related works [29]–[33]
+investigate LTL formulas over inﬁnite horizons and continuous
+space, which generalize the case of ﬁnite horizons. One work
+[34] has proposed a hierarchical structure for planning and
+learning over discrete space. But it’s not scalable to the state-
+action space. The works [29]–[32] have proposed sampling-
+based strategies that incrementally build trees to approximate
+product models. The results [33], [35] apply the reachability-
+based CBFs to derive the robots to satisfy the acceptance
+sequences. Even though these results are abstraction-free, they
+assume the robot dynamics are known and can follow the
+high-level planned paths by designing appropriate low-level
+
+3
+Table I: Abbreviation Summary of Notations.
+Notation Name
+Abbreviation
+Linear Temporal Logic
+LTL
+Limit-Deterministic Generalized Büchi Automaton
+LDGBA
+Exponential Control Barrier Function
+ECBF
+Reinforcement Learning
+RL
+Deep Deterministic Policy Gradient
+DDPG
+Gaussian Process
+GP
+controllers. Differently, our work tackles nominal dynamical
+systems with disturbance for which synthesis of optimal policies
+satisfying LTL properties is challenging.
+C. Organization
+The abbreviations of notations and deﬁnitions are summa-
+rized in Table I. The remainder of the paper is organized as fol-
+lows. In Section II, we introduce the modeling framework and
+formally deﬁne the problem. Section III presents a novel design
+of the automaton structure with its beneﬁts to reformulate the
+problem. In Section IV, the automatic dense reward scheme is
+proposed and proved to guide the RL-agent towards satisfaction
+with maximum probability. A modular deep RL architecture is
+developed to ﬁnd approximate optimal policies over continuous
+space. Based on Section IV, Section V describes a safety-
+critical methodology for learning with efﬁcient guiding and
+safe feasibility enabled, and Section VI summarizes the overall
+algorithm. In Section VII, the experimental results are presented.
+Section VIII concludes the paper.
+II. PRELIMINARIES AND PROBLEM FORMULATION
+A. Markov Decision Processes and Reinforcement Learning
+The evolution of a dynamic system S starting from any
+initial state s0 ∈S0 is given by
+˙s = f (s) + g (s) a + d (s) ,
+(1)
+where s ∈S ⊆Rn is the state vector in the compact set S and
+a ∈A ⊆Rm is the control input. The Lipschitz continuous
+functions f : Rn →Rn and g : Rn →Rn×m deﬁne the state
+dynamics, and d is a deterministic disturbance function that is
+locally Lipschitz continuous. In (1), the functions f and g are
+known, while d is unknown.
+Assumption 1. The unknown function d has low complexity, as
+measured under the reproducing kernel Hilbert space (RKHS)
+norm [36]. d has a bounded RKHS norm with respect to known
+kernel k , that is ∥dj∥k < ∞for all j ∈{1, . . . , n}, where dj
+represents the j-th component of the vector function d.
+For most kernels used in practice, the RKHS is dense in the
+space of continuous functions restricted to a compact domain S.
+Thus, Assumption 1 indicates we can uniformly approximate
+the continuous function d on a compact set S [10].
+We capture interactions between a robot’s motion governed
+by the dynamical system S and the environment as a continuous
+labeled Markov decision processes (cl-MDP) [37].
+Deﬁnition 1. A cl-MDP is a tuple M = (S, S0, A, pS, AP, L),
+where S ⊆Rn is a continuous state space, S0 is a set of initial
+states, A ⊆Rm is a continuous action space, AP is a set
+of atomic propositions, L : S  2AP is a labeling function,
+and pS represents the system dynamics. The distribution pS :
+B (Rn) × A × S  [0, 1] is a Borel-measurable conditional
+transition kernel such that pS (·| s, a) is a probability measure
+of the next state given current s ∈S and a ∈A over the Borel
+space (Rn, B (Rn)), where B (Rn) is the set of all Borel
+sets on Rn. The transition probability pS captures the motion
+uncertainties of the agent.
+The cl-MDP M evolves by taking an action ai at each stage
+i. A control policy is a sequence of decision rules ξ = ξ0ξ1 . . .
+at each time step, which yields a path s = s0a0s1a1s2a1 . . .
+over M such that for each transition si
+ai
+→si+1, ai is generated
+based on ξi, where si
+ai
+→si+1 denoted pS(si+1 | si, ai) > 0.
+Deﬁnition 2. A control policy ξ = ξ0ξ1 . . . is stationary,
+memoryless and deterministic if ξt = ξ, ∀t ≥0 and ξ : S →A.
+A policy is ﬁnite-memory if ξ is a ﬁnite state Markov chain.
+A key aspect of cl-MDPs is that optimal policies may be
+ﬁnite-memory which leads to intractability [38]. Similarly,
+stochastic policies are not ideal when considering continuous
+action-space. In this work, we use stationary, memoryless, and
+deterministic policies to efﬁciently address synthesis problems.
+In the following, we identify the dynamical system in (1)
+with a cl-MDP, where the state and action spaces are the same.
+A policy of the cl-MDP is mapped to a control input for (1) as
+piecewise-constant functions. Since d is an unknown function,
+pS of M is unknown a priori. Thus, we must learn desired
+policies from data.
+Assumption 2. We have access to observations of s(t) and
+L(st) at every time step t ∈Z≥0.
+Given a cl-MDP M, let Λ : S ×A×S  R denote a reward
+function. Given a discounting function γ : S × A × S  R,
+the expected discounted return under policy ξ starting from
+s ∈S is deﬁned as
+U ξ (s) = Eξ
+" ∞
+X
+i=0
+γi (si, ai, si+1) · Λ (si, ai, si+1) |s0 = s
+#
+.
+An optimal policy ξ∗maximizes the expected return i.e.,
+ξ∗= arg max
+ξ
+U ξ(s).
+The function U ξ (s) is often referred to as the value function
+under policy ξ. Without information on pS, reinforcement learn-
+ing (RL) [39] can be employed as a powerful strategy to ﬁnd
+the optimal policy. In this work, we focus on policy gradient
+methods employing deep neural networks to parameterize the
+policy model, due to their excellent performance on control
+problems over continuous state-space and action-space. The
+details are in Section IV.
+
+4
+B. Barrier Functions
+Deﬁnition 3. A safe set C is deﬁned by the super-level set of
+a continuous differential (barrier) function h : Rn →R,
+C = {s ∈Rn : h (s) ≥0} ,
+∂C = {s ∈Rn : h (s) = 0} ,
+Int (C) = {s ∈Rn : h (s) > 0}
+(2)
+where ∂C is the boundary and Int (C) is the interior of the C.
+The set C is forward invariant for system (1) if ∀s0 ∈C ∩S0,
+the condition st ∈C, ∀t ≥0, holds. System (1) is safe with
+respect to the set C if it is forward invariant.
+This framework applies barrier functions in the form h ≥0
+to deﬁne safe properties of a given cl-MDP. Consequently, it is
+assumed that any safety-critical constraint can be represented
+as (2). We also assume RL-agents start from initial state s0 ∈C
+such that h ≥0, which indicates safety-critical constraints are
+not violated at the beginning.
+C. Linear Temporal Logic
+Linear temporal logic (LTL) is a formal language to describe
+high-level speciﬁcations of a system. The ingredients of an LTL
+formula are a set of atomic propositions, and combinations of
+Boolean and temporal operators. The syntax of an LTL formula
+is deﬁned inductively as [40]
+φ := true | a | φ1 ∧φ2 | ¬φ1 | #φ | φ1Uφ2 ,
+where a ∈AP is an atomic proposition, true, negation ¬,
+conjunction ∧are propositional logic operators, and next , until
+U are temporal operators. The semantics of an LTL formula
+are interpreted over words, which is an inﬁnite sequence o =
+o0o1 . . . where oi ∈2AP for all i ≥0, and 2AP represents
+the power set of AP. Denote by o |= φ if the word o satisﬁes
+the LTL formula φ. For a inﬁnite word o starting from state
+indexed 0, let o(t), t ∈N denotes the value at step t, and o[t:]
+denotes the word starting from step t. The semantics of LTL
+satisfaction are deﬁned as [40]:
+o |= true
+o |= π
+⇔π ∈o(0)
+o |= φ1 ∧φ2 ⇔o |= φ1 and o |= φ2
+o |= ¬φ
+⇔o̸ |= φ
+o |= #φ
+⇔o[1:] |= φ
+o |= φ1Uφ2 ⇔∃t s.t. o[t:] |= φ2, ∀t′ ∈[0, t), o[t′:] |= φ1
+Alongside the standard operators introduced above, other
+propositional logic operators such as false, disjunction ∨,
+implication →, and temporal operators always □, eventually
+♦can be derived in LTL.
+In this article, we restrict our attention to LTL formulas that
+exclude the next temporal operator, which is not meaningful
+for continuous time execution [32], [41].
+D. Problem Formulation
+Given a barrier function h (or mutilple ones), the safe
+set is deﬁned as C = {s ∈Rn : h(s) ≥0}. We can build a
+connection between safe sets and LTL formulas as
+Deﬁnition 4. Given a cl-MDP and a safe set C, we denote
+by φSafe the safety proposition for the state s of system (1).
+Formally, s |= φSafe if and only if s(0) ∈C. The safety-critical
+task is deﬁned as □φSafe such that s(t) ∈C, ∀t ∈Z≥0, where
+s(t) is the state at t.
+Consider an RL-agent with dynamics S and the correspond-
+ing safe set C that performs a mission described by the LTL
+formula φ = □φsafe ∧φg, where φsafe represents the safety-
+critical task introduced in deﬁnition 3, and φg denotes a general
+high-level task in the form of LTL formulas. The interaction
+of the RL-agent with the environment is modeled by a cl-
+MDP M = (S, S0, A, pS, AP, L). The induced path under
+a policy ξ = ξ0ξ1 . . . over M is sξ
+∞= s0 . . . sisi+1 . . ..
+Let L
+ sξ
+∞
+
+= l0l1 . . . be the sequence of labels associated
+with sξ
+∞such that li = L(si), ∀i ∈{1, 2, . . .}. Denote the
+satisfaction relation of the induced trace for φ by L(sξ
+∞) |= φ.
+The probabilistic satisfaction under the policy ξ from an initial
+state s0 ∈S0 is denoted by
+Pr ξ
+M(φ) = Pr ξ
+M(L(sξ
+∞) |= φ
+ sξ
+∞∈Sξ
+∞),
+(3)
+where Sξ
+∞is a set of admissible paths from the initial state s0
+under the policy ξ, and Pr ξ
+M(φ) can be computed from [40].
+Assumption 3. It is assumed that there exists at least one
+policy whose induced traces satisfy the task φ with non-zero
+probability. And there are no conﬂicts between φg and □φsafe.
+Assumption 3 indicates the existence of policies satisfying
+φ. We formulate the control learning problem as follows.
+Problem 1. Given a cl-MDP M = (S, S0, A, pS, AP, L) with
+unknown transition probabilities pS, and an LTL task φ =
+□φsafe ∧φg with corresponding safe set C,
+(i) learn an optimal policy ξ∗that maximizes the satisfaction
+probability, i.e., ξ∗= arg max
+ξ
+Pr ξ
+M(φ), in the limit,
+(ii) and maintain the satisfaction of safety-critical task □φsafe
+during the learning process and policy execution.
+III. AUTOMATON SYNTHESIS
+A. E-LDGBA
+The
+satisfaction
+of
+the
+LTL
+formulas
+can
+be
+cap-
+tured by Limit Deterministic Generalized Büchi automata
+(LDGBA) [27]. Before deﬁning LDGBA, we ﬁrst introduce
+Generalized Büchi Automata (GBA).
+Deﬁnition 5. A GBA is a tuple A = (Q, Σ, δ, q0, F), where
+Q is a ﬁnite set of states; Σ = 2AP is a ﬁnite alphabet,
+δ: Q × Σ  2Q is the transition function, q0 ∈Q is an initial
+state, and F = {F1, F2, . . . , Ff} is a set of accepting sets with
+Fi ⊆Q, ∀i ∈{1, . . . , f}.
+Denote by q = q0q1 . . . a run of a GBA, where qi ∈Q,
+i = 0, 1, . . .. The run q is accepted by the GBA, if it satisﬁes the
+generalized Büchi acceptance condition, i.e., inf(q) ∩Fi̸ = ∅,
+∀i ∈{1, . . . f}, where inf(q) denotes the set of states that
+repeat inﬁnitely often in q.
+Deﬁnition 6. A GBA is an LDGBA if the transition function
+δ is extended to Q × (Σ ∪{ϵ})  2Q, and the state set Q is
+
+5
+partitioned into a deterministic set QD and a non-deterministic
+set QN, i.e., QD ∪QN = Q and QD ∩QN = ∅, where
+• the state transitions in QD are total and restricted within
+it, i.e.,
+δ(q, α)
+ = 1 and δ(q, α) ⊆QD for every state
+q ∈QD and α ∈Σ,
+• the ϵ-transition is not allowed in the deterministic set, i.e.,
+for any q ∈QD, δ(q, ϵ) = ∅, and
+• the accepting sets are only in the deterministic set, i.e.,
+Fi ⊆QD for every Fi ∈F.
+To convert an LTL formula to an LDGBA, readers are
+referred to Owl [42]. However, directly using an LDGBA and
+deterministic policies may fail to satisfy LTL speciﬁcations
+due to its multiple accepting sets, because there do not exist
+deterministic policies to select several actions for the same
+state to visit several accepting sets. Many advanced deep
+RL algorithms, e.g., DDPG [3], Distributed Distributional
+Deterministic Policy Gradients (D4PG) [43], Twin Delayed
+DDPG (TD3) [44], are based on the assumption that there
+exists at least one deterministic policy to achieve the desired
+objective. In addition, if such an assumption holds, we are
+also allowed to apply variants of deep RL using stochastic
+policies. As a result, LDGBA can not be adopted with the
+DDPG algorithm. To overcome the drawback, we propose
+E-LDGBA and verify its expressivity as follows.
+For an LDGBA A, a tracking-frontier set T ⊆F is designed
+to keep track of unvisited accepting sets. We initialize T as
+to include all accepting sets, i.e., T = F. We abuse notation
+and denote by F(q) = {Fj | q ∈Fj ∧Fj ∈F} the sets of
+accepting states that contain state q. Since the general LTL task
+over an inﬁnite horizon can be represented as repetitive patterns,
+i.e., lasso form [40], we denote the case when all accepting
+sets have been visited once such that the tracking-frontier set
+T becomes an empty set, as one round. The tracking frontier
+(T ′, B) = fV (q, T) is updated as
+fV (q, T) =
+
+
+
+
+
+(T \ F(q), false)
+if F(q)̸ = ∅and Fj ∈T
+(F \ F(q), true)
+if F(q)̸ = ∅and T = ∅
+(T, false)
+otherwise
+(4)
+where the Boolean variable B indicates the satisfaction of the
+acceptance condition for each round, i.e., T = ∅if B = true,
+otherwise B = false.
+Deﬁnition 7 (Embedded LDGBA). Given an LDGBA A =
+(Q, Σ, δ, q0, F), its corresponding E-LDGBA is denoted by
+A = (Q, Σ, δ, q0, F, fV ), where the tracking frontier is initially
+set as T0 = F s.t. q0 = (q0, T0); Q = Q × 2F is the
+set of augmented states and 2F denotes all subsets of F,
+i.e., q = (q, T); the ﬁnite alphabet Σ is the same as the
+LDGBA; the transition function δ: Q × (Σ ∪{ϵ})  2Q
+is deﬁned such that q′ = δ(q, σ) with σ ∈(Σ ∪{ϵ}),
+q = (q, T) and q′ = (q′, T), if it satisﬁes (1) q′ = δ(q, σ),
+and (2) T is synchronously updated as T ′ = fV (q′, T)
+after transition q′ = δ (q, σ); F =
+
+F1, F2 . . . Ff
+	
+with
+Fj =
+
+(q, T) ∈Q
+q ∈Fj ∧Fj ⊆T
+	
+for all j = 1, . . . f, is
+the sets of accepting states.
+In Def. 7, the state-space is embedded with the tracking-
+frontier set T that can be practically represented via one-
+hot encoding based on the indices of accepting sets, and is
+synchronously updated after each transition. Once an accepting
+set Fj is visited, it is removed from T, and if T is empty, it
+resets to F \Fj. The accepting states of E-LDGBA ensure that
+progress is made towards each accepting set of the LDGBA
+before considering the next ones. The novel design ensures all
+accepting sets of original LDGBA are visited in each round
+under deterministic policies.
+For an LTL formula φ, let Aφ and Aφ be the corresponding
+E-LDGBA and LDGBA, respectively. Let L(Aφ) ⊆Σω and
+L(Aφ) ⊆Σω be the accepted languages of Aφ and Aφ,
+respectively, over the same alphabet Σ. Based on [40], L(Aφ)
+is the set of all inﬁnite words that satisfy LTL formula φ.
+Lemma 1. For any LTL formula φ, we can construct
+LDGBA Aφ
+=
+(Q, Σ, δ, q0, F) and E-LDGBA Aφ
+=
+(Q, Σ, δ, q0, F, fV ). It holds that L(Aφ) = L(Aφ).
+Proof. Proof can be found in Appendix A-A.
+Lemma 1 illustrates that both E-LDGBA and LDGBA accept
+the same language. Consequently, E-LDGBA can be used to
+ensure the satisfaction of LTL speciﬁcations.
+Deﬁnition 8. A non-accepting sink component Qsink ⊆Q of
+an E-LDGBA is a strongly connected directed graph with no
+outgoing transitions s.t. the acceptance condition can not be
+satisﬁed if starting from any state in Qsink. We denote the
+union of all non-accepting sink components as Qsinks. Thus,
+a trace reaching them is doomed to not satisfy the given LTL
+property.
+Deﬁnition 9. Given an LTL formula φ = @φsafe ∧φg,
+a set of non-accepting unsafe states Qunsafe ⊆Qsinks
+of an E-LDGBA is a set of sink states s.t. Qunsafe =
+
+(q′ ∈Q)
+∀q ∈Q, q′ = δ(q, ¬φsafe)
+	
+.
+The automaton system enters into Qunsafe whenever □φsafe
+is violated, which means φ = @φsafe ∧φg can not be satisﬁed
+anymore. The set Qunsafe can be used as an indicator of
+unsafety during learning process.
+B. Product MDP
+To satisfy a complex LTL-deﬁned task over inﬁnite horizons,
+we can deﬁne a product structure.
+Deﬁnition 10. Given a cl-MDP M and an E-LDGBA Aφ,
+the Product MDP (P-MDP) is deﬁned as P = M × Aφ =
+(X, U P, pP, x0, F P, fV ), where X = S × Q × 2F is the
+set of product states, i.e., x = (s, q) = (s, q, T) ∈X;
+U P = A ∪{ϵ} is the set of actions, where the ϵ-actions
+are only allowed for transitions from QN to QD; x0 = (s0, q0)
+is the initial state; F P =
+n
+F P
+1 , F P
+2 . . . F P
+f
+o
+where F P
+j
+=
+
+(s, q) ∈X | q ∈Fj, j ∈{1, . . . , f}
+	
+; pP is the transition
+kernel for any transition
+ x, uP, x′
+with x = (s, q) and
+x′ = (s′, q′) such that : (1) pP(x, uP, x′) = pS(s′| s, a) if
+s′ ∽pS(·| s, a), δ(q, L(s)) = q′ where uP = a ∈A
+(2)
+pP(x, uP, x′) = 1 if uP ∈{ϵ}, q′ ∈δ(q, ϵ) and s′ = s; and
+(3) pP(x, uP, x′) = 0 otherwise.
+
+6
+The P-MDP P captures the identiﬁcation of admissible
+agent motions over M that satisfy the task φ. Let π denote
+a policy over P and denote by xπ
+∞= x0 . . . xixi+1 . . . an
+inﬁnite path generated by π. Any memory-less policy π of
+P can be projected onto M to obtain a ﬁnite-memory policy
+ξ [40].
+A path xπ
+∞satisﬁes the acceptance condition if inf (xπ
+∞) ∩
+F P
+i̸
+= ∅, ∀i ∈{1, . . . f}, which can be denoted as xπ
+∞|=
+Accp. An accepting path satisﬁes the LTL task φ. We denote
+Prπ [x0 |= Accp] as the probability of satisfying the acceptance
+condition of P under policy π starting from initial state x0,
+and denote Prmax [x0 |= Accp] = max
+π
+Prπ
+M [x0 |= Accp]. In
+Problem 1, ﬁnding a policy ξ of M to satisfy φ is equivalent
+to searching for a policy π of P to satisfy the acceptance
+condition. The properties of P-MDP related to rigorous analysis
+of optimality can be found in Appendix A-B.
+Remark 1. Explicitly constructing the P-MDP is impossible
+over continuous space. In this work, we generate P-MDP on-the-
+ﬂy which means the approach tracks the states of an underlying
+structure based on Def. 10.
+To monitor the safety-critical requirement via automaton
+structure, we deﬁne the sink components of violating □φsafe
+in an P-MDP as:
+Deﬁnition 11. Given an P-MDP P = M × Aφ , the non-
+accepting unsafe sink component can be deﬁned as: Xunsafe ⊆
+X s.t. Xunsafe =
+
+(s, q) ∈X) | q ∈Qunsafe
+	
+.
+Based on Def. 9, if the system enters Xunsafe, it implies
+the violation of the safety constraint over P. Thus, Problem 1
+can be reformulated as:
+Problem 2. Given a user-speciﬁed LTL task φ = @φsafe ∧φg
+and a cl-MDP with unknown transition probability, the goal
+consists of two parts:
+(i). Find a policy π∗satisfying the acceptance condition of P
+with maximum probability in the limit, i.e., Prπ∗[x |= Accp] =
+Prmax [x |= Accp];
+(ii). Avoid entering Xunsafe during the learning process.
+Section IV constructs a modular RL architecture to generate
+RL controllers for solving part (i) of Problem 2. Section V
+presents an approach to fulﬁll requirement (ii) of Problem 2
+by proposing a GP-based ECBF compensators for the RL
+controllers to ensure safety during training.
+IV. LEARNING-BASED CONTROL
+First, we brieﬂy introduce a reward-based scheme and a
+reward shaping procedure to improve the reward density in
+Section IV-A. Then, Section IV-B shows how to apply the
+shaped reward to construct a modular deep RL architecture
+based on E-LDGBA to solve part (i) of Problem 2.
+A. Dense Reward Scheme
+Let
+F P
+U
+denote the union of accepting states, i.e.,
+F P
+U =
+
+x ∈X | x ∈F P
+i , ∀i ∈{1, . . . f}
+	
+. For each transition
+ x, uP, x′
+in the P-MDP, the reward and discounting function
+only depend on current state x, i.e., R
+ x, uP, x′
+= R (x) and
+γ
+ x, uP, x′
+= γ (x).
+We apply the reward function
+R (x) =
+
+1 −rF ,
+if x ∈F P
+U ,
+0,
+otherwise,
+(5)
+and the discounting function
+γ (x) =
+
+rF ,
+if x ∈F P
+U ,
+γF ,
+otherwise,
+(6)
+where rF (γF ) is a function of γF satisfying
+lim
+γF 1−rF (γF ) = 1
+and
+lim
+γF 1−
+1−γF
+1−rF (γF ) = 0. Let U π (x) denotes the expected
+return by applying the reward function (5) and discount function
+(6). We have
+Theorem 1.
+[16] Given an P-MDP P, by selecting γF 
+1−, the optimal policy π∗that maximizes the U π (x) also
+maximizes the probability of satisfying the acceptance condition,
+i.e., Prπ∗[x0 |= AccP] = Prmax [x0 |= AccP].
+In the above design, the reward signal becomes sparse for
+the state x /∈F P
+U . To further increase the density of the reward,
+we apply a potential function Φ : X  R, and transform the
+reward as:
+R′  x, uP, x′
+= R (x) + γ (x) · Φ (x′) −Φ (x)
+(7)
+Given
+P = M × Aφ
+=
+ X, U P, pP, x0, F P, fV
+
+and
+the
+corresponding
+LDGBA
+Aφ,
+let
+FU
+=
+{q ∈Q | q ∈Fi, ∀i ∈{1, . . . f}}.
+For
+the
+states
+x
+=
+(s, q, T) of P whose automaton states q belong
+to Q \ (FU ∪q0 ∪Qsink), where Qsink is the sink component
+of Aφ, it is desirable to assign positive rewards when the
+agent ﬁrst visits them and assign large value of reward to
+the accepting states to enhance the convergence of neural
+networks, see Section IV-B. Starting from the initial automaton
+state, exploring any automaton state in Q \ (FU ∪q0 ∪Qsink)
+can enhance the guiding of task satisfaction. To this end,
+a reward tracking-frontier set TΦ is designed to keep track
+of unvisited automaton components Q \ (q0 ∪Qsink). TΦ is
+initialized as TΦ0 = Q \ (q0 ∪Qsink). The set TΦ0 is then
+updated after each transition
+ (s, q, T) , uP, (s′, q′, T)
+
+of P
+fΦ (q′, TΦ) =
+
+
+
+TΦ \ F(q′),
+if q ∈TΦ,
+TΦ0 \ F(q′)
+if B = True,
+TΦ,
+otherwise.
+(8)
+where F(q′) is the same as (4). The set TΦ will only be reset
+when B in fV becomes True, indicating that all accepting
+sets in the current round have been visited. Then the potential
+function Φ (x) for x = (s, q, T) is constructed as:
+Φ (x) =
+ ηΦ · (1 −rF ),
+if q ∈TΦ,
+0,
+otherwise
+(9)
+where ηΦ > 0 is the shaping parameter. Intuitively, the value
+of potential function for unvisited and visited states in TΦ0 is
+equal to ηΦ · (1 −rF ) and 0 respectively, which improves the
+efﬁciency of exploration.
+Example
+1.
+As
+a
+running
+example
+of
+the
+reward
+shaping
+technique.
+Fig.
+2
+shows
+an
+LDGBA
+of
+the
+LTL formula ϕP = ♦(T1 ∧♦(T2 ∧♦. . . ∧♦T10)) ∧¬ @ U
+
+7
+q0
+start
+q1
+Φ1
+. . .
+Φi
+q8
+Φ8
+q9
+Φ9
+q10
+F1
+qsink
+T1
+¬T1
+U
+T2
+¬T2
+U
+T8
+U
+U
+T9
+T10
+U
+T10
+¬T8
+¬T9
+True
+Figure 2:
+LDGBA AϕP
+has states from q0
+to q10
+and a sink state expressing the LTL formula ϕP
+=
+♦(T1 ∧♦(T2 ∧♦. . . ∧♦T10))∧¬@U, which requires visiting
+the regions labeled from T1 to T10 sequentially while always
+avoiding unsafe regions labeled U.
+with
+only
+one
+accepting
+set.
+Let’s
+denote
+any
+state
+of
+P-MDP
+with
+the
+same
+automaton
+component
+and
+an arbitrary MDP state as x
+=
+(JsK , q, T), where JsK
+denotes a subset of the MDP’s state space, i.e., the
+MDP component can be different. For a trajectory x =
+(JsK , q0, T) uP
+0 (JsK , q1, T) uP
+1 (JsK , q2, T) uP
+2 (JsK , q3, T) ,
+the associated shaped reward for each transition is equal to
+ηΦ · (1 −rF ), instead of zero.
+Given a path xt = xtxt+1 . . . starting from xt associated
+with the corresponding action sequence uP
+t = uP
+t uP
+t+1 . . ., the
+return is reformulated by applying (7)
+D′ (xt) :=
+∞
+X
+i=0
+R′  xt+i, uP
+t+i, xt+i+1
+
+·
+i−1
+Y
+j=0
+γ′ (xt+j)
+(10)
+Also, the shaped expected return of any state x ∈X under
+policy π is
+U ′π (x) = Eπ [D′ (xt) | xt = x] .
+(11)
+Proposition 1. Given a cl-MDP M and an E-LDGBA Aφ, by
+selecting γF  1−, the optimal policy π∗that maximizes the
+expected return in (11) by applying the shaped reward (7) in
+the corresponding P-MDP also maximizes the probability of
+satisfying φ, i.e., Prπ∗[x0 |= AccP] = Prmax [x0 |= AccP].
+Proof. The work of [45] has shown that optimizing the
+expected return (11) using the shaped reward (7) is equivalent
+to optimizing U π (x) with the base reward scheme, and the
+generated optimal policies from these two forms are the same.
+Thus, the result follow from Theorem 1,.
+Next, we use the reward design in a deep RL algorithm to
+ﬁnd optimal policies over continuous spaces.
+B. Modular Deep Reinforcement Learning
+The objective of policy-based RL is to ﬁnd the optimal policy
+that maximizes the long-term expected return (11). To address
+the MDPs with continuous state-action space, we implement
+the DDPG algorithm [3]. The aim of DDPG is to approximate
+the current deterministic policy via a parameterized function
+π (x |θu ) called actor. The actor is a deep neural network
+whose weights are θu. The critic function uses a deep neural
+network with parameters θQ to approximate the action-value
+function Q
+ x, uP θQ 
+, which is updated by minimizing the
+loss function:
+L
+ θQ
+= Eπ
+x∼ρβ
+h y −Q
+ x, π (x |θu )
+θQ 2i
+,
+(12)
+where ρβ is the probability distribution of state visits over X
+under any arbitrary stochastic policy β. The actor is updated by
+applying the chain rule to the expected return with respect to
+actor parameters θu as the following policy gradient procedure
+∇θuU u (x) ≈Eπ
+s∼ρβ
+
+∇θuQ
+ x, π (x |θu )
+θQ 
+= Eπ
+s∼ρβ
+
+∇uPQ
+ x, uP θQ  uP=π(x|θu )∇θuπ (x |θu )
+
+.
+(13)
+Based on the reward shaping, this framework applies a
+modular DDPG architecture to reduce the global variance of
+the policy gradient algorithm and improve the performance
+of satisfying complex tasks. The intuitive idea is to divide
+the LTL task into several sub-tasks based on its automaton
+structure and apply several DDPG for each sub-task.
+The complex LTL task φ is divided into simple composable
+modules. Each state of the automaton in the LDGBA is a
+module and each transition between these automaton states
+is a "task divider". In particular, given φ and its LDGBA
+Aφ, we propose a modular architecture of |Q| DDPG, i.e.,
+πqi (x |θu ) and Qqi
+ x, uP θQ 
+with qi ∈Q, along with their
+own replay buffer deﬁned as a data memory to save the RL-
+agent’s transitions. Experience samples are stored in each replay
+modular buffer Bqi in the form of
+ x, uP, R (x) , γ (x) , x′
+.
+By dividing the LTL task into sub-stages, the set of neural
+nets acts in a global modular DDPG architecture, which allows
+the agent to jump from one module to another by switching
+between the set of neural nets based on transition relations of
+Aφ.
+Example 2. Continuing with example 1, Fig. 3 shows the
+modular DDPG architecture corresponding to the LTL formula
+ϕP based on the reward shaping scheme, where each pair
+of actor-critic neural networks represents the standard DDPG
+structure along with an automaton state, and the transitions of
+them are consistent with the LDGBA structure.
+Remark 2. In the modular architecture, instead of dividing
+complex tasks by the states of E-LDGBA that have more
+automaton states Q due to the embedded frontier set, we
+decompose the overall task based on the more compact set of
+states Q of LDGBA, which sparsiﬁes the number of distributed
+actor-critic pairs. This design reduces the memory complexity
+and achieves the same objective.
+V. SAFE LEARNING AND EXPLORATION GUIDING
+This section focuses on adding the safety guard as a "shield"
+during the learning process. First, Section V-A introduces GPs
+to approximate the unknown model in (1). Then Section V-B
+provides a continuous form of exponential control barrier
+functions (ECBF) for higher relative degrees, which can be
+incorporated with GPs to safeguard with a bounded probability.
+Section V-C integrates the GP-based ECBF compensators
+for control laws generated from the modular RL policy in
+
+8
+Figure 3: Example of modular architecture based on reward shaping for the LTL formula ϕP . The distributed actor-critic
+neural networks are constructed based on the automata components and are learned synchronously online.
+Section IV-B to ensure safety-critical requirements during the
+learning process. To improve the efﬁciency of exploration and
+preserve the original formal optimality, Section V-D proposes
+an automaton-based guiding strategy that enhances RL policies
+being explored within the set of safe policies during training.
+A. Gaussian Processes
+Gaussian Processes (GP) are non-parametric regression
+methods to approximate the unknown system dynamics and
+their uncertainties from data [46]. We use GP regression to
+identify the unknown disturbance function of a nonlinear map
+d(s) : S →Rn in (1). The main advantage of applying GPs
+compared with the feedforward neural network of nonlinear
+regressions is the quantiﬁable conﬁdence of predictions. Infor-
+mally, a GP is a distribution over functions, and each component
+di(s) of n-dimensional d(s) can be approximated by a GP
+distribution denoted as GP with a mean function ui(s) and a
+covariance kernel function ki(s, s′) which measures similarity
+between any two states, i.e., di(s) ∼GP(ui(s), ki(s, s′)). The
+class of the prior mean function and covariance kernel function
+is selected to characterize the model. The approximation of
+d(s) with n independent GPs is
+ˆd(x) =
+
+
+
+
+
+ˆd1(s) ∼GP(ui(s), ki(s, s′))
+...
+ˆdn(s) ∼GP(ui(s), ki(s, s′))
+Based on Assumption 2, given a set of Nm input data
+
+(s(1), a(1)), . . . , (s(Nm), a(Nm))
+	
+, and corresponding mea-
+surements
+
+(y(1), . . . , y(Nm)	
+subject to additive Gaussian
+noise w
+∼
+N(0n, σ2
+noiseIn), where y(i)
+=
+f(s(i)) +
+g(s(i))a(i) + d(s(i)) + ω(i), ∀i ∈{(1, . . . , (Nm}, the mean
+ˆui and covariance ˆσi of posterior distribution for di, i ∈
+{1, . . . , n} at an arbitrary query state s∗∈S is
+ˆui(s∗) = ˆkT
+i (Ki + σ2
+noiseINm)−1yi
+ˆσ2
+i (s∗) = ki((s∗, (s∗) −ˆkT
+j (Kj + σ2
+noiseINm)−1ˆki,
+(14)
+where
+ˆki
+=
+[ki(s(1), s∗), . . . , ki(s(Nm), s∗)]T ,
+yi
+=
+[(y(1)
+i
+, . . . , y(Nm)
+i
+], and Ki ∈RNm×Nm is a kernel matrix
+s.t. K(jl)
+i
+= ki(s(j), s(l)) with j, l ∈{1, . . . , Nm}.
+Proposition 2. Consider a system S in (1) with Assumption 1,
+the uncertain dynamics d(s) is estimated over a multivariate
+GP with mean u(s) = [ˆui(s), . . . , ˆun(s)]T and standard
+deviation σ(s) = [ˆσi(s), . . . , ˆσn(s)]T via (14). Then, the model
+estimation error is bounded with probability (1 −δ)n as:
+Pr {|d(s) −u(s)| ≤kδ · σ(s)} ≥(1 −δ)n,
+(15)
+where Pr {·} represents the measurement probability, and kδ
+is a design a parameter determining δ.
+The proposition can be proved by extending the scalar
+inequality in the work [47] to the n−dimensional state-set.
+Note that applying GPs for large amounts of training data
+is intractable and problematic due to the expensive matrix
+computation in (15). However, we alleviate this issue via the
+episodic sampling method [13]. Any other methods for model
+estimation can be also used with our framework. Note that
+similar as [15], d can be straightforwardly extended to be
+stochastic (with additive Gaussian noises) since GPs are used
+to learn the disturbance.
+B. Probabilistic Exponential Control Barrier Function
+For continuous nonlinear systems, control barrier function
+(CBF) is an efﬁcient tool for maintaining safety [5]. First, we
+recount the deﬁnition of ﬁrst order CBFs.
+Deﬁnition 12. Consider the system S in (1) and assume d(x) is
+known, and the safe set C ⊆S with a continuous differentiable
+(barrier) function h : S →R in (2). If ∂h
+∂s̸ = 0 for all s ∈∂C
+and there exists an extended K function α s.t.
+Lfh(s) + Lgh(s)a + Ldh(s) ≥−α(h (s)),
+(16)
+then for a trajectory s = s0 . . . sNs of system (1) starting from
+any s0 ∈C under controllers satisfying (16), one has si ∈C
+∀i ∈{0, . . . , Ns}.
+Deﬁnition 13. The relative degree of a (sufﬁciently many
+times) differentiable function h : S →R with respect to
+system (1) is the number of times it needs to be differentiated
+along its dynamics until the control a explicitly shows in the
+corresponding derivative.
+For the continuous differentiable function h of the system S
+with higher relative degree rb ≥1, denote f ′(s) = f(s) + d(s)
+and the rth
+b time-derivative of h(s) is
+h(rb)(s) = Lrb
+f ′h(s) + LgLrb−1
+f ′
+h(s)a,
+
+9
+Deﬁning a traverse variable as
+ξb = [h(s), ˙h(s), . . . , h(rb−1)(s)]T
+= [h(s), Lf ′h(s), . . . , Lrb−1
+f ′
+h(s)]T ,
+a linearized system of S can be formulated:
+ξb (s) = Ab ˙ξb (s) + Bbu
+h (s) = CT
+b ξb (s)
+where
+Ab =
+
+
+0
+1
+0
+. . .
+0
+0
+0
+1
+. . .
+0
+...
+...
+...
+...
+...
+0
+0
+0
+. . .
+1
+0
+0
+0
+0
+0
+
+
+,
+Bb =
+
+
+0
+0
+...
+0
+1
+
+
+,
+Cb =
+
+
+1
+0
+...
+0
+0
+
+
+,
+and u = Lrb
+f ′h(s)+LgLrb−1
+f ′
+h(s)a is the input-output linearized
+control. The linearized form allows to extend the CBFs for
+higher relative degrees such as Exponential CBF (ECBF) [48].
+Deﬁnition 14. Consider the system S in (1) and assume d(x) is
+known, and the safe set C ⊆S with a continuous differentiable
+(barrier) function h : S →R in (2) that has relative degree
+rb ≥1. h(s) is an ECBF if there exists Kb ∈R1×rb s.t.
+Lrb
+f ′h(s) + LgLrb−1
+f ′
+h(s)a + Kbξb ≥0
+(17)
+The system S is forward invariant in C if starting from s0 ∈C,
+there exists an ECBF h(s) and controllers satisfy (17).
+Remark 3. The row vector Kb should be selected to render
+a stable close-loop matrix Ab −BbKb. Moreover, for rb > 1,
+ECBF is a special case of the general Higher Order CBF
+(HOCBF) [49] which can easily be used with our framework.
+Now, we can relax the assumption of full system knowledge,
+and extend results to the unknown system described in Sec-
+tion II-A by incorporating GPs. Speciﬁcally, the unknown part
+d(x) is approximated by the learned GP model with mean u(s),
+covariance σ(s) and kδ as in (15). Let’s denote by ˆf(s) the es-
+timation of the function f ′(s), e.g., ˆf(s) = f(s)+ ˆd(s), where
+ˆd(s) ∈[u (s) −kδ, u (s) + kδ]. The GP-based traverse variable
+is represented by ˆξb = [h(s), L ˆ
+fh(s), . . . , Lrb−1
+ˆ
+f
+h(s)]T . We
+propose a GP-based ECBF for the nominal system.
+Theorem 2. Consider the system S in (1) with unknown d(x)
+and C ⊆S with a differentiable (barrier) function h : S →R
+s.t. ∀s ∈C, h (s) ≥0. If a close-loop stable Kb exists s.t.
+Lrb
+ˆ
+f h(s) + LgLrb−1
+ˆ
+f
+h(s)a + Kb ˆξb ≥0,
+(18)
+then starting from any s0 ∈C, controllers of the system
+S satisfying
+(18), render the set C forward invariant with
+probability at least (1 −δ)n.
+Proof. Since ˆd(s) ∈[u (s) −kδ, u (s) + kδ] and Proposition 2
+holds, we have
+Pr
+n
+F(s, a) + GPl ≤ˆF(s, a) ≤F(s, a) + GPh
+o
+≥(1 −δ)n
+where F(s, a) = f(s) + g(s)a, ˆF(s, a) = F(s, a) + ˆd(s),
+GPl = u(s) −kδσ(s), and GPh = u(s) + kδσ(s). Thus, we
+obtain the conclusion
+Pr
+n
+Lrb
+ˆ
+f h(s) + LgLrb−1
+ˆ
+f
+h(s)a + Kb ˆξb ≥0
+o
+≥(1 −δ)n.
+Remark 4. In Theorem 2, the probability (1 −δ)n of the set
+being forward invariant is concluded based on Proposition 2.
+It depends globally on the accuracy of the estimated bounded
+model errors using GP.
+Next, we formulate the relaxed ECBF condition (18) as the
+quadratic program (QP)
+(aCBF , ϵ) = arg min
+a,ϵ
+( 1
+2aT H(s)a + Kϵϵ)
+s.t
+Lrb
+ˆ
+f h(s) + LgLrb−1
+ˆ
+f
+h(s)a + Kb ˆξb + ϵ ≥0
+a(i)
+low ≤a(i) ≤a(i)
+high, i ∈{0, . . . , n} ,
+(19)
+where H(s) is a positive deﬁnite matrix (pointwise in s), a(i)
+low
+and a(i)
+high represent the lower and higher bounds of each control
+input a(i). To ensure the existence of solutions for the QP, ϵ
+is a relaxation variable, and Kϵ is a large value that penalizes
+safety violations. The solution of the ECBF-QP enforces the
+safe condition with minimum norm (minimum control energy).
+Lemma 2. For dynamic system (1) with unknown d(s) and
+s0 ∈C = {s ∈Rn : h (s) ≥0},
+(i) feasible solutions of (19) for all s ∈S with ϵ = 0 renders
+the safe set C forward invariant with probability (1 −δ)n.
+(ii) feasible solutions of
+(19) for all s
+∈
+S
+with
+ϵhigh ≥ϵ > 0 approximately renders the safe set Cϵ =
+n
+s ∈Rn : hϵ(s) = h (s) + ϵhigh
+η
+≥0
+o
+forward invariant with
+probability (1 −δ)n.
+Proof. For part (i), since ϵ = 0, the feasible solutions of
+(19) strictly follows the ECBF condition in Theorem 2, and it
+provides the probabilistic bound (1−δ)n of the GP model (15).
+For part (ii), we utilize the discrete-time system Sd as an
+approximation of (1) given the sampling time ∆t, and the safe
+set in (2) is estimated as Cd over Sd. Inspired by [50], there
+exists a discrete-time ECBF hd with η ∈(0, 1] that renders
+the set invariant as
+hd
+
+ˆF(st, a)
+
+≥(1 −η) hd (st) ,
+(20)
+The constraint hd
+
+ˆF(st, a)
+
+≥(1 −η) hd (st) + ϵ in (19) is
+reformulated as
+hd
+
+ˆF(st, a)
+
++ ϵhigh
+η
+≥0 ≥(1 −η) (hd (st)+ ϵhigh
+η
+). (21)
+This equation and Theorem 2 conclude the proof.
+Note that constructing the accurate discrete-time ECBF over
+Sd for general safe requirements is challenging even if there
+exists one, and lemma 2 theoretically applies it to evaluate the
+performance of the relaxed ECBF-QP.
+Remark 5. One can easily extend the framework for data-
+driven based barrier functions [51], [52]. This work focuses on
+efﬁcient safe learning for the optimal policy that satisﬁes high-
+level LTL over inﬁnite horizons and bypasses the consideration
+
+10
+of unknown ECBFs. Also, we can combine multiple ECBFs
+as constraints into (19) to deﬁne complex safe regions.
+C. ECBF-Based Safe Learning
+Before developing the safety-critical methodology, it is
+important to show that there is no conﬂicts between safe
+exploration and optimal policies generated from Section IV.
+Lemma 3. Given an LTL formula of the form φ = @φsafe∧φg
+deﬁned in Section II-C, let πopt denotes the optimal policy
+obtained from Section IV and Πsafe denotes a set of all safe
+policies satisfying @φsafe. One has the property πopt ⊆Πsafe.
+Lemma 3 follows straightforward from the fact that □φsafe
+is encoded the LTL objective φ, and πopt is guaranteed to
+satisfy φ. This relationship is shown in Fig. 4.
+Let xt = (st, qt) and πt denote the product state and learned
+policy at time-step t, respectively. The action uP
+t is obtained
+based on the policy πt, i.e., uP
+t ∼πt. Based on Def. 10, the
+action of M is
+aRL(st) =
+(
+uP
+t ,
+if uP /∈{ϵ}
+0,
+otherwise
+.
+(22)
+The controller for any state s during training can be generated
+based on (22) as aRL(s). However, such a controller may not
+be safe. To overcome this issue, we build the QP according to
+GP-based ECBF in (19) as a safeguard module to provide the
+minimal perturbation apt(s) for the original control aRL(s).
+(apt, ϵ) = arg min
+a,ϵ
+1
+2(aRL(s) + a)T H(s)(aRL(s) + a) + Kϵϵ
+s.t
+Lrb
+ˆ
+f h(s) + LgLrb−1
+ˆ
+f
+h(s)(aRL(s) + a) + Kb ˆξb + ϵ ≥0
+a(i)
+low ≤(aRL(s) + a)(i) ≤a(i)
+high, i ∈{0, . . . , n} ,
+(23)
+Consequently, the actual implemented safety-critical con-
+trollers use apt from (23) as
+aSafe(s) = aRL(s) + apt(s)
+(24)
+During the evolution of the dynamic system (1), the "shield" of
+(23) compensates the model-free RL controller aRL(s) based
+on the GP-based ECBF condition, and keeps the state safe via
+deploying the ﬁnal safe controller aSafe(s).
+However, purely combining GPs and ECBF during the
+learning process may negatively inﬂuence the exploration and
+the original optimal convergence shown in Section IV. Since the
+optimal parameterized RL-policy π∗of the controller aRL(s)
+attempts to optimize the expected return and π∗is generated
+based on the distribution of the policy-gradient optimization
+in (13), the feedback reward at each time should correspond
+to the controller aRL(s). While the actual reward collection
+in the reply buffer is associated with the controller aCBF (s),
+which is not consistent with the RL-policy π∗and induces
+undesired behaviors. As a result, the modular DDPG receives no
+informative feedback about the unsafe behaviors compensated
+via (23). Moreover, another crucial issue is that the functionality
+of aSafe(s) is too monotonous to guide the policy exploration,
+and the corresponding RL policy π∗may always linger around
+the margins of unsafe sets, as illustrated in Fig. 4 (a).
+Figure 4:
+Illustration of the improvement of exploration
+guiding. (a) Policy optimization without enforcing exploration
+where the RL policies receive no information on the safety
+requirements. (b) Policy optimization with automaton-based
+guiding to enforce the RL policy generated within the set of
+safety policies.
+Figure 5: Control synthesis integrates with the modular RL
+controllers and GP-based CBF controllers. (a) Modular RL
+architecture that directly uses the CBF-based safe controllers
+without enforcing exploration. (b) Framework enabled with
+safe guiding and improvement of learning efﬁciency.
+D. Exploration Guiding
+In order to achieve safe and efﬁcient guiding, the work in
+[13] estimates the previous history of CBF perturbations to
+improve the efﬁciency of the learning process. However, such
+a design may negatively impact the exploration of DDPG for
+original optimal policies proposed in Section IV, and it can
+not provide formal guarantees on LTL satisfaction.
+To overcome these challenges, we propose an automaton-
+based guiding process combining the properties of E-LDGBA
+and ECBF. Given an LTL formula of the form φ = @φsafe∧φg,
+where □φsafe is the speciﬁcation to render the safe set C
+
+11
+Algorithm 1 Safe Learning: LTL-Guided Control Algorithm
+1: procedure INPUT: (Dynamic system S , LDGBA Aφ)
+Output: Optimal policy π∗
+Initialization: |Q| actor πqi (x |θuqi ) and critic networks
+Qqi
+ x, uP θQqi 
+with arbitrary weights θuqi and θQqi for all
+qi ∈Q; |Q| corresponding target networks π′
+qi
+
+x
+θu′
+qi
+
+and
+Q′
+qi
+
+x, uP θQ′
+qi
+
+with weights θu′
+qi and θQ′
+qi for each qi ∈Q,
+respectively; |Q| replay buffers Bqi; |Q| random processes noise
+Nqi; a global reply buffer BGP for GP model
+2:
+set maximum episodes E and iteration number τ
+3:
+Repeat Each Episode
+4:
+sample an initial state s0 of M and q0 of Aφ as st, qt
+5:
+while t ≤τ
+do
+6:
+select action uP
+t = πqt (x |θuqi ) + Rqt.
+7:
+set aRL(st) = uP
+t and obtain aSafe(st) via QP (23) as:
+(apt, ϵ) = arg min
+a,ϵ
+1
+2(aRL(s) + a)T H(s)(aRL(s) + a) + Kϵϵ
+s.t
+Lrb
+ˆ
+f h(s) + LgLrb−1
+ˆ
+f
+h(s)(aRL(s) + a) + Kb ˆξb + ϵ ≥0
+a(i)
+low ≤(aRL(s) + a)(i) ≤a(i)
+high, i ∈{0, . . . , n} ,
+8:
+execute aSafe(st) and observe
+xt+1 = (st+1, qt+1, T) , R′ 
+xt, uP
+t , xt+1
+
+, γ (xt+1)
+9:
+execute three-step safe guiding process in Def. 15:
+xt+1 = (st+1, qt+1, T) , RCBF
+
+xt, uP
+t , xt+1
+
+10:
+store the transition information in replay buffers Bqt and
+global reply buffer BGP:
+
+xt, aRL(st), RCBF
+
+xt, uP
+t , xt+1
+
+, xt+1
+
+11:
+execute the updates via fV (qt+1, T) and fΦ (qt+1, TΦ)
+12:
+update GP model using measurements from global
+reply buffer as:
+ˆui(s∗) = ˆkT
+i (Ki + σ2
+noiseINm)−1yi
+ˆσ2
+i (s∗) = ki((s∗, (s∗) −ˆkT
+j (Kj + σ2
+noiseINm)−1ˆki
+13:
+apply Alg. 2 to update the modular actor-critic architecture
+14:
+end while
+15:
+Until End of trial
+16: end procedure
+forward invariant, the intuition for (24) is that apt(s)̸ = 0
+implies the RL controller aRL(s) is unsafe, i.e., it violates
+@φsafe in φ. Consequently, the objective of efﬁcient exploration
+is to encourage the RL-agent operating in the safe region C,
+and to enforce apt(s) decaying to zero.
+Recall during the learning process, we have xt = (st, qt), πt
+at time t, and obtain aRL(st) from (22) as the corresponding
+uP
+t ∼πt. GP-based QP (23) generates apt(st) and aSafe(st).
+The next state xt+1 = (st+1, qt+1) is generated by taking
+the safe action aSafe(st) s.t. pS(st+1| st, aSafe(st))̸ = 0
+and qt+1 = δ(qt, L(st)). The automaton-based safe guiding
+consists of three steps: ECBF-based reward shaping, violation-
+based automaton updating, and relay buffer switching. The
+procedure of safe guiding is shown in Fig. 5 (b), compared
+with the method of directly integrating the safe execution in
+Fig. 5 (a).
+Deﬁnition 15. Given the transition δP
+t = (xt, aSafe(st), xt+1),
+where xt = (st, qt), aRL(st) is obtained from uP
+t ∼πt as
+(22), aSafe(st) = aRL(st) + apt(st), and xt+1 = (st+1, qt+1)
+is generated based on Def. 10 during learning process, the
+three-step exploration guiding is deﬁned as
+(1) The reward is shaped based on the safe properties:
+RCBF
+ δP
+t
+
+=
+(
+rn · |apt(st)|,
+if apt(st)̸ = 0,
+R′  δP
+t
+
+,
+if apt(st) = 0,
+(25)
+where rn ∈R is a constant parameter s.t. rn < 0;
+(2) The automaton component qt+1 of product state xt+1 is
+updated:
+qt+1 =
+(
+q s.t. q ∈Qunsafe,
+if apt(st)̸ = 0
+δ(qt, L(st)),
+if apt(st) = 0.
+(26)
+(3) Instead of storing information aSafe(st) and R′  δP
+t
+
+, add
+ xt, aRL(st), RCBF
+ δP
+t
+
+, xt+1
+
+to replay buffer for training.
+In (25), rn < 0 s.t. rn · |apt(st)| represents how much the
+aRL(st) violates the safety constraint @φsafe, i.e., proposi-
+tional to the absolute value of CBF compensators. Similarly,
+(26) switches the automaton state qt+1 to an unsafe state in
+Qunsafe, see Def. 9. Different from [13] that takes aSafe(st)
+into the replay buffer for training, the third step keeps the
+original modular RL controller aRL(st) and integrates it with
+the shaped reward RCBF into training. As for actor-critic
+methods of the modular RL, such a design can improve the
+efﬁciency of exploration and stabilize the learning results, since
+the controllers aRL in the relay buffer are generated from the
+policy distributions of the actor, whereas controllers aSafe are
+only for safe execution and are not consistent with the outputs
+of the modular actor-critic architecture. Finally, we show that
+the original optimal policies generated in Section IV remain
+invariant via the safe learning and guiding processes.
+Theorem 3. Given a cl-MDP M and an E-LDGBA Aφ,
+the optimal policy π∗generated by combining the modular
+DDPG and three-step exploration guiding procedure in Def. 15
+maximizes the probability of satisfying φ in the limit.
+Proof. Safe guiding efﬁciently enhances the rapid decaying of
+apt(st) to 0. Based on Def. 15, the intuition of safe guiding is to
+bridge the connection between the unsafe component Qunsafe
+of E-LDGBA and ECBF controllers apt(st) s.t. apt(st0̸ = 0
+indicates the original aRL(st) violates the safe requirement
+of φ = @φsafe ∧φg. Consequently, the objective is to verify
+that assigning negative reward to the states x with automaton
+components q ∈Qunsafe preserves optimal solutions in
+Proposition 1 and Theorem 4. We prove this by contradiction
+in Appendix A-C.
+Safe guiding integrates the property of violation of the
+LTL formula φ = @φsafe ∧φg and the safe set to ensure
+efﬁcient exploration. Thus, apt(st) gradually decays to 0 and
+becomes inactive. The overall structure pushes the RL policies
+generated from the set of safe polices without altering the
+original optimality, while maintaining safety during learning.
+
+12
+Algorithm 2 Modular Deep Deterministic Policy Gradient
+1: procedure
+INPUT:
+(Actor
+πqt (x |θuqt ),
+critic
+Qqt
+ x, uP θQqt 
+, corresponding target networks π′
+qt
+
+x
+θu′
+qt
+
+and Q′
+qt
+
+x, uP θQ′
+qt
+
+, reply buffer Bqt)
+Output: Updated weights θuqt , θQqt , θu′
+qt , and θQ′
+qt
+2:
+calculate target values for each i ∈N (mini-batch sampling
+of Bqt) as:
+yi = R′ 
+xi, uP
+i , xi+1
+
++ γ (xi) · Q′
+qi+1
+
+xi+1, uP
+i+1
+θ
+Q′
+qi+1
+
+3:
+update
+weights
+θQqt
+of
+critic
+neural
+network
+Qqt
+ x, uP θQqt 
+by minimizing the loss function:
+L = 1
+N
+N
+X
+i=1
+
+yi −Qqt
+
+xi, uP
+i
+θQqt
+2
+4:
+update weights θuqt of actor neural network πqi (x |θuqt )
+by maximizing the policy gradient:
+∇θuqt U qt ≈1
+N
+N
+X
+i=1
+
+∇uP Qqt
+
+xi, uP θQqt
+ uP =πqt(xi|θuqt )
+·∇θuqt πqt (xi |θuqt ))
+5:
+soft update of target networks:
+θu′
+qt ←τθuqt + (1 −τ) θu′
+qt
+θQ′
+qt ←τθQqt + (1 −τ) θQ′
+qt
+6: end procedure
+VI. ALGORITHM SUMMARY
+The idea of enforcing optimal policies is illustrated in Fig. 4
+(b) and Fig. 5 (b). The overall procedure of safe learning and
+guiding is illustrate in Alg. 1. The procedure to synthesize
+the P-MDP between a continuous MDP and an automaton of
+the LTL speciﬁcation is summarized in Alg. 1. Line (6-10).
+Instead of constructing the P-MDP a priori, product states of P-
+MDP are synthesized on-the-ﬂy. Note that for each iteration we
+ﬁrst observe the output of the shaped reward function R′, then
+execute the update process via fV and fΦ (line 10-11). In line7,
+the safe "shield" QP (23) synthesizes the minimum perturbation
+to generate safe controllers. The GP model is updated online
+during training by sampling measurements from the global
+reply buffer BGP (line 12).
+We assign each DDPG an individual replay buffer Bqi and
+a random process noise Nqi. The corresponding weights of
+modular networks, i.e., Qqi
+
+x, uP θQqi
+
+and πqi (x |θuqi ),
+are also updated at each iteration (line 13) via Alg. 2.
+Alg. 2 shows the procedure of Section IV-B. In Alg. 2,
+all neural networks are trained using their own replay buffer,
+which is a ﬁnite-sized cache that stores transitions sampled from
+exploring the environment. Since the direct implementation of
+updating target networks can be unstable and divergent [53],
+soft update (5) is employed, where target networks are slowly
+updated via relaxation (line 5).
+Theorem 4. Given a cl-MDP M and an E-LDGBA Aφ, the
+optimal policy π∗generated from modular DDPG by applying
+Table II: Baseline variants tested in case study.
+Baseline
+Modular
+Safe
+Module
+Exploration
+Guiding
+Modular-DDPG-ECBF
+(On)-Guiding
+✓
+✓
+✓
+Modular-DDPG-ECBF
+Off-Guiding
+✓
+✓
+X
+Modular-DDPG
+✓
+X
+X
+Standard-DDPG
+X
+X
+X
+the shaped reward (7) maximizes the probability of satisfying
+φ in the limit i.e., Prπ∗[x0 |= AccP] = Prmax [x0 |= AccP].
+Proof. Theorem 4 follows directly from Proposition 1, since
+Theorem 3 preserves the optimality of Proposition 1. However,
+Proposition 1 and Theorem 3 assume that all state-action
+values can be exactly optimized, which is not in practical when
+considering continuous space. As common for Deep Policy
+Gradient algorithms used with DNNs, the training process will
+terminate after reaching the maximum number of episodes, a
+tunable hyperparameter. Consequently, we have to stop the
+training after maximum number of steps in practice, and
+the synthesised policy derived from this nonlinear regression
+process might be sub-optimal with respect to the true π∗.
+Note that our algorithm can be easily extended by replacing
+other advanced off-policy algorithms e.g., SAC, TD3.
+VII. EXPERIMENTS
+We demonstrate the framework in several robotic environ-
+ments with corresponding LTL tasks. To show the effectiveness
+of safe modular DDPG with guiding enabled, we compare our
+framework referred to as safe modular with guiding (Modular-
+DDPG-ECBF-Guiding) with three baselines: (i) safe standard
+DDPG with guiding (Standard-DDPG-ECBF-Guiding), (ii)
+modular or standard DDPG without safe module enabled
+(Standard-DDPG, Modular-DDPG), (iii) safe modular DDPG
+without guiding (Modular-DDPG-ECBF-off-Guiding). We
+therefore consider four variants of the baselines as summarized
+in Table II. We used Owl [42] to convert LTL speciﬁcations
+to LDGBA that are then transformed into E-LDGBA. Various
+implementations based on OpenAI gym are carried out on a
+machine with 3.60 GHz quad-core CPU, 16 GB RAM, an
+external Nvidia RTX 1080 GPU and Cuda enabled. The details
+of experimental setup can be found in Appendix A-D.
+It is worth pointing out that it is more challenging for RL
+agents satisfying tasks over inﬁnite horizons. Consequently, we
+focus on the evaluation of the inﬁnite-horizon formulas and
+analyze their success rates (Fig. 18). The safe sets and control
+barrier functions are deﬁned separately for each dynamical
+system, and Fig. 17 shows the safety rates of all tasks for
+different baselines. The video demonstrations can be found on
+our YouTube channel1.
+A. Robotic Joint Dynamics
+We ﬁrst tested our algorithms on controlling two systems in
+simulated OpenAI gym environments. The LTL formulas over
+1https://youtu.be/liB1Po7oXeo
+
+13
+Figure 6: LTL speciﬁcations φCart1 and φCart2 require the
+Cart-Pole to visit the green and yellow rectangular regions
+over inﬁnite and ﬁnite horizons, respectively, while satisfying
+safety tasks expressed as ECBF, i.e., the cart never exceeds
+the red boundaries and the pole never falls down.
+inﬁnite horizons are of the form φg1 = @♦Rgreen ∧@♦Ryellow,
+which require visiting the green and yellow regions inﬁnitely
+often while staying within the safe set φsafe. The tasks over
+ﬁnite horizons have the form φg2 = ♦
+ Rgreen ∧♦Ryellow
+
+.
+Cart-Pole: The physical simulation of Cart-Pole is shown in
+Fig. 6. A pendulum is attached to a cart that moves horizontally
+along a frictionless track. The control input is a horizontal
+force on the cart. Denote s =
+h
+θp, sc, ˙θp, ˙sc
+iT
+as the state (cart
+position, pendulum angle and corresponding velocities) of the
+dynamic system. Its true dynamics are deﬁned as follows:
+¨θp = (u −d) + m1 cos θp sin θp + m2 ˙θ2
+p sin θp
+m3 + m4 cos2 θ
+,
+¨sc = κ1(u −d) cos θp + κ2 ˙θ2
+p cos θp sin θp + κ3 sin θ
+κ4 + κ5 cos2 θp
+,
+where external control force u is limited to u ∈[−20N, 20N],
+and m1, . . . , m4 and κ1, . . . , κ4 are the physical parameters.
+To introduced model uncertainty, we assume 30% error in the
+physical constants. The safe set consists of two control barrier
+functions
+C1 =
+
+(θp, sc) : (122 −θ2
+p ≥0) ∧(2.42 −s2
+c ≥0)
+	
+.
+The corresponding LTL formula that holds the system in the
+safe set C1 for the current state is φsafe = φC1. The overall
+LTL formula over inﬁnite horizon is φCart1 = @φC1 ∧φgC1,
+where φgC1 requires the agent to periodically visit the green
+and yellow regions located between −1.44m to −0.96m, and
+0.96m to 1.44m, respectively. The LTL formula over ﬁnite
+horizon is φCart2 = @φC1 ∧φg2, where φg2 requires the agent
+to visit the green and yellow regions once. The results of φCart1
+are shown in Fig. 7, 8, 9.
+Fig.7 compares the mean reward achieved via different
+baselines. Fig.7 (c) extracts the results of Fig.7 (a) for more
+detailed comparison. Fig.7 (a) and (c) show that safe modular
+DDPG and modular DDPG achieve the same performance of
+task satisfaction.
+The methods with the safe module and guiding maintain
+safety during training and do not alter the RL optimality, while
+the ones with the safe module and without guiding inﬂuence
+the exploration and RL optimality.
+Fig.7 (b) shows that the modular DDPG has better perfor-
+mance than the standard DDPG (higher rewards). Even though
+there’s a slightly higher reward using the modular architecture
+Figure 7:
+Cart-Pole: Average training rewards of the LTL
+formula φCart1. The learning curves are represented with solid
+and dashed lines represent the mean reward. Sold and dashed
+lines of the same color correspond to the same baseline. (a)
+The results of baselines: Modular DDPG, safe modular with
+guiding, safe modular without guiding. (b) The comparison
+between safe modular and standard DDPG. (c) Close-up of
+the results in (a) for detailed comparison.
+Figure 8: Cart-Pole: Maximum absolute value of position (a)
+and angle (b) of the LTL formula φCart1 for baselines modular
+DDPG and safe modular DDPG during training.
+Figure 9: Cart-Pole: Maximum absolute value of positions (a)
+and angle (b) of the LTL formula φCart1 for different baselines
+during evaluation process.
+
+14
+Figure 10: LTL speciﬁcations φP en1 and φP en2 require the
+pendulum to visit the green and yellow regions over inﬁnite and
+ﬁnite horizons, respectively, while safeguarding the pendulum
+that never exceeds the horizontal red boundaries.
+Figure 11: Inverted-Pendulum: reward collection and maximum
+absolute angle for the formula φPen1. (a) Mean reward. (b)
+Maximum absolute angle.
+in Fig.7 (b), it inﬂuences the success rates of optimal policies
+completing the task over inﬁnite horizons as shown in Fig. 18.
+Fig.8 and Fig.9 show the absolute value of the maximum
+angle and position in each episode during the learning and
+evaluation processes, respectively. First, Fig.8 demonstrates the
+beneﬁts of applying the safe module such that the ECBF com-
+pensators, as minimal perturbations, safeguard the RL-agent
+during learning. Then Fig.9 compares the safe performance
+against the baselines. Especially, it shows the advantage of the
+guiding procedure. Since the dynamics of Cart-Pole is more
+complex and sensitive, and the RL controllers always steer the
+systems close to the margin of the safe set, it makes the safety
+constraint easier to violate when the exploration guiding is not
+enabled. The safety rates of inﬁnite-horizon task φCart1 and
+ﬁnite-horizon task φCart2 using different baselines are shown
+in Fig. 17. It illustrates the improvement due to exploration
+guiding.
+Inverted-Pendulum: The physical simulation of inverted-
+pendulum is shown in Fig. 10. The true system dynamics of
+state θ with mass m, length l and torque u is
+˙θ = 3g
+2l sin θ +
+3
+2ml2 u,
+where torque is limited to u ∈[−15, 15] and the nominal model
+has 40% error in the physical parameters. The safe set is com-
+posed of a control barrier function C2 =
+
+θ : π
+2
+2 −θ2 ≥0
+	
+.
+The LTL formula that holds the system in the safe set C2 is
+φsafe = φC2. The full LTL formula over inﬁnite horizon is
+φPen1 = @φC2 ∧φg1, where the blue and green regions are
+located at −π
+4 rads and π
+4 rads, respectively. The LTL formula
+over ﬁnite horizon is φPen2 = @φC2 ∧φg2. The analysis of
+φpen1 is shown in Fig. 11 and 12.
+Figure 12:
+Inverted-Pendulum: comparison between the
+algorithms with and without safe guiding enabled for task
+φPen1. (left) Maximum absolute value of ECBF compenators
+during learning. (right) Magniﬁed ECBF compensators during
+evaluation.
+Fig.11 (a) and (b) compare the mean reward and absolute
+value of maximum angles generated during the learning process
+via different baselines, respectively. Fig.11 (a) shows that
+the safe modular learning with exploration guiding is more
+efﬁcient for ﬁnding the optimal policies since the guiding
+module enforces the exploration within the set of safety policies.
+In addition, Fig.11 (b) shows the importance of the safe
+module during learning. At the same time, Fig. 12 focuses
+on illustrating the effectiveness of exploration guiding and
+compares the baselines during learning and evaluation processes.
+By assigning negative rewards when the ECBF controllers are
+involved, it shows that our algorithm enhances the RL-agent
+updating within the safe set and leads the output of ECBF
+compensators to dramatically decay.
+B. Robotic Autonomous Vehicle
+We tested our algorithms on controlling a robotic car-like
+model. Let s = [px, py, θ, v]T , u = [a, ω]T , and L denote the
+state (position, heading, velocity), control variables (acceler-
+ation, steering angle), and length of the vehicle, respectively.
+The dynamics of the model is
+˙s = [v cos θ, v sin θ, tan ω
+L
+, Kua]T
+where Ku is the physical constant. To model uncertainty, we
+set 25% error in the parameters L and Ku and add Gaussian
+noise to the accelerations.
+Particle Gym We ﬁrst test our algorithm for the Particle
+Gym as shown in Fig. 13. The two missions require the
+autonomous vehicle (red circle) to sequentially visit the blue
+regions numbered 1 to 5 over inﬁnite and ﬁnite horizons,
+respectively. The safety constraint is to always avoid the black
+obstacles and stay within the rectangular workspace, which is
+encoded as multiple decentralized ECBFs. The LTL task over
+the inﬁnite horizon is
+φGym1 = @((♦R1 ∧♦(R2 ∧♦. . . ∧R5))) ∧@φC3,
+where Ri is i-th blue region indexed with number i, and ϕC3
+represents the safety requirements associated with ECBFs. The
+simulated trajectory of ϕGym1 for one round of the repetitive
+satisfaction is shown in Fig. 13 (b). Also the task over ﬁnite
+horizon is φGym2 = (♦R1 ∧♦(R2 ∧♦. . . ∧R5)) ∧@φC3. The
+
+15
+Figure 13: The left ﬁgure shows the initial state of the system,
+where the red, blue, and black circles represent the mobile
+robot, the goals, and the obstacles, respectively. In addition,
+the RL-agent is also required to remain within the rectangular
+box. The right ﬁgure shows the simulated trajectory for the
+task ϕGym1 with a repetitive pattern.
+Figure 14: LTL Tasks φV1 and φV2 for Mars Exploration of
+the Victoria Crater requires the autonomous rover to visit 10
+spots in a sequential manner while never entering the crater
+marked as the red circle.
+results of mean reward collection for the task ϕGym1 during
+training compared with two baselines are shown in Fig. 15 (left),
+which illustrates better performance of the modular architecture
+and effectiveness of exploration guiding.
+Robtic Mars Rover: Lastly, we tested our algorithms in a
+large scale robotic environment, and used motion planning to
+complete complex exploration missions using satellite images
+as shown in Fig. 14. The missions are to explore areas around
+the Victoria Crater [54] shown in Fig. 14 (a), an impact crater
+located near the equator of Mars. Layered sedimentary rocks
+are exposed along the wall of the crater, providing information
+about the ancient surface condition of Mars. The mission
+requires visiting all spots along the path of the Mars rover
+Opportunity shown in Fig. 14 (b), and avoiding the unsafe
+areas (red circle). The LTL speciﬁcation of the mission over
+the inﬁnite horizon is
+φV1 = @ (♦V1 ∧♦(V2 ∧♦(. . . ∧♦(V10 ∧♦VStart)) ) ∧@φC4,
+where Vi denotes the i-th target (blue spot) numbered from
+bottom-left to top-right. ϕC4 represents safety requirements
+Figure 15: Mean reward collection during training for particle
+gym (left) and Mars exploration (right). We analyze the results
+of tasks ϕGym1 and ϕV1 over inﬁnite horizons to demonstrate
+the effectiveness and efﬁciency of the modular architecture and
+safe learning process.
+q0
+q1
+q2
+q3
+Rg
+Rf
+¬Rg
+¬Ry
+Ry
+Ry
+Rg
+1
+(a)
+q0
+q1
+q2
+Rg
+¬Rg
+Rf
+Rg
+Ry
+Ry
+¬Ry
+Ry
+Rg
+(b)
+Figure 16: LDGBA of LTL formulas where Rg, Ry and Rf
+denote Rgreen, Ryellow, and free space ¬(Ryellow ∧Rgreen),
+respectively. (a) φg2 = ♦Rgreen ∧♦Ryellow where q3 is the
+accepting state. (b) φg1 = @♦Rgreen ∧@♦Ryellow, where there
+are two accepting sets F = {{q1}, {q2}}.
+(barrier functions) s.t. the agent always avoids the unsafe crater
+area marked with a red circle in Fig. 14 (b). The description
+of the overall task in English is "visit the targets 1 to 10 and
+then return to the start position, repetitively, while avoiding
+the unsafe regions". Similarly, the ﬁnite horizon task is φV2 =
+♦V1 ∧♦(V2 ∧♦(. . .∧♦(V10 ∧♦VStart) . . .)∧@φC4. The results
+of mean reward collection for the task ϕV1 during training
+compared with two baselines are shown in Fig. 15 (right). It
+shows the better performance and effectiveness of safe modular
+DDPG with exploration guiding enabled.
+C. Discussion on LTL
+This section discusses performance aspects of our framework
+with respect to LTL formula complexity. First, we can observe
+that the some of above tasks, e.g., φGym1, φGym2, φV1, and
+φV2 are all in the form of predeﬁned sequential orders. Their
+decomposition is pre-deﬁned before training.
+Some LTL formulas are speciﬁed without speciﬁc sequential
+poses. For instances, the task φg1 = @♦Rgreen ∧@♦Ryellow in
+φCart1 and φPen1, and its ﬁnite horizon form φg2 = ♦Rgreen ∧
+♦Ryellow in φCart2 and φPen2. The LDGBA of φg2 and φg1 are
+shown in Fig. 16 (a) and (b), respectively. We can observe
+
+16
+Figure 17: Safety rates analysis for each environments that includes corresponding inﬁnite-horizons and ﬁnite-horizons tasks.
+The results are all conducted using modular RL algorithm and enabling different modules, and are taken over 10 independent
+learning trials.
+Table III: Training time analysis of algorithms with and without safe module (ECBF-based control and exploration guiding).
+Tasks and Training Parameters
+Training Time (hour)
+LTL Task
+Maximum steps
+Episode
+Modular DDPG
+Safe Modular DDPG
+Standard DDPG
+Safe Standard DDPG
+ϕB1
+300
+10000
+5.5
+7.2
+5.0
+7.1
+ϕB2
+300
+10000
+4.9
+6.3
+4.6
+6.3
+ϕC1
+200
+4000
+3.6
+4.0
+3.5
+4.0
+ϕC2
+200
+4000
+2.0
+2.5
+2.1
+2.8
+ϕGym1
+1000
+15000
+9.7
+11.9
+9.3
+12.1
+ϕGym2
+1000
+15000
+7.3
+10.5
+8.5
+12.0
+ϕV1
+5000
+20000
+22.7
+40.4
+26.9
+41.6
+ϕV2
+5000
+20000
+14.3
+18.2
+21.0
+28.5
+Figure 18: Performance evaluation through success rates for
+all tasks. Every evaluation is conducted with the same steps in
+Table III.
+that for both formulas, there exist multiple automata traces
+satisfying the acceptance condition, resulting in multiple valid
+decomposition choices.
+Since the modular architecture employs automaton states to
+decompose the global task into a sequence of sub-tasks during
+training, the combinatorial choices raise optimality challenges
+regarding the learning-based task decomposition, which replies
+on the exploration of deep RL. Such a compositional optimality
+becomes more uncontrollable when the task is more complex,
+e.g., a task φV3 = @♦V1 ∧@♦V2 ∧@♦V3 . . . ∧@♦V10 ∧@φC4.
+Even though such a task can be still decomposed during training
+and learned, the ﬁnal results in the sense of task decomposition
+may not be the optimal one. Our future work will consider
+optimally decomposing the task before training to effectively
+and efﬁciently learn the general LTL expressions.
+D. Complexity and Performance Analysis
+First, we deﬁne safety rate as the number of safe episodes
+versus all episodes. Fig. 17 shows the safety rates for all
+tasks over all environments through different baselines. It
+shows the beneﬁts of the ECBF-based safe module and the
+improvement due to exploration guiding. We analyzed the
+training complexity for various baselines shown in Table III.
+From the perspective of safe learning, the proposed safe module
+requires solving a quadratic program at each step. The training
+time increased for both safe modular and safe standard DDPG
+methods. This is reasonable since the algorithm needs to check
+whether controllers are safe at each step. As for the modular
+architecture, even though it adopts several distributed actor-
+critic neural network pairs, they are concurrently trained, and
+each of them is only responsible for a sub-task. Consequently,
+the training time is mainly inﬂuenced by the number of steps
+and episodes for both safe modular and standard DDPG. For
+complex tasks, e.g., ϕV2, the modular architecture can complete
+the task faster (terminate the episode earlier) during learning,
+and reduce the training time.
+To highlight the performance of the modular structure, we
+compare the safe modular DDPG and safe standard DDPG
+methods both with exploration guiding enabled. We take 200
+runs applying the learned model, and analyze the success rate
+for all aforementioned tasks. Due to growing dimensions of
+automaton structure for more complex tasks and a limited
+number of episodes and steps during training in practice,
+it becomes difﬁcult for standard DDPG to explore entire
+
+17
+tasks over an inﬁnite horizon, and to recognize completion
+(satisfaction) of sub-parts of tasks due to variance issues
+inherent to policy gradient methods. As shown in Fig. 18,
+we conclude that modular architecture has better and more
+stable performance, whereas the standard DDPG yields poor
+performance for complex tasks with repetitive patterns (inﬁnite
+horizons). Due to additive noises in the dynamics resulting in
+unrecognized interactions, there may exist cases where success
+rates are not perfect. In this case, the modular architecture
+allows to inspect each sub-tasks, and extract the ones to analyze,
+and keep training to improve their performances.
+VIII. CONCLUSIONS
+Achievement of safe critical requirements during learning
+is a challenging problem with signiﬁcant real-world robotic
+applicability. Part of the challenge stems from the uncertain and
+unknown dynamical systems and the impact of the exploration
+on optimal solutions. Such problems become even more
+difﬁcult, but more meaningful when RL-agents are tasked to
+accomplish complex human instructions over inﬁnite horizons
+and continuous space. The main difﬁculties are due to the
+nature of nonlinear regression to recognize each stage of task
+satisfaction and the need for large training episodes. Therefore,
+we propose the ECBF-based safe RL framework combined
+with GPs for estimation of the nominal systems, and RL agent
+training guided by the LTL speciﬁcations describing high-
+level complex tasks. These features are crucial in employing
+reinforcement learning in physical applications, where humans
+are able to formulate advanced objectives speciﬁed in the
+formal language. They are also important in the case where
+problems require efﬁcient computation and effective learning
+performance.
+This framework combines model-free deep RL, GP-based
+ECBF control, and automata theory of compositional LTL
+syntax. On the training side, the designed E-LDGBA allows
+us to apply the deterministic policy and overcome the issue
+of sparse rewards, and the reward shaping technique further
+enhances the dense rewards. On the evaluation side, by fully
+utilizing the automaton structure, we propose an innovative
+modular DDPG architecture that relies on distributed neural
+networks to improve the performance of the learning results for
+complex tasks. We also propose a novel approach by integrating
+the sink components of LTL automata and ECBF perturbations
+to enforce the guiding of exploration. A signiﬁcant formal result
+is that the above modules (safe and modular) do not impact
+desired behaviors with respect to original optimal solutions,
+i.e., satisfying LTL with maximum probability in the limit.
+We tested the overall algorithm in various control systems
+and demonstrate its beneﬁts by comparing it with several
+baselines. Our results are encouraging for several future
+directions. This work assumes we are given a valid safe set of
+CBFs that can be rendered forward invariant, which opens the
+question of whether we can learn the CBFs in addition to the
+controllers. Since deep policy gradient algorithms mainly rely
+on exploration for learning, which is sensitive to environmental
+settings, future work will investigate improving exploration
+techniques to handle complex environments.
+Furthermore,
+future research will also consider multi-agent cooperative tasks
+and bridging the gap between simulations and real-world
+applications.
+IX. ACKNOWLEDGEMENT
+The authors thank Richard Cheng and Hosein Hasanbeig for
+their helpful discussions.
+APPENDIX A
+SUPPLEMENTARY MATERIALS
+A. Proof of Lemma 1
+We prove (1) by showing that L(Aφ) ⊇L(Aφ) and
+L(Aφ) ⊆L(Aφ).
+Case 1: L(Aφ)
+⊇
+L(Aφ): For any accepted word
+ω = α0α1 . . . ∈L(Aφ), there exists a corresponding run
+r = q0α0q1α1 . . . of Aφ s.t.
+inf (r) ∩Fi̸ = ∅, ∀i ∈{1, . . . , f} .
+(27)
+For the run r, we can construct a sequence r = q0α0q1α1 . . .
+by adding to each state q the set T, which is updated via (4)
+after each transition. It can be veriﬁed that such a run r is
+a valid run of Aφ based on Def. 7. According to (27), since
+the tracking-frontier set T will be reset once all accepting sets
+have been visited, it holds inf (r) ∩Fi̸ = ∅, ∀i ∈{1, . . . , f},
+i.e., ω ∈L(Aφ).
+Case 2: L(Aφ) ⊆L(Aφ): Similarly, for any accepted word
+ω = α0α1 . . . ∈L(Aφ), there exists a corresponding run
+r = q0α0q1α1 . . . of Aφ s.t.
+inf (r) ∩Fi̸ = ∅, ∀i ∈{1, . . . , f} .
+(28)
+For the run r, we can construct a sequence r = q0α0q1α1 . . .
+by projecting each state q = (q, T) onto q. It follows that such
+a run r is a valid run of Aφ based on Def. 7. According to (28),
+it holds inf (r) ∩Fi̸ = ∅, ∀i ∈{1, . . . , f}, i.e., ω ∈L(Aφ).
+B. Properties of P-MDP
+A sub-MDP P(X′,U ′) of P is a pair (X′, U ′) where X′ ⊆X
+and U ′ is a action sub-space of U P such that (i) X′̸ = ∅,
+and U ′(x)̸ = ∅, ∀x ∈X′; (ii) ∀x ∈X′ and ∀u ∈U ′(x), if
+pP(x, u, x′) > 0 then x′ ∈X′. The induced graph of M(X′,U ′)
+is a directed graph G(X′,U ′), where X′ is regarded as a set
+of nodes, and if pP(x, u, x′) > 0 for some u ∈U ′(x) with
+x, x′ ∈X′, then there exists an edge between x and x′ in
+G(X′,U ′). A sub-MDP is called a strongly connected component
+(SCC) if its induced graph is strongly connected, i.e., for all
+pairs of nodes x, x′ ∈X′, there is a path from x to x′. A
+bottom strongly connected component (BSCC) is an SCC from
+which no outside state is reachable by applying the restricted
+action space.
+Deﬁnition 16. A Markov chain MCπ
+P of the P is a sub-MDP
+of P induced by a policy π [40].
+Deﬁnition 17. A sub-MDP P(X′,U ′) is called an end compo-
+nent (EC) of P if its induced graph is a BSCC. An EC P(X′,U ′)
+
+18
+is called a maximal end component (MEC) if there is no
+other EC P(X′′,U ′′) such that X′ ⊆X′′ and U ′ (x) ⊆U ′′ (s),
+∀x ∈X′.
+Consider a sub-MDP P(X′,U ′) of P, where X′ ⊆X and
+U ′ ⊆U P. If P′
+(X′,U ′) is a maximum end component (MEC)
+[40] of P and X′ ∩F P
+i̸
+= ∅, ∀i ∈{1, . . . f}, then P(X′,U ′) is
+called an accepting maximum end component (AMEC) of P.
+Once a path enters an AMEC, the subsequent path will stay
+within it by taking restricted actions from U ′. Satisfying task
+φ is equivalent to reaching an AMEC [40].
+Deﬁnition 18.
+[55] States of any Markov chain MCπ
+P under
+policy π can be represented by a disjoint union of a transient
+class Tπ and nR closed irreducible recurrent classes Rj
+π, j ∈
+{1, . . . , nR}, where a class is a set of states.
+Lemma 4.
+[16] Given an P-MDP P = M × Aφ , the
+recurrent class Rj
+π of MCπ
+P, ∀j ∈{1, . . . , nR}, induced by
+π satisﬁes one of the following conditions: (i) Rj
+π ∩F P
+i̸
+=
+∅, ∀i ∈{1, . . . f}, or (ii) Rj
+π ∩F P
+i
+= ∅, ∀i ∈{1, . . . f}.
+Under policy π, the notation Tπ represents the behaviors
+before entering into MECs, and Rj
+π involves the behaviors
+after entering into a MEC.
+C. Proof of Theorem 3
+For any policy π, MCπ
+P = Tπ ⊔R1
+π ⊔R2
+π . . . RnR
+π . Let
+U π =
+ U π (x0)
+U π (x1)
+. . . T
+∈R|X| denote the
+stacked expected return under policy π, which we reorganize
+
+U tr
+π
+U rec
+π
+
+=
+∞
+X
+n=0
+ n−1
+Y
+j=0
+
+γT
+π
+γtr
+π
+0Pm
+i=1 Ni×r
+γrec
+π
+!
+·
+
+P π (T , T )
+P tr
+π
+0Pm
+i=1 Ni×r
+P π (R, R)
+n 
+Rtr
+π
+Rrec
+π
+
+,
+(29)
+where U tr
+π and U rec
+π
+are the expected return of states in tran-
+sient and recurrent classes under policy π, respectively. In (29),
+P π (T , T ) ∈Rr×r is the probability transition matrix between
+states in Tπ, and P tr
+π = [P tr1
+π
+. . . P trm
+π
+] ∈Rr×Pm
+i=1 Ni is the
+probability transition matrix where P tri
+π ∈Rr×Ni represents the
+transition probability from a transient state in Tπ to a state of
+Ri
+π. The P π (R, R) is a diagonal block matrix, where the i-th
+block is a Ni × Ni matrix containing transition probabilities
+between states within Ri
+π. Note that P π (R, R) is a stochastic
+matrix since each block matrix is a stochastic matrix [55].
+Similarly, the rewards Rπ can also be partitioned into Rtr
+π
+and Rrec
+π .
+Proof of Contradictions The following proof is based on
+contradictions. Suppose there exists a policy π∗that optimizes
+the expected return, but derives the system intersecting with
+Qunsafe with non-zero probability. Based on Lemma 4, the
+following is true: F P
+k
+⊆Tπ∗, ∀k ∈{1, . . . , f}, where Tπ∗
+denotes the transient class of Markov chain induced by π∗on
+P.
+Consider two types of states xR ∈Rj
+π and xT ∈T j
+π.
+Let P xRRj
+π
+denote a row vector of P n
+π (R, R) that contains
+the transition probabilities from xR to the states in the same
+recurrent class Rj
+π after n steps. The expected return of xR
+and xT under π are then obtained from (29) respectively as
+U rec
+π
+(xR) =
+∞
+X
+n=0
+γn h
+0T
+k1 P xRRj
+π
+0T
+k2
+i
+Rrec
+π ,
+U tr
+π > γn. P tr
+π P n
+π (R, R) Rrec
+π ,
+where k1
+=
+Pj−1
+i=1 Ni, k2
+=
+Pn
+i=j+1 Ni, P tr
+π
+=
+[P tr1
+π
+. . . P trm
+π
+] ∈Rr×Pm
+i=1 Ni is the probability transition
+matrix, and the P π (R, R) is a diagonal block matrix.
+Since Rj
+π∗∩Xunsafe̸ = ∅where Xunsafe is introduced in
+Def. 11, all entries of Rrec
+π∗are non-positive. We can conclude
+U rec
+π∗(xR) ≤0. To show contradiction, by selecting γF 
+1−the following analysis demonstrates the contradiction, i.e.,
+U rec
+¯π
+(xR) > U rec
+π∗(xR), where ¯π is a policy that satisﬁes the
+accepting condition of P:
+There exists two cases of the analysis. (i) xR ∈Rj
+¯π. (ii)
+xR ∈T¯π. We show the contradictions for them respectively.
+Case 1: If xR
+∈
+Rj
+¯π, there exist states such that
+xΛ
+∈Rj
+¯π ∩F P
+i . From Lemma 4, the entries in Rrec
+¯π
+corresponding to the recurrent states in Rj
+¯π have non-negative
+rewards and at least there exist f states in Rj
+¯π from different
+accepting sets F R
+i
+with positive reward 1 −rF . From (29),
+U rec
+¯π
+(xR) can be lower bounded as
+U rec
+¯π
+(xR) ≥
+∞
+X
+n=0
+γn (P xRxΛ
+¯π
+rF ) > 0,
+(30)
+where P xRxΛ
+¯π
+is the transition probability from xR to xΛ in n
+steps. We can conclude in this case U rec
+¯π
+(xR) > U rec
+π∗(xR).
+Case 2: If xR ∈T¯π, there are no states of any accepting
+set F P
+i
+in T¯π. As demonstrated in [55], for a transient state
+xtr ∈T¯π, there always exists an upper bound ∆< ∞such
+that
+∞
+P
+n=0
+pn (xtr, xtr) < ∆, where pn (xtr, xtr) denotes the
+probability of returning from a transient state xT to itself in n
+time steps. In addition, for a recurrent state xrec of Rj
+¯π, it is
+always true that
+∞
+X
+n=0
+γnpn (xrec, xrec) >
+1
+1 −γn ¯p,
+(31)
+where there exists n such that pn (xrec, xrec) is nonzero and
+can be lower bounded by ¯p [55]. From (29), one has
+U tr
+¯π >
+∞
+X
+n=0
+
+
+n−1
+Y
+j=0
+γtr
+¯π
+
+. P tr
+¯π P n
+¯π (R, R) Rrec
+π
+> γn. P tr
+¯π P n
+¯π (R, R) Rrec
+π .
+(32)
+Let max (·) and min (·) represent the maximum and minimum
+entry of an input vector, respectively. The upper bound ¯m =
+
+max
+ M
+ M < P tr
+¯π ¯
+P Rrec
+π
+	
+and ¯m ≥0, where ¯
+P is a
+block matrix whose nonzero entries are derived similarly to ¯p
+in (31). The utility U tr
+¯π (xR) can be lower bounded from (31)
+and (32) as U tr
+¯π (xR) >
+1
+1−γn ¯m. Since U rec
+π∗(xR) = 0, the
+contradiction U tr
+¯π (xR) > 0 is achieved if
+1
+1−γn ¯m. Thus, there
+
+19
+exist 0 < γ < 1 such that γF > γ and rF > γ, which
+implies U tr
+¯π (xR) >
+1
+1−γn ¯m ≥0. The procedure shows the
+contradiction of the assumption that π∗does not satisfy the
+acceptance condition of P with non-zero probability is optimal.
+In summary (i) if xR ∈Rj
+¯π, we obtain U rec
+¯π
+(xR) ≥0
+from (30). (ii) if xR ∈T¯π, the inequality U tr
+¯π (xR) > 0 holds
+according to (31) and (32).
+Accordingly, we prove the original optimal policies using the
+reward in Theorem 1 remain invariant during the procedure of
+safe guiding. Thus, we conclude that the safe guiding does not
+alter the original optimal polices of (11) by applying shaped
+reward (7) from the work [45].
+D. Experimental Details
+In each experiment, the LTL tasks are converted into LDGBA
+that is applied to construct the modular DDPG algorithm. The
+P-MDP between E-LDGBA and cl-MDP is synthesized on
+the ﬂy. As for each actor/critic structure, we used the same
+feed-forward neural network setting with 3 fully connected
+layers with [64, 64, 64] units and ReLu activations. We initiate
+a Gaussian action distribution for the continuous action space
+parameterized via actors. The parameters of the base reward
+function, reward shaping, and exploration guiding are set as
+rF = 0.9, γF = 0.99, ηΦ = 1000, and rn = −50. The training
+settings and complexity analysis are shown in Table III and
+provide a comprehensive comparison of time complexity for
+different tasks using various baselines.
+REFERENCES
+[1] R. S. Sutton and A. G. Barto, Reinforcement learning: An introduction.
+MIT press, 2018.
+[2] J. Schulman, S. Levine, P. Abbeel, M. Jordan, and P. Moritz, “Trust
+region policy optimization,” in International conference on machine
+learning.
+PMLR, 2015, pp. 1889–1897.
+[3] T. P. Lillicrap, J. J. Hunt, A. Pritzel, N. Heess, T. Erez, Y. Tassa, D. Silver,
+and D. Wierstra, “Continuous control with deep reinforcement learning,”
+in Int. Conf. Learn. Represent., San Juan, Puerto rico, 2016.
+[4] J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, “Prox-
+imal policy optimization algorithms,” arXiv preprint arXiv:1707.06347,
+2017.
+[5] A. D. Ames, X. Xu, J. W. Grizzle, and P. Tabuada, “Control barrier
+function based quadratic programs for safety critical systems,” IEEE
+Transactions on Automatic Control, vol. 62, no. 8, pp. 3861–3876, 2016.
+[6] J. Choi, F. Castaneda, C. J. Tomlin, and K. Sreenath, “Reinforcement
+learning for safety-critical control under model uncertainty, using
+control lyapunov functions and control barrier functions,” arXiv preprint
+arXiv:2004.07584, 2020.
+[7] F. Castañeda, J. J. Choi, B. Zhang, C. J. Tomlin, and K. Sreenath,
+“Pointwise feasibility of gaussian process-based safety-critical control
+under model uncertainty,” arXiv preprint arXiv:2106.07108, 2021.
+[8] T. P. Lillicrap, J. J. Hunt, A. Pritzel, N. Heess, T. Erez, Y. Tassa, D. Silver,
+and D. Wierstra, “Continuous control with deep reinforcement learning,”
+arXiv preprint arXiv:1509.02971, 2015.
+[9] J. Garcıa and F. Fernández, “A comprehensive survey on safe reinforce-
+ment learning,” Journal of Machine Learning Research, vol. 16, no. 1,
+pp. 1437–1480, 2015.
+[10] M. W. Seeger, S. M. Kakade, and D. P. Foster, “Information consistency
+of nonparametric gaussian process methods,” IEEE Transactions on
+Information Theory, vol. 54, no. 5, pp. 2376–2382, 2008.
+[11] J. F. Fisac, A. K. Akametalu, M. N. Zeilinger, S. Kaynama, J. Gillula,
+and C. J. Tomlin, “A general safety framework for learning-based control
+in uncertain robotic systems,” IEEE Transactions on Automatic Control,
+2018.
+[12] L. Wang, E. A. Theodorou, and M. Egerstedt, “Safe learning of quadrotor
+dynamics using barrier certiﬁcates,” in IEEE International Conference
+on Robotics and Automation (ICRA).
+IEEE, 2018, pp. 2460–2465.
+[13] R. Cheng, G. Orosz, R. M. Murray, and J. W. Burdick, “End-to-end
+safe reinforcement learning through barrier functions for safety-critical
+continuous control tasks,” in Proceedings of the AAAI Conference on
+Artiﬁcial Intelligence, vol. 33, no. 01, 2019, pp. 3387–3395.
+[14] V. Dhiman, M. J. Khojasteh, M. Franceschetti, and N. Atanasov, “Control
+barriers in bayesian learning of system dynamics,” IEEE Transactions
+on Automatic Control, 2021.
+[15] Y. Emam, P. Glotfelter, Z. Kira, and M. Egerstedt, “Safe model-based
+reinforcement learning using robust control barrier functions,” arXiv
+preprint arXiv:2110.05415, 2021.
+[16] M. Cai, M. Hasanbeig, S. Xiao, A. Abate, and Z. Kan, “Modular deep
+reinforcement learning for continuous motion planning with temporal
+logic,” IEEE Robotics and Automation Letters, vol. 6, no. 4, pp. 7973–
+7980, 2021.
+[17] M. Kloetzer and C. Belta, “Automatic deployment of distributed teams
+of robots from temporal logic motion speciﬁcations,” IEEE Transactions
+on Robotics, vol. 26, no. 1, pp. 48–61, 2009.
+[18] M. Guo and D. V. Dimarogonas, “Multi-agent plan reconﬁguration under
+local LTL speciﬁcations,” The International Journal of Robotics Research,
+vol. 34, no. 2, pp. 218–235, 2015.
+[19] M. Lahijanian, M. R. Maly, D. Fried, L. E. Kavraki, H. Kress-Gazit, and
+M. Y. Vardi, “Iterative temporal planning in uncertain environments with
+partial satisfaction guarantees,” EEE Transactionson Robotics, vol. 32,
+no. 3, pp. 583–599, 2016.
+[20] Y. E. Sahin, P. Nilsson, and N. Ozay, “Multirobot coordination with
+counting temporal logics,” IEEE Transactions on Robotics, vol. 36, no. 4,
+pp. 1189–1206, 2019.
+[21] J. Wang, X. Ding, M. Lahijanian, I. C. Paschalidis, and C. A. Belta,
+“Temporal logic motion control using actor–critic methods,” The Inter-
+national Journal of Robotics Research, vol. 34, no. 10, pp. 1329–1344,
+2015.
+[22] R. T. Icarte, T. Klassen, R. Valenzano, and S. McIlraith, “Using
+reward machines for high-level task speciﬁcation and decomposition
+in reinforcement learning,” in International Conference on Machine
+Learning, 2018, pp. 2107–2116.
+[23] A. Camacho, R. T. Icarte, T. Q. Klassen, R. A. Valenzano, and S. A.
+McIlraith, “LTL and beyond: Formal languages for reward function
+speciﬁcation in reinforcement learning.” in IJCAI, vol. 19, 2019, pp.
+6065–6073.
+[24] D. Aksaray, Y. Yazicioglu, and A. S. Asarkaya, “Probabilistically
+guaranteed satisfaction of temporal logic constraints during reinforcement
+learning,” in 2021 IEEE/RSJ International Conference on Intelligent
+Robots and Systems (IROS).
+IEEE, 2021.
+[25] M. Hasanbeig, Y. Kantaros, A. Abate, D. Kroening, G. J. Pappas, and
+I. Lee, “Reinforcement learning for temporal logic control synthesis with
+probabilistic satisfaction guarantees,” in 2019 IEEE 58th Conference on
+Decision and Control (CDC).
+IEEE, 2019, pp. 5338–5343.
+[26] A. K. Bozkurt, Y. Wang, M. M. Zavlanos, and M. Pajic, “Control
+synthesis from linear temporal logic speciﬁcations using model-free
+reinforcement learning,” in 2020 IEEE International Conference on
+Robotics and Automation (ICRA).
+IEEE, 2020, pp. 10 349–10 355.
+[27] S. Sickert, J. Esparza, S. Jaax, and J. Kˇretínsk`y, “Limit-deterministic
+Büchi automata for linear temporal logic,” in Int. Conf. Comput. Aided
+Verif.
+Springer, 2016, pp. 312–332.
+[28] X. Li, Z. Serlin, G. Yang, and C. Belta, “A formal methods approach
+to interpretable reinforcement learning for robotic planning,” Science
+Robotics, vol. 4, no. 37, 2019.
+[29] C. I. Vasile, X. Li, and C. Belta, “Reactive sampling-based path planning
+with temporal logic speciﬁcations,” The International Journal of Robotics
+Research, vol. 39, no. 8, pp. 1002–1028, 2020.
+[30] Y. Kantaros, M. Malencia, V. Kumar, and G. J. Pappas, “Reactive temporal
+logic planning for multiple robots in unknown environments,” in 2020
+IEEE International Conference on Robotics and Automation (ICRA).
+IEEE, 2020, pp. 11 479–11 485.
+[31] Y. Kantaros and M. M. Zavlanos, “Stylus*: A temporal logic optimal
+control synthesis algorithm for large-scale multi-robot systems,” The
+International Journal of Robotics Research, vol. 39, no. 7, pp. 812–836,
+2020.
+[32] X. Luo, Y. Kantaros, and M. M. Zavlanos, “An abstraction-free method for
+multirobot temporal logic optimal control synthesis,” IEEE Transactions
+on Robotics, 2021.
+[33] M. Srinivasan and S. Coogan, “Control of mobile robots using barrier
+functions under temporal logic speciﬁcations,” IEEE Transactions on
+Robotics, vol. 37, no. 2, pp. 363–374, 2020.
+[34] P. Schillinger, M. Bürger, and D. V. Dimarogonas, “Hierarchical ltl-task
+mdps for multi-agent coordination through auctioning and learning,” The
+international journal of robotics research, 2019.
+
+20
+[35] P. Jagtap, S. Soudjani, and M. Zamani, “Formal synthesis of stochastic
+systems via control barrier certiﬁcates,” IEEE Transactions on Automatic
+Control, vol. 66, no. 7, pp. 3097–3110, 2020.
+[36] V. I. Paulsen and M. Raghupathi, An introduction to the theory of
+reproducing kernel Hilbert spaces.
+Cambridge university press, 2016,
+vol. 152.
+[37] T. Sebastian, B. Wolfram, and D. Fox, “Probabilistic robotics,” Commu-
+nications of the ACM, vol. 45, no. 3, pp. 52–57, 2002.
+[38] F. Bacchus, C. Boutilier, and A. Grove, “Rewarding behaviors,” in
+National Conference on Artiﬁcial Intelligence, 1996, pp. 1160–1167.
+[39] C. J. Watkins and P. Dayan, “Q-learning,” Mach. Learn., vol. 8, no. 3-4,
+pp. 279–292, 1992.
+[40] C. Baier and J.-P. Katoen, Principles of model checking.
+MIT press,
+2008.
+[41] M. Kloetzer and C. Belta, “A fully automated framework for control of
+linear systems from temporal logic speciﬁcations,” IEEE Transactions
+on Automatic Control, vol. 53, no. 1, pp. 287–297, 2008.
+[42] J. Kretínský, T. Meggendorfer, and S. Sickert, “Owl: A library for ω-
+words, automata, and LTL,” in Autom. Tech. Verif. Anal.
+Springer, 2018,
+pp. 543–550.
+[43] G. Barth-Maron, M. W. Hoffman, D. Budden, W. Dabney, D. Horgan,
+D. Tb, A. Muldal, N. Heess, and T. Lillicrap, “Distributed distributional
+deterministic policy gradients,” arXiv preprint arXiv:1804.08617, 2018.
+[44] S. Fujimoto, H. Hoof, and D. Meger, “Addressing function approximation
+error in actor-critic methods,” in International conference on machine
+learning.
+PMLR, 2018, pp. 1587–1596.
+[45] A. Y. Ng, D. Harada, and S. Russell, “Policy invariance under reward
+transformations: Theory and application to reward shaping,” in ICML,
+vol. 99, 1999, pp. 278–287.
+[46] C. Rasmussen and C. Williams, Gaussian Processes for Machine
+Learning, ser. Adaptive Computation and Machine Learning. Cambridge,
+MA, USA: MIT Press, Jan. 2006.
+[47] N. Srinivas, A. Krause, S. M. Kakade, and M. W. Seeger, “Information-
+theoretic regret bounds for gaussian process optimization in the bandit
+setting,” IEEE transactions on information theory, vol. 58, no. 5, pp.
+3250–3265, 2012.
+[48] Q. Nguyen and K. Sreenath, “Exponential control barrier functions for
+enforcing high relative-degree safety-critical constraints,” in American
+Control Conference (ACC).
+IEEE, 2016, pp. 322–328.
+[49] W. Xiao and C. Belta, “High order control barrier functions,” IEEE
+Transactions on Automatic Control, 2021.
+[50] A. Agrawal and K. Sreenath, “Discrete control barrier functions for
+safety-critical control of discrete systems with application to bipedal
+robot navigation.” in Robotics: Science and Systems (RSS), 2017.
+[51] M. Srinivasan, A. Dabholkar, S. Coogan, and P. A. Vela, “Synthesis of
+control barrier functions using a supervised machine learning approach,”
+in 2020 IEEE/RSJ International Conference on Intelligent Robots and
+Systems (IROS).
+IEEE, 2020, pp. 7139–7145.
+[52] K. Long, C. Qian, J. Cortés, and N. Atanasov, “Learning barrier functions
+with memory for robust safe navigation,” IEEE Robotics and Automation
+Letters, vol. 6, no. 3, pp. 4931–4938, 2021.
+[53] V. Mnih, K. Kavukcuoglu, D. Silver, A. A. Rusu, J. Veness, M. G.
+Bellemare, A. Graves, M. Riedmiller, A. K. Fidjeland, G. Ostrovski et al.,
+“Human-level control through deep reinforcement learning,” Nature, vol.
+518, no. 7540, pp. 529–533, 2015.
+[54] S. W. Squyres, A. H. Knoll, R. E. Arvidson, J. W. Ashley, J. Bell, W. M.
+Calvin, P. R. Christensen, B. C. Clark, B. A. Cohen, P. De Souza et al.,
+“Exploration of victoria crater by the mars rover opportunity,” Science,
+vol. 324, no. 5930, pp. 1058–1061, 2009.
+[55] R. Durrett and R. Durrett, Essentials of stochastic processes.
+Springer,
+1999, vol. 1.

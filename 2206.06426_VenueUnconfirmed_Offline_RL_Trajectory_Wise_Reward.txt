@@ -1,0 +1,5986 @@
+arXiv:2206.06426v2  [cs.LG]  19 Apr 2023
+1
+Provably Efﬁcient Ofﬂine Reinforcement
+Learning with Trajectory-Wise Reward
+Tengyu Xu
+Yue Wang
+Shaofeng Zou
+Yingbin Liang
+Abstract
+The remarkable success of reinforcement learning (RL) heavily relies on observing the reward of
+every visited state-action pair. In many real world applications, however, an agent can observe only
+a score that represents the quality of the whole trajectory, which is referred to as the trajectory-wise
+reward. In such a situation, it is difﬁcult for standard RL methods to well utilize trajectory-wise reward,
+and large bias and variance errors can be incurred in policy evaluation. In this work, we propose a
+novel ofﬂine RL algorithm, called Pessimistic vAlue iteRaTion with rEward Decomposition (PARTED),
+which decomposes the trajectory return into per-step proxy rewards via least-squares-based reward
+redistribution, and then performs pessimistic value iteration based on the learned proxy reward. To
+ensure the value functions constructed by PARTED are always pessimistic with respect to the optimal
+ones, we design a new penalty term to offset the uncertainty of the proxy reward. For general episodic
+MDPs with large state space, we show that PARTED with overparameterized neural network function
+approximation achieves an ˜O(DeffH2/
+√
+N) suboptimality, where H is the length of episode, N is
+the total number of samples, and Deff is the effective dimension of the neural tangent kernel matrix.
+To further illustrate the result, we show that PARTED achieves an ˜O(dH3/
+√
+N) suboptimality with
+linear MDPs, where d is the feature dimension, which matches with that with neural network function
+approximation, when Deff = dH. To the best of our knowledge, PARTED is the ﬁrst ofﬂine RL algorithm
+that is provably efﬁcient in general MDP with trajectory-wise reward.
+I. INTRODUCTION
+Reinforcement learning (RL) aims at searching for an optimal policy in an unknown
+environment [1]. To achieve this goal, an instantaneous reward is typically required at every
+step so that RL algorithms can maximize the cumulative reward of a Markov Decision Process
+(MDP). In recent years, RL has achieved remarkable empirical success with a high quality reward
+function [2], [3], [4], [5], [6]. However, in many real-world scenarios, instantaneous rewards are
+hard or impossible to be obtained. For example, in the autonomous driving task [7], it is very
+costly and time consuming to score every state-action pair that the agent (car) visits. In contrast,
+it is fairly easy to score the entire trajectory after the agent completing the task [8]. Therefore, in
+practice, it becomes more reasonable to adopt trajectory-wise reward schemes, in which only a
+return signal that represents the quality of the entire trajectory is revealed to the agent in the end.
+In recent years, trajectory-wise rewards have become prevalent in many real-world applications
+[9], [10], [11], [12], [13].
+Although trajectory-wise rewards are convenient to be obtained, it is often challenging for
+standard RL algorithms to utilize such a type of rewards well due to the high bias and variance
+Tengyu Xu and Yingbin Liang are with the Department of Electrical and Computer Engineering, The Ohio State University
+(email: xu.3260@buckeyemail.osu.edu, liang.889@osu.edu); Yue Wang and Shaofeng Zou are with the Department of Electrical
+Engineering, University at Buffalo, Buffalo, NY 14228 USA (email: ywang294@buffalo.edu, szou3@buffalo.edu).
+
+2
+it can introduce in the policy evaluation process [14], which leads to unsatisfactory policy
+optimization results. To address such an issue, [8], [15] proposed to encode the whole trajectory
+and search for a non-Markovian trajectory-dependent optimal policy using the contextual bandit
+method. Although this type of approaches have promising theoretical guarantees, they are difﬁcult
+to be implemented in practice due to the difﬁculty of searching the large trajectory-dependent
+policy space whose dimension increases exponentially with the horizon length. Another type
+of approaches widely adopted in practice is called reward redistribution, which learns a reward
+function by allocating the trajectory-wise reward to every visited state-action pairs based on
+their contributions [14], [16], [17], [18], [19]. Since the reward function in reward redistribution
+is typically learned via solving a supervised learning problem, such an approach is sample-
+efﬁcient and can be integrated into the existing RL frameworks easily. However, most of existing
+reward redistribution approaches do not have theoretical performance guarantee. So far, only [19]
+proposes a provably efﬁcient reward redistribution algorithm, but is only applicable to tabular
+episodic MDP and requires both reward and transition kernel to be horizon-independent.
+Despite the superior performance of the reward redistribution method, all previous algorithms
+considered only the online setting, which are not applicable to many critical domains where
+ofﬂine sampling is preferred (or can be required), as interactive data collection could be very
+costly and risky [7], [20]. How to design reward redistribution in ofﬂine RL for trajectory-wise
+rewards is an important but fully unexplored problem. For such a problem, designing reward
+redistribution algorithms can be hard due to the insufﬁcient sample coverage issue [21] in ofﬂine
+RL. Further challenges can be encountered when we try to design provably efﬁcient reward
+distribution algorithms for general MDPs with large state space and horizon-dependent rewards
+and transition kernels, which has not been studied in online setting.
+The goal of this work is to design an ofﬂine RL algorithm with reward redistribution for
+trajectory-wise rewards, which has provable efﬁciency guarantee for general episodic MDPs.
+A. Main Contributions
+In this paper, we consider episodic MDP with possibly inﬁnity state space and horizon-
+dependent reward function and transition kernel. The trajectory-wise reward adopts a standard
+sum-form as considered previously in [22], [23], [24], [25], [18], [19], in which only the
+summation of rewards over the visited state-action pairs is revealed at the end of each episode.
+We propose a novel Pessimistic vAlue iteRaTion with rEward Decomposition (PARTED)
+algorithm for ofﬂine RL with trajectory-wise rewards, which incorporates a least-square-based
+reward redistribution into the pessimistic value iteration (PEVI) algorithm [26], [27], [28], [29],
+[30]. Differently from the standard PEVI with instantaneous reward, in which reward and value
+function can be learned together by solving a single regression problem, in PARTED, reward need
+to be learned separately from the value function by training a regression model to decompose the
+trajectory return into per-step proxy rewards. In order to capture the reward and value function
+for a large state space, we adopt overparameterized neural networks for function approximation.
+Moreover, to offset the estimation error of proxy rewards, we design a penalty function by
+transfering the uncertainty from the covariance matrix of trajectory features to step-wise proxy
+rewards via an "one-block-hot" vector, which is new in the literature.
+
+3
+We show that our proposed new penality term ensures that the value functions constructed
+by PARTED are always pessimistic with respect to the optimal ones. Furthermore, with
+overparameterized neural network function approximation, we show that PARTED achieves an
+˜O(DeffH2/
+√
+N) suboptimality, where H is the length of episode, N is the total number of
+samples, and Deff is the effective dimension of neural tangent kernel matrix. To further illustrate
+our result, we show that PARTED achieves an ˜O(dH3/
+√
+N) suboptimality in the linear MDP
+setting, where d is the feature dimension, which matches that in the neural network function
+approximation setting when Deff = dH. To the best of our knowledge, PARTED is the ﬁrst-known
+ofﬂine RL algorithm that is provably efﬁcient in general episodic MDPs with trajectory-wise
+rewards.
+B. Related Works
+Trajectory-Wise Reward RL.
+Policy optimization with trajectory-rewards is extremely
+difﬁcult. A variety of practical strategies have been proposed to resolve this technical challenge
+by redistributing trajectory rewards to step-wise rewards. RUDDER [14] trains a return predictor
+of state-action sequence with LSTM [31], and the reward at each horizon is then assigned by
+the difference between the predications of two adjacent sub-trajectories. Later, [16] improves
+RUDDER and utilizes a Transformer [32] for better reward learning. IRCR [17] assigns the
+proxy reward of a state-action pair as the normalized value of trajectory returns that contain
+the correspondingly state-action pair. RRD [18] learns a proxy reward function by solving a
+supervised learning problem together with a Monte-Carlo sampling strategy. Although those
+methods have achieved great empirical success, they all lack overall theoretical performance
+guarantee.
+Differently from empirical studies, existing theoretical works of trajectory-wise reward RL are
+rare and focus only on the online setting. One line of research assumes trajectory reward being
+non-Markovian, and thus focuses on searching for a non-Markovian, trajectory-dependent optimal
+policy. [8] assumes that trajectory-wise reward is a binary signal generated by a logistic classiﬁer
+with trajectory embedding as the input. In this setting, the policy optimization problem is reduced
+to a linear contextual bandit problem in which the trajectory embedding is the contextual vector.
+[15] considers a similar setting as [8] but assumes only having access to a binary preference score
+between two trajectories instead of an absolute reward of a trajectory. Another line of research
+assumes that the trajectory-wise reward is the summation of underlying step-wise Markovian
+rewards. The goal of this line of work is to search for an optimal Markovian policy. [33]
+adopted a mirror descent approach so that the summation of rewards alone is sufﬁcient to perform
+the policy optimization. This approach relies on the on-policy unbiased sampling of trajectory
+rewards, and can hardly be extended to the ofﬂine setting. [19] proposed to recover the reward by
+solving a least-squared regression problem that ﬁts the summation of reward estimation toward
+the trajectory reward.
+To our best knowledge, ofﬂine RL with trajectory-wise rewards (where no interaction with
+the environment is allowed) has not been studied before, and our work develops the ﬁrst-known
+algorithm for such a setting with provable sample efﬁciency guarantee. Further, although our
+reward redistribution approach applies the least-square based method, which has also been
+adopted in [19], our algorithm is designed for general MDPs with possibly inﬁnite state and
+
+4
+horizon-dependent rewards and transition kernels, which is very different from that in [19]
+designed for tabular MDPs with time-independent rewards and transition kernels.
+Ofﬂine RL. The major challenge in ofﬂine RL is the insufﬁcient sample coverage in the
+pre-collected dataset, which arises from the lack of exploration [21], [34]. To address such a
+challenge, two types of algorithms have been studied: (1) regularized approaches, which prevent
+the policy from visiting states and actions that are less covered by the dataset [35], [36], [37],
+[38], [39]; (2) pessimistic approach, which penalize the estimated values of the less-covered state-
+action pairs [40], [41]. So far, a number of provably efﬁcient pessimistic ofﬂine RL algorithm
+have been proposed in both tabular MDP setting [28], [42], [43], [44], [45], [46], [47], [30],
+[48] and linear MDP setting [26], [49], [50], [21], [51], [52], [29]. However, the efﬁciency of
+all those works relies on both the availability of instantaneous reward and special structures
+of MDP, which can hardly be satisﬁed in practical settings. In this work, we take a ﬁrst step
+towards relaxing those two assumptions by proposing PARTED, which is provably efﬁcient in
+general episodic MDPs with trajectory-wise rewards.
+II. PRELIMINARY AND PROBLEM FORMULATION
+A. Episodic Markov Decision Process
+An episodic Markov decision process (MDP) is deﬁned by a tuple (S, A, P, r, H), where S
+and A are the state and action spaces, H > 0 is the length of each episode, and P = {Ph}h∈[H]
+and r = {rh}h∈[H] are the transition kernel and reward, respectively, where [n] = {1, 2, · · · , n}
+for integer n ≥1. We assume S is a measurable space of possibly inﬁnite cardinality and A is a
+ﬁnite set. For each h ∈[H], Ph(·|s, a) denotes the transition probability when action a is taken at
+state s at timestep h, and rh(s, a) ∈[0, 1] is a random reward that is observed with state-action
+pair (s, a) at timestep h. We denote the mean of the reward as Rh(s, a) = E[rh(s, a)|s, a] for all
+(s, a) ∈S ×A. For any policy π = {πh}h∈[H], we deﬁne the state value function V π
+h (·) : S →R
+and state-action value function Qπ
+h(·) : S × A →R at each timestep h as
+V π
+h (s) = Eπ
+" H
+X
+t=h
+rt(st, at)
+sh = s
+#
+,
+Qπ
+h(s, a) = Eπ
+" H
+X
+t=h
+rt(st, at)
+(sh, ah) = (s, a)
+#
+,
+where the expectation Eπ is taken with respect to the randomness of the trajectory induced
+by policy π, which is obtained by taking action at ∼πt(·|st) and transiting to the next state
+st+1 ∼Pt(·|st, at) at timestep t ∈[H]. At each timestep h ∈[H], for any f : S →R, we deﬁne
+the transition operator as (Phf)(s, a) = E [f(sh+1)|(sh, ah) = (s, a)] and the Bellman operator
+as (Bhf)(s, a) = Rh(s, a) + (Phf)(s, a). For episodic MDP (S, A, P, r, H), we have
+Qπ
+h(s, a) = (BhV π
+h+1)(s, a),
+V π
+h (s) = ⟨Qπ
+h(s, ·), πh(·|s)⟩A,
+V π
+H+1(s) = 0,
+where ⟨·, ·⟩A denotes the inner product over A. We deﬁne the optimal policy π∗as the policy
+that yields the optimal value function, i.e., V π∗
+h (s) = supπ V π
+h (s) for all s ∈S and h ∈[H]. For
+simplicity, we denote V π∗
+h
+and Qπ∗
+h as V ∗
+h and Q∗
+h, respectively. The Bellman optimality equation
+is given as follows
+Q∗
+h(s, a) = (BhV ∗
+h )(s, a),
+V ∗
+h (s) = argmax
+a∈A
+Qπ
+h(s, ·),
+V ∗
+H+1(s) = 0,
+(1)
+
+5
+The goal of reinforcement learning is to learn the optimal policy π∗. For any ﬁxed π, we deﬁne
+the performance metric as
+SubOpt(π, s) = V ∗
+1 (s) −V π
+1 (s),
+which is the suboptimality of the policy π given the initial state s1 = s.
+B. Trajectory-Wise Reward and Ofﬂine RL
+In the trajectory-wise reward setting, the transition of the environment is still Markovian and
+the agent can still observe and interact with the environment instantly as in standard MDPs.
+However, unlike standard MDPs in which the agent can receive an instantaneous reward rh(s, a)
+for every visited state-action pair x at each timestep h, in the trajectory-wise reward setting,
+only a reward that is associated with the whole trajectory can be observed at the end of the
+episode, i.e., r(τ) where τ = {(sτ
+1, aτ
+1), · · · , (sτ
+H, aτ
+H)} denotes a trajectory and (sτ
+h, aτ
+h) is the
+h-th state-action pair in trajectory τ, which is called "trajectory reward" in the sequel. In this
+work, we consider the setting in which the trajectory reward is the summation of the underlying
+instantaneous reward in the trajectory of MDP (S, A, P, r, H), i.e., r(τ) = PH
+h=1 rh(sτ
+h, aτ
+h). We
+denote the mean of the trajectory reward as R(τ) = E[r(τ)|τ] = PH
+h=1 Rh(sτ
+h, aτ
+h). Such a
+sum-form reward has been commonly considered in both theoretical [19] and empirical studies
+[22], [23], [24], [25], [18]. It models the situations where the agent’s goal is captured by a
+certain metric with additive properties, e.g., the energy cost of a car during driving, the click
+rate of advertisements during a time interval, or the distance of a robot’s running. Such a form of
+reward can be more general than the standard RL feedback and is expected to be more common
+in practical scenarios. Note that RL problems under trajectory-wise rewards is very challenging,
+as traditional policy optimization approach typically fails due the obscured feedback received
+from the environment, which causes large value function evaluation error [22].
+We consider the ofﬂine RL setting, in which a learner has access only to a pre-collected dataset
+D consisting of N trajectories {τi, r(τi)}N,H
+i,h=1 rolled out from some possibly unknown behavior
+policy µ, where τi and r(τi) are the i-th trajectory and the observed trajectory reward of τi,
+respectively. Given this batch data D with only trajectory-wise rewards and a target accuracy ǫ,
+our goal is to ﬁnd a policy π such that SubOpt(π, s) ≤ǫ for all s ∈S.
+C. Overparameterized Neural Network
+In this paper, we consider the function approximation setting, in which the state-action value
+function is approximated by a two-layer neural network. To simplify the notation, we denote
+X = S ×A and view it as a subset of Rd. We further assign a feature vector x ∈X to represent
+a state-action pair (s, a). Without loss of generality, we assume that ∥x∥2 = 1 for all x ∈X . We
+also allow x = 0 to represent a null state-action pair. We now deﬁne a two-layer neural network
+f(·, b, w) : X →R with 2m neurons and weights (b, w) as
+f(x; b, w) =
+1
+√
+2m
+2m
+X
+r=1
+bj · σ(w⊤
+r x),
+∀x ∈X ,
+(2)
+
+6
+where σ(·) : R →R is the activation function, br ∈R and wr ∈Rd for all r ∈[2m], and b =
+(b1, · · · , b2m)⊤∈R2m and w = (w⊤
+1 , · · · , w⊤
+2m)⊤∈R2md. We make the following assumption
+for σ(·), which can be satisﬁed by a number of activation functions such as ReLU and tanh(·).
+Assumption 1. For all x ∈X , we have |σ′(x)| ≤Cσ < +∞and σ′(0) = 0.
+We initialize b and w via a symmetric initialization scheme [53], [54]: for any 1 ≤r ≤m
+we set b0,r ∼Unif({−1, 1}) and w0,r ∼N(0, Id/d), where Id is the identity matrix in Rd,
+and for any m + 1 ≤r ≤2m, we set b0,r = −b0,r−m and w0,r = w0,r−m. Under such an
+initialization, the initial neural network is a zero function, i.e. f(x; b0, w0) = 0 for all x ∈X ,
+where b0 = [b0,1, · · · , b0,2m]⊤and w0 = [w⊤
+0,1, · · · , w⊤
+0,2m]⊤are initialization parameters. During
+training, we ﬁx the value of b at its initial value and only optimize w. To simplify the notation,
+we denote f(x; b, w) as f(x; w) and ∇wf(x, w) as φ(x, w).
+Notations. We use eO(X) to refer to a quality that is upper bounded by X, up to poly-log
+factors of d, H, N, m and (1/δ). Furthermore, we use O(X) to refer to a quantity that is upper
+bounded by X up to constant multiplicative factors. We use Id as the identity matrix in dimension
+d. Similarly, we denote by 0d ∈Rd as the vector whose components are zeros. For any square
+matrix M, we let ∥M∥2 denote the operator norm of M. Finally, for any positive deﬁnite matrix
+M ∈Rd×d and any vector x ∈Rd, we deﬁne ∥x∥M =
+√
+x⊤Mx.
+III. ALGORITHM
+In this section, we propose a Pessimistic vAlue iteRaTion with rEward Decomposition
+(PARTED) algorithm based on the neural network function approximation. PARTED shares a
+similar structure as that of pessimistic value iteration (PEVI) [26], [47], [28], but has a very
+different design due to trajectory-wise rewards. In PEVI, a pessimistic estimator of the value
+function is constructed from the dataset D and the Bellman optimality equation is then iterated
+based such an estimator. Since instantaneous rewards are available in PEVI, given a function
+class G, PEVI constructs an estimated Bellman backup of value function (bBh bVh+1) by solving
+the following regression problem for all h ∈[H] in the backward direction:
+(bBh bVh+1) = argmin
+gh∈G
+Lh
+PEVI(gh) =
+X
+τ∈D
+
+rh(xτ
+h) + bVh+1(sτ
+h+1) −gh(xτ
+h)
+2
++ λ · Reg(gh).
+(3)
+In eq. (3), bVh+1(·) is the pessimistic estimator of optimal value function constructed for horizon
+h+ 1, λ > 0 is a regularization parameter and Reg(·) is the regularization function. The optimal
+state-action value function can then be estimated as bQh(·) = min{(bBh bVh+1)(·) −Γh(·), H}+,
+where −Γh is a negative penalty used to offset the uncertainty in (bBh bVh+1)(·) and guarantee the
+pessimism of bQh.
+However, in PARTED (see Algorithm 1) designed for trajectory-wise rewards, since instan-
+taneous reward rh(·) is not available, we can no longer obtain (bBh bVh+1) in the same way as
+PEVI by solving the regression problem in eq. (3). To overcome such an issue, in PARTED,
+we construct two estimators brh and (bPh bVh+1) for instantaneous reward rh and transition value
+function (Ph bVh+1), respectively. The estimated Bellman backup can then be formulated as
+(bBh bVh+1)(·) = brh(·) + (bPh bVh+1)(·).
+
+7
+Algorithm 1 Neural Pessimistic Value Iteration with Reward Decomposition (PARTED)
+Input: Dataset D = {τi, r(τi)}N,H
+i,h=1
+Initialization: Set bVH+1 as zero function
+Obtain bRh and bΘ according to eq. (5)
+for h = H, H −1, ·, 1 do
+Obtain bPh bVh+1 and bwh according to eq. (7)
+Obtain Γh(·, bΘ, bwh) according to eq. (10)
+Obtain bQh(·) and bVh(·) according to eq. (11) and let bπh(·|s) = argmaxπh⟨bQh(s, ·), πh(·|s)⟩
+end for
+Reward Redistribution. In order to estimate the instantaneous rewards from the trajectory-
+wise reward, we use a neural network f(·, θh) given in eq. (2) to represent per-step mean reward
+Rh(·) for all h ∈[H], where θh ∈R2md is the parameter. We further assume, for simplicity,
+that all the neural networks share the same initial weights denoted by θ0 ∈R2md. We deﬁne the
+following loss function Lr(·) : R2mdH →R for reward redistribution as
+Lr(Θ) = P
+τ∈D
+hPH
+h=1 f(xτ
+h, θh) −r(τ)
+i2
++ λ1 · PH
+h=1 ∥θh −θ0∥2
+2 ,
+(4)
+where Θ = [θ⊤
+1 , · · · , θ⊤
+H]⊤∈R2mdH and λ1 > 0 is a regularization parameter. Then, the per-step
+proxy reward bRh(·) is obtained by solving the following optimization problem
+bRh(·) = f(·, bθh),
+where
+bΘ = argmin
+Θ∈R2mdH Lr(Θ) and bΘ = [bθ⊤
+1 , · · · , bθ⊤
+H]⊤.
+(5)
+Transition Value Function Estimation. Similarly, we use H neural networks given in eq. (2)
+with parameter {wh}h∈[H] to estimate {(Ph bVh+1)(·)}h∈[H], where wh ∈R2md is the parameter of
+the h-th network. Speciﬁcally, for each h ∈[H], we deﬁne the loss function Lh
+v(wh): R2md →R
+as
+Lh
+v(wh) = P
+τ∈D
+
+bVh+1(sτ
+h+1) −f(xτ
+h, wh)
+2
++ λ2 · ∥wh −w0∥2
+2 ,
+(6)
+where λ2 > 0 is a regularization parameter and w0 is the initialization shared by all neural
+networks. The estimated transition value function (bPh bVh+1)(·) : X →R can be obtained by
+solving the following optimization problem
+(bPh bVh+1)(·) = f(·, bwh),
+where
+bwh = argminwh∈R2md Lh
+v(wh).
+(7)
+Penality Term Construction. It remains to construct the penalty term Γh to offset the
+uncertainties in bRh and (bPhVh+1). First consider the penalty of bRh(·) for each h ∈[H]. For any
+τ ∈D and Θ ∈R2mdH, we deﬁne a trajectory feature Φ(τ, Θ) = [φ(xτ
+1, θ1)⊤, · · · , φ(xτ
+H, θH)⊤]⊤.
+Based on Φ(τ, Θ), the trajectory feature covariance matrix Σ(Θ) ∈R2mdH×2mdH is then deﬁned
+as
+Σ(Θ) = λ1 · I2mdH + P
+τ∈D Φ(τ, Θ)Φ(τ, Θ)⊤.
+We also deﬁne an "one-block-hot" vector Φh(x, Θ) = [0⊤
+2md, · · · , φ(x, θh)⊤, · · · , 0⊤
+2md]⊤for all
+x ∈X , where Φh(x, Θ) ∈R2mdH is a vector in which [Φh(x, Θ)]2md(h−1)+1:2mdh = φ(x, θh) and
+the rest entries are zero. The penalty term of reward for a given Θ ∈R2mdH is deﬁned as:
+br,h(x, Θ) =
+
+Φh(x, Θ)⊤Σ−1(Θ)Φh(x, Θ)
+1/2 ,
+∀x ∈X .
+(8)
+
+8
+Note that the reward penalty term br,h(x, Θ) is new and ﬁrst proposed in this work. By
+constructing br,h(x, Θ) in this way, we can capture the effect of uncertainty caused by solving the
+trajectory-wise regression problem in eq. (4), which is contained in the covariance matrix Σ(Θ),
+on the proxy reward f(·, bθh) at each step h ∈[H], via the "one-block-hot" vector Φh(·, Θ).
+Next, we consider the penalty of (bPh bVh+1)(·) for each h ∈[H]. We deﬁne the per-step feature
+covariance matrix Λh(wh) ∈R2md×2md as
+Λh(w) = λ2 · I2md +
+X
+τ∈D
+φ(xτ
+h, w)φ(xτ
+h, w)⊤.
+Then, the penality term of (bPh bVh+1)(·) for a given w ∈R2md is deﬁned as
+bv,h(x, w) =
+
+φ(x, w)⊤Λh(w)−1φ(x, w)⊤1/2 ,
+∀x ∈X .
+(9)
+Finally, combining eqs. (8) and (9), the penalty term for bBh bVh+1(·) is constructed as
+Γh(x, Θ, w) = β1br,h(x, Θ) + β2bv,h(x, w),
+(10)
+where β1, β2 > 0 are parameters. The estimator of Qh(·) and Vh(·) can then be obtained as
+bQh(·) = min{ bRh(·) + (bPh bVh+1)(·) −Γh(·, bΘ, bwh), H}+,
+bVh(·) = argmaxa∈A bQh(·, ·).
+(11)
+Furthermore, for any h ∈[H], we denote Vh(x, Rβ1, Rβ2, λ1, λ2) as the class of functions that
+takes the form V h(·) = maxa∈A Qh(·, a), where
+Qh(x) = min{⟨φ(x, θ0), θ −θ0⟩+ ⟨φ(x, w0), w −w0⟩
+−β1 ·
+p
+Φh(x, θ0)⊤Σ−1Φh(x, θ0) −β2 ·
+p
+φ(x, w0)⊤Λ−1φ(x, w0), H}+,
+in which ∥θ −θ0∥2 ≤H
+p
+N/λ1, ∥w −w0∥2 ≤H
+p
+N/λ2, β1 ∈[0, Rβ1], β2 ∈[0, Rβ2], ∥Σ∥2 ≥
+λ1 and ∥Λ∥2 ≥λ2. To this end, for any ǫ > 0, we deﬁne N v
+ǫ,h as the ǫ−covering number of
+Vh(x, Rβ1, Rβ2, λ1, λ2) with respect to the ℓ∞−norm on X , and we let N v
+ǫ = maxh∈[H]{N v
+ǫ,h}.
+IV. MAIN RESULTS
+A. Suboptimality of PARTED for General MDPs
+In the overparameterized scheme, the neural network width 2m is considered to be much larger
+than the number of trajectories N and horizon length H. Under such a scheme, the training
+process of neural networks can be captured by the framework of neural tangent kernel (NTK)
+[55]. Speciﬁcally, conditioning on the realization of w0, we deﬁne a kernel K(x, x′) : X ×X →R
+as
+K(x, x′) = ⟨φ(x, w0), φ(x′, w0)⟩=
+1
+2m
+P2m
+r=1 σ′(w⊤
+0,rx)σ′(w⊤
+0,rx′)x⊤x′,
+∀(x, x′) ∈X × X ,
+where σ′(·) is the derivative of the action function σ(·). It can be shown that f(·, w) is close to
+its linearization at w0 when m is sufﬁciently large and w is not too far away from w0, i.e.,
+f(x, w) ≈f0(x, w) = f(x, w0) + ⟨φ(x, w0), w −w0⟩= ⟨φ(x, w0), w −w0⟩,
+∀x ∈X .
+Note that f0(x, w) belongs to a reproducing kernel Hilbert space (RKHS) with kernel K(·, ·).
+Similarly, consider the sum of H neural networks f(τ, Θ) = PH
+h=1 f(xτ
+h, θh) with the same
+
+9
+initialization θ0 for each neural network, where τ = [x⊤
+1 , · · · , x⊤
+H]⊤and Θ = [θ⊤
+1 , · · · , θ⊤
+H]⊤. If
+θh is not too far away from θ0 for all h ∈[H] and m is sufﬁciently large, it can be shown that the
+dynamics of f(τ, Θ) belong to a RKHS with kernel KH deﬁned as KH(τ, τ ′) = PH
+h=1 K(xh, x′
+h).
+We further deﬁne HK and HKH as the RKHS induced by K(·, ·) and KH(·, ·), respectively.
+Based on the kernel K(·, ·) and KH(·, ·), we deﬁne the Gram matrix Kr, Kv,h ∈RN×N as
+Kr = [KH(τi, τj)]i,j∈[N],
+and
+Kv,h = [K(xτi
+h , x
+τj
+h )]i,j∈[N].
+We further deﬁne a function class as follows
+FB1,B2 =
+n
+fℓ(x) =
+R
+Rd σ′(w⊤x) · x⊤ℓ(w)dp(w) : supw ∥ℓ(w)∥2 ≤B1, supw
+∥ℓ(w)∥2
+p(w)
+≤B2
+o
+,
+where ℓ: Rd →Rd is a mapping, B1, B2 are positive constants, and p is the density of N(0, Id/d).
+We then make the following assumption regarding the expressive power of the above function
+class.
+Assumption 2. We assume that there exist a1, a2, A1, A2 > 0 such that Rh(·) ∈Fa1,a2 and
+(Phf)(·) ∈FA1,A2 for any f(·) : X →[0, H].
+Assumption 2 ensures that both Rh(·) and (Ph bVh+1)(·) can be captured by an inﬁnite
+width neural network. Note that Assumption 2 is mild since FB1,B2 is an expressive function
+class as shown in Lemma C.1 of [53]. Similar assumptions have also been adopted in many
+previous works that consider neural network function approximation [56], [57], [58], [59], [60].
+Additionally, we assme that the data collection process explores the state-action space and
+trajectory space well. Note that similar assumptions have also been adopted in [61], [29], [26].
+Assumption 3 (Well-Explored Dataset). Suppose the N trajectories in dataset D are indepen-
+dently and identically induced by a ﬁxed behaviour policy µ. There exist absolute constants
+Cσ > 0 and Cς > 0 such that
+λmin(M(Θ0)) ≥Cσ
+and
+λmin(mh(w0)) ≥Cς
+∀h ∈[H],
+where
+M(Θ0) = Eµ
+
+Φ(τ, Θ0)Φ(τ, Θ0)⊤
+and
+mh(w0) = Eµ
+
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤
+.
+We can now present the suboptimality of the policy bπ obtained via Algorithm 1.
+Theorem 1. Consider Algorithm 1. Suppose Assumption 1-3 hold. Let λ1 = λ2 = 1 + 1/N,
+β1 = Rβ1 and β2 = Rβ2, in which Rβ1 and Rβ2 satisfy
+Rβ1 ≥H (4a2
+2λ1/d + 2 log det (I + Kr/λ1) + 10 log(NH2))1/2 ,
+Rβ2 ≥H
+ 8A2
+2λ2/d + 4 maxh∈[H]{log det (I + Kv,h/λ2)} + 6Cǫ + 16 log(NH2N v
+ǫ )
+1/2 ,
+where ǫ = √λ2CǫH/(2NCφ), Cǫ ≥1 is an adjustable parameter, and Cφ > 0 is an absolute
+constant. In addition, let m be sufﬁciently large. Then, with probability at least 1 −(N2H4)−1,
+we have
+SubOpt(bπ, s) ≤eO
+
+H max{β1,β2}
+√
+N
+
++ ε1,
+
+10
+where
+ε1 = max{β1H5/3, β2H7/6} eO
+
+N1/12
+m1/12
+
++ eO
+
+H17/6N5/3
+m1/6
+
+.
+Theorem 1 shows that Algorithm 1 can ﬁnd an ǫ-optimal policy with eO(H2 max{β1, β2}2/ǫ2)
+episodes of ofﬂine data in the trajectory-wise reward setting up to a function approximation error
+ε1, which vanishes as the neural network width 2m increases. Note that the dependence of ε1 on
+the network width, which is O(m−1/12), matches that of the approximation error in the previous
+work of value iteration algorithm with neural network function approximation [56].
+Discussion of Proof of Theorem 1. Comparing to the analysis of PEVI for linear MDP with
+instantaneous reward, which has been extensively studied in ofﬂine RL [26], [29], [27], our
+analysis needs to address the following two new challenges: (1) In instantaneous reward setting,
+both Rh(·) and (Ph bVh+1)(·) can be learned together by solving a single regression problem in
+per-step scale. However, in our trajectory-wise reward setting, Rh(·) and (Ph bVh+1)(·) need to be
+learned separately by solving two regression problems (eqs. (5) and (7)) in different scales, i.e.,
+eq. (5) is in trajectory scale and eq. (7) is in per-step scale. In order to apply union concentrations
+to bound the Bellman estimation error |(Bh bVh)(·)−(bBh bVh)(·)|, we need to develop new techniques
+to handle the mismatch between eqs. (5) and (7) in terms of scale. (2) In linear MDP, both Rh(·)
+and (Ph bVh+1)(·) can be captured exactly by linear functions. However, in the more general MDP
+that we consider, we need to develop new analysis to bound the estimation error that caused by
+the insufﬁcient expressive power of neural networks in order to characterize the optimality of
+bθh and bwh in eqs. (5) and (7), respectively.
+To obtain a more concrete suboptimality bound for Algorithm 1, we impose an assumption
+on the spectral structure of kernels KH and K.
+Assumption 4 (Finite Spectrum NTK [56]). Conditioned on the randomness of (b0, w0), let TKH
+and TK be the integral operator induced by KH and K (see Section H for deﬁnition of TKH
+and TK), respectively, and let {ωj}j≥1 and {υj}j≥1 be eigenvalues of TKH and TK, respectively.
+We have ωj = 0 for all j ≥D1 + 1 and υj = 0 for all υj ≥D2 + 1, where D1, D2 are positive
+integers.
+Assumption 4 implies that HKH and HK are D1-dimensional and D2-dimensional, respectively.
+For concrete examples of neural networks that satisfy Assumption 4, please refer to Section B.3
+in [56]. Note that such an assumption is in parallel to the "effective dimension" assumption in
+[62], [63].
+Corollary 1. Consider Algorithm 1. Suppose Assumption 1-4 hold. Let λ1 = λ2 = 1 + 1/N,
+β1 = ˜O(HD1) and β2 = ˜O(H max{D1, D2}). Then, with probability at least 1 −(N2H4)−1,
+we have
+SubOpt(bπ, s) = eO
+
+DeffH2/
+√
+N
+
++ ε2,
+where Deff = max{D1, D2} denotes the effective dimension and
+ε2 = max
+n√
+H, max{D1, D2}, H5/3N19/12
+m1/12
+o
+eO
+
+H13/6N1/12
+m1/12
+
+.
+
+11
+Corollary 1 states that when β1 and β2 are chosen properly according to the dimension of HKH
+and HK, the suboptimality of the policy bπ incurred by Algorithm 1 converges to an ǫ-optimal
+policy with e
+O(D2
+effH4/ǫ2) episodes of ofﬂine data up to a function approximation error ε2.
+B. Suboptimality of PARTED under Linear MDPs
+In this section, we brieﬂy illustrate our result by instantiating PARTED to simpler linear MDPs
+with trajectory-wise rewards. We further provide a detailed treatment of the linear MDP setting
+with trajectory-wise rewards in Section C.
+With an abuse of notation, we deﬁne the linear MDP as follows.
+Deﬁnition 1 (Linear MDP [64], [65]). We say an episodic MDP (S, A, P, r, H) is a linear MDP
+with a known feature map φ(·) : X →Rd if there exist an unknown vector w∗
+h(s) ∈Rd over S
+and an unknown vector θ∗
+h ∈Rd such that
+Ph(s′|s, a) = ⟨φ(s, a), w∗
+h(s′)⟩,
+Rh(s, a) = ⟨φ(s, a), θ∗
+h⟩,
+(12)
+for all (s, a, s′) ∈S × A × S at each step h ∈[H]. Here we assume ∥φ(x)∥2 ≤1 for all x ∈X
+and max{∥w∗
+h(S)∥2 , ∥θ∗
+h∥2} ≤
+√
+d at each step h ∈[H], where ∥w∗
+h(S)∥2 =
+R
+S ∥w∗
+h(s)∥2 ds.
+In linear MDPs, it has been shown that both reward Rh(·) and transition value function
+(Ph bVh+1)(·) are linear functions with respect to φ(·) [66], [64]. Thus, with only trajectory-
+wise rewards, we can construct the proxy reward bRh(·) and estimated transition value function
+(bPh bVh+1)(·) by solving two linear regression problems that take similar forms as eq. (4) and eq. (6)
+with feature Φ(τ) = [φ(xτ
+1)⊤, · · · , φ(xτ
+h)]⊤and φ(x), respectively. For a detailed description of
+the algorithm, please see Algorithm 2 in Section C-A. The following theorem characterizes the
+suboptimality of Algorithm 2.
+Theorem 2 (Informal). Consider PARTED for linear MDP in Algorithm 2. Under appropriate
+hyperparameter setting and dataset coverage assumption, we have SubOpt(bπ, s) ≤e
+O(dH3/
+√
+N)
+holds with high probability.
+Note that linear function with feature Φ(τ) and φ(x) belongs to RKHS with kernel K′
+H(τ, τ ′) =
+⟨Φ(τ), Φ(τ ′)⟩and K′(x, x′) = ⟨φ(x), φ(x′)⟩, respectively. Thus, HK′
+H is dH-dimensional and
+HK′ is d-dimensional. The suboptimality of PARTED for linear MDP in Theorem 2 will match
+that in Corollary 1 if we let D1 = dH and D2 = d (which implies Deff = dH), where the
+dynamic of neural networks can be approximately captured by RKHSs HKH and HK deﬁned in
+Section IV-A.
+To highlight why trajectory-wise reward RL is more challenging than instantaneous reward RL,
+we observe that Theorem 2 with trajectory-wise rewards has an additional dependence on the
+horizon H, compared to the suboptimality eO(dH2/
+√
+N) [26, Corollary 4.5] of PEVI for linear
+MDP with instantaneous rewards. This additional dependence on H is caused by the reward
+redistribution process, in which PARTED needs to solve a trajectory-level regression problem
+with feature Φ(τ) ∈RdH, which inevitably introduces large uncertainty in the regression solution
+used to construct the per-step proxy reward.
+
+12
+V. CONCLUSION
+In this paper, we propose a novel ofﬂine RL algorithm, called PARTED, to handle the
+episodic RL problem with trajectory-wise rewards. PARTED uses a least-square-based reward
+redistribution method for reward estimation and incorporates a new penalty term to offset the
+uncertainty of proxy reward. Under the neural network function approximation, we prove that
+PARTED achieves an ˜O(DeffH2/
+√
+N) suboptimality, which matches the order ˜O(dH3/
+√
+N) of
+linear MDP (that we further establish) when the effective dimension satisﬁes Deff = dH. To the
+best of our knowledge, this is the ﬁrst ofﬂine RL algorithm that is provably efﬁcient in general
+episodic MDP setting with trajectory-wise rewards. As a future direction, it is interesting to
+incorporate the randomized return decomposition in [18] to improve the scalability of PARTED
+in the long horizon scenario.
+APPENDIX A
+PROOF FLOW OF THEOREM 1
+In this section, we present the main proof ﬂow of Theorem 1. We ﬁrst decompose the
+suboptimality SubOpt(π, s), and then present the two main results of Lemma 1 and Lemma 2
+to bound the evaluation error and summation of penality terms, respectively. The detailed proof
+of Lemma 1 and Lemma 2 can be found at Section D and Section E.
+We deﬁne the evaluation error at each step h ∈[H] as
+δh(s, a) = (Bh bVh+1)(s, a) −bQh(s, a),
+(13)
+where Bh is the Bellman operator deﬁned in Section II-A and bVh and bQh are estimation of
+state- and state-action value functions, respectively. To proceed the proof, we ﬁrst decompose
+the suboptimality into three parts as follows via the standard technique (see Section A in [26]).
+SubOpt(π, s) = −
+H
+X
+h=1
+Eπ
+
+δh(sh, ah)
+s1 = s
+
++
+H
+X
+h=1
+Eπ∗
+δh(sh, ah)
+s1 = s
+
++
+H
+X
+h=1
+Eπ∗
+h
+⟨bQh(sh, ·), π∗
+h(·|sh) −bπh(·|sh)⟩
+s1 = s
+i
+.
+(14)
+In Algorithm 1, the output policy at each horizon bπh is greedy with respect to the estimated
+Q-value bQh. Thus, we have
+⟨bQh(sh, ·), π∗
+h(·|sh) −bπh(·|sh)⟩≤0,
+∀h ∈[H],
+∀sh ∈S.
+According to eq. (14), we have the following holds for the suboptimality of bπ = {bπh}H
+h=1
+SubOpt(bπ, s) = −
+H
+X
+h=1
+Ebπ
+
+δh(sh, ah)
+s1 = s
+
++
+H
+X
+h=1
+Eπ∗
+δh(sh, ah)
+s1 = s
+
+.
+(15)
+In the following lemma, we provide the ﬁrst main technical result for the proof, which bounds
+the evaluation error δh(s, a). Recall that we use X to represent the joint state-action space S ×A
+and use x to represent a state action pair (s, a).
+
+13
+Lemma 1. Let λ1, λ2 = 1 + 1/N. Suppose Assumption 2 holds. With probability at least
+1 −O(N−2H−4), it holds for all h ∈[H] and x ∈X that
+−εb ≤δh(x) ≤2
+h
+β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb
+i
+,
+∀x ∈X ,
+∀h ∈[H],
+where
+εb = max{β1H2/3, β2H1/6}O
+N1/12(log m)1/4
+m1/12
+
++ O
+ 
+H17/6N5/3p
+log(N2H5m)
+m1/6
+!
+,
+β1 = H
+4a2
+2λ1
+d
++ 2 log det
+
+I + Kr
+N
+λ1
+
++ 10 log(NH2)
+1/2
+,
+β2 = H
+8A2
+2λ2
+d
++ 4 max
+
+log det
+
+I + Kv
+N,h
+λ2
+
++ 6Cǫ + 16 log(NH2N v
+ǫ )
+1/2
+,
+ǫ =
+p
+λ2CǫH/(2NCφ), where Cǫ ≥1.
+Proof. The main technical development of the proof lies in handling the uncertainty caused
+by redistributing the trajectory-wise reward via solving a trajectory-level regression problem
+and analyzing the dynamics of neural network optimization. The detailed proof is provided in
+Section D.
+Applying Lemma 1 to eq. (15) yields
+SubOpt(bπ, s) = −
+H
+X
+h=1
+Ebπ
+
+δh(sh, ah)
+s1 = s
+
++
+H
+X
+h=1
+Eπ∗
+δh(sh, ah)
+s1 = s
+
+≤3Hεb + 2β1 ·
+H
+X
+h=1
+br,h(x, bΘ) + 2β2 ·
+H
+X
+h=1
+bv,h(x, bwh).
+(16)
+The following lemma captures the second main technical result for the proof, which bounds the
+summation of the penalty terms β1 · PH
+h=1 br,h(x, bΘ) + β2 · PH
+h=1 bv,h(x, bwh).
+Lemma 2. Suppose Assumption 2&3 hold. We have the following holds with probability 1 −
+O(N−2H−4)
+β1 ·
+H
+X
+h=1
+br,h(x, bΘ) + β2 ·
+H
+X
+h=1
+bv,h(x, bwh)
+≤
+ β1
+√Cσ
++ β2
+√Cς
+ √
+2HCφ
+√
+N
++ max{β1H5/3, β2H7/6} · O
+N1/12(log m)1/4
+m1/12
+
+.
+Proof. The proof develops new analysis to characterize the summation of the penality term br,h
+constructed by trajectory features, which is unique in the trajectory-wise reward setting. The
+detailed proof is provided in Section E.
+Applying Lemma 2 to eq. (16), we have
+SubOpt(bπ, s)
+
+14
+≤3Hεb +
+ β1
+√Cσ
++ β2
+√Cς
+ 2
+√
+2HCφ
+√
+N
++ max{β1H5/3, β2H7/6} · O
+N1/12(log m)1/4
+m1/12
+
+≤4Hεb +
+ β1
+√Cσ
++ β2
+√Cς
+ 2
+√
+2HCφ
+√
+N
+,
+(17)
+which completes the proof.
+APPENDIX B
+PROOF OF COROLLARY 1
+To provide a concrete bound for SubOpt(bπ, s) deﬁned in eq. (17), we ﬁrst need to bound the
+penalty coefﬁcients β1, β2 under Assumption 4. Recalling the properties of β1, β2 in Theorem 1,
+we have
+H
+4a2
+2λ1
+d
++ 2 log det
+
+I + Kr
+N
+λ1
+
++ 10 log(NH2)
+1/2
+≤Rβ1 = β1,
+(18)
+H
+8A2
+2λ2
+d
++ 4 max
+h∈[H]
+
+log det
+
+I + Kv
+N,h
+λ2
+
++ 6Cǫ + 16 log(NH2N v
+ǫ )
+1/2
+≤Rβ2 = β2. (19)
+Recall that we use X to represent the joint state-action space S × A and use x to represent
+a state action pair (s, a). We deﬁne the maximal information gain associated with RHKS with
+kernels Kr
+N and Kv
+N,h as follows
+ΓKr
+N(N, λ1) = sup
+D⊂Dτ
+{1/2 · log det(I2dmH + λ−1
+1
+· Kr
+N)},
+(20)
+ΓKv
+N,h(N, λ2) = sup
+D⊂Dx
+{1/2 · log det(I2dm + λ−1
+2
+· Kv
+N,h)},
+(21)
+where Dx and Dτ are discrete subsets of state-action pair x ∈X and trajectory τ ∈X ×· · ·×X
+with cardinality no more than N, respectively. Applying Lemma 9 in Section H and Assumption 4,
+we have
+ΓKr
+N(N, λ1) ≤CK1 · D1 · log N
+and
+ΓKv
+N,h(N, λ2) ≤CK2 · D2 · log N,
+(22)
+where CK1, CK2 are absolute constants. Recall that N v
+ǫ,h is the cardinality of the function class.
+Next, we proceed to bound the term N v
+ǫ = maxh∈[H]{N v
+ǫ,h}.
+Vh(x, Rθ, Rw, Rβ1, Rβ2, λ1, λ2) =
+n
+max
+a∈A {Qh(s, a, θ, w, β1, β2, Σ, Λ)} : S →[0, H]
+with ∥θ −θ0∥2 ≤Rθ, ∥w −w0∥2 ≤Rw, β1 ∈[0, Rβ1], β2 ∈[0, Rβ2], ∥Σ∥2 ≥λ1, ∥Λ∥2 ≥λ2
+o
+,
+where Rθ = H
+p
+N/λ1, Rw = H
+p
+N/λ2, and
+Qh(x, θ, w, β1, β2, Σ, Λ) = min{⟨φ(x, θ0), θ −θ0⟩+ ⟨φ(x, w0), w −w0⟩
+−β1 ·
+p
+Φh(x, θ0)⊤Σ−1Φh(x, θ0) −β2 ·
+p
+φ(x, w0)⊤Λ−1φ(x, w0), H}+.
+Note that
+max
+a∈A {Qh(s, a, θ, w, β1, β2, Σ, Λ)} −max
+a∈A {Qh(s, a, θ′, w′, β′
+1, β′
+2, Σ′, Λ′)}
+
+
+15
+≤max
+a∈A
+Qh(s, a, θ, w, β1, β2, Σ, Λ) −Qh(s, a, θ′, w′, β′
+1, β′
+2, Σ′, Λ′)
+
+(i)
+≤max
+a∈A |⟨φ(x, θ0), θ −θ′⟩| + max
+a∈A |⟨φ(x, w0), w −w′⟩|
++ max
+a∈A
+(β1 −β′
+1) ·
+p
+Φh(x, θ0)⊤Σ−1Φh(x, θ0)
+
++ max
+a∈A
+β′
+1 ·
+hp
+Φh(x, θ0)⊤Σ−1Φh(x, θ0) −
+p
+Φh(x, θ0)⊤Σ′−1Φh(x, θ0)
+i
++ max
+a∈A
+(β2 −β′
+2) ·
+p
+φ(x, w0)⊤Λ−1φ(x, w0)
+
++ max
+a∈A
+β′
+2 ·
+hp
+φ(x, w0)⊤Λ−1φ(x, w0) −
+p
+φ(x, w0)⊤Λ′−1φ(x, w0)
+i
+(ii)
+≤max
+a∈A |⟨Φh(x, Θ0), Θ −Θ′⟩| + max
+a∈A |⟨φ(x, w0), w −w′⟩| + Cφ
+√λ1
+|β1 −β′
+1| + Cφ
+√λ2
+|β2 −β′
+2|
++ Rβ1 max
+a∈A |∥Φh(x, θ0)∥Σ−1 −∥Φh(x, θ0)∥Σ′−1|
++ Rβ2 max
+a∈A |∥φ(x, w0)∥Λ−1 −∥φ(x, w0)∥Λ′−1| ,
+(23)
+where (i) follows from contractive properties of operators min{·, H}+ and maxa∈A{·} and the
+triangle inequality, and (ii) follows from the fact that ∥φ(x, w0)∥2 , ∥Φh(x, θ0)∥2 ≤Cφ.
+Following arguments similar to those in the proof of Corollaries 4.8, Corollaries 4.4 and
+Section D.1 in [56], we have the followings hold for terms in the right hand side of eq. (23)
+|⟨Φh(x, Θ0), Θ −Θ′⟩| = |g1(x) −g2(x)| where ∥gi∥HKH ≤Rg = 2H
+q
+ΓKr
+N(N, λ1) ∀i ∈{1, 2},
+(24)
+|⟨φ(x, w0), w −w′⟩| = |h1(x) −h2(x)| where ∥hi∥HK ≤Rh = 2H
+q
+ΓKv
+N,h(N, λ2) ∀i ∈{1, 2},
+(25)
+|∥Φh(x, θ0)∥Σ−1 −∥Φh(x, θ0)∥Σ′−1| = |∥Ψ(x)∥Ω−∥Ψ(x)∥Ω′| ,
+|∥φ(x, w0)∥Λ−1 −∥φ(x, w0)∥Λ′−1| = |∥ψ(x)∥Υ −∥ψ(x)∥Υ′| ,
+where g1(·), g2(·) are two functions in RKHS HKH, h1(·), h2(·) are two functions in RKHS HK,
+Ψ(·) and ψ(·) are feature mappings of RKHSs HKH and HK, respectively, Ω, Ω′ : HKH →HKH
+are self-adjoint operators with eigenvalues bounded in [0, 1/λ1], and Υ, Υ′ : HK →HK are self-
+adjoint operators with eigenvalues bounded in [0, 1/λ2]. We deﬁne the following two function
+classes
+F1 = {∥Ψ(·)∥Ω: ∥Ω∥2 ≤1/λ1},
+(26)
+and
+F2 = {∥ψ(·)∥Υ : ∥Υ∥2 ≤1/λ2}.
+(27)
+For any ǫ > 0, we denote N (ǫ, H, R) as the ǫ-covering of {f ∈H : ∥f∥H ≤R}, denote
+N (ǫ, F1, λ1) as the ǫ-covering number of F1 in eq. (26), denote N (ǫ, F2, λ2) as the ǫ-covering
+number of F2 in eq. (27), and denote N (ǫ, R) as the ǫ-covering number of the interval [0, R]
+with respect to the Euclidean distance. Note that eq. (23) implies
+N v
+ǫ,h ≤N (ǫ/6, HKH
+m, Rg) · N (ǫ/6, HKm, Rh) · N (ǫ/(6Cφ), Rβ1) · N (ǫ/(6Cφ), Rβ2)
+
+16
+· N (ǫ/(6Rβ1), F1, λ1) · N (ǫ/(6Rβ2), F2, λ2).
+(28)
+Based on Corollary 4.1.13 in [67], we have the followings hold for N (ǫ/(6Cφ), Rβ1) and
+N (ǫ/(6Cφ), Rβ2), respectively
+N (ǫ/(6Cφ), Rβ1) ≤1 + 12CφRβ1/ǫ and N (ǫ/(6Cφ), Rβ2) ≤1 + 12CφRβ2/ǫ.
+(29)
+Moreover, as shown in Lemma D.2 and Lemma D.3 in [56], under the ﬁnite spectrum NTK
+assumption in Assumption 4, we have the followings hold
+log N (ǫ/6, HKH
+m, Rg) ≤C1 · D1 · [log(6Rg/ǫ) + C2],
+(30)
+log N (ǫ/6, HKm, Rh) ≤C3 · D2 · [log(6Rh/ǫ) + C4],
+(31)
+log N (ǫ/(6Rβ1), F1, λ1) ≤C5 · D2
+1 · [log(6Rβ1/ǫ) + C6],
+(32)
+log N (ǫ/(6Rβ2), F2, λ2) ≤C7 · D2
+2 · [log(6Rβ2/ǫ) + C8].
+(33)
+where Ci (i ∈{1, · · · , 8}) are absolute constants that do not rely on N, H or ǫ. Then, substituting
+eq. (29)-(33) into eq. (28), we have
+log N v
+ǫ,h ≤N (ǫ/6, HKH
+m, Rg) + N (ǫ/6, HKm, Rh) + N (ǫ/(6Cφ), Rβ1) + N (ǫ/(6Cφ), Rβ2)
++ N (ǫ/(6Rβ1), F1, λ1) + N (ǫ/(6Rβ2), F2, λ2)
+≤log(1 + 12CφRβ1/ǫ) + log(1 + 12CφRβ2/ǫ) + C1D1[log(6Rg/ǫ) + C2]
++ C3D2[log(6Rh/ǫ) + C4] + C5D2
+1[log(6Rβ1/ǫ) + C6] + C7D2
+2[log(6Rβ2/ǫ) + C8],
+(34)
+We next proceed to show that there exists an absolute constant Rβ1 > 0 such that eq. (18) holds.
+Substituting eq. (22) to eq. (18), we can obtain
+L.H.S of eq. (18) ≤H
+4a2
+2λ1
+d
++ 4CK1D1 log N + 10 log(NH2)
+1/2
+.
+If we let
+Rβ1 = Cβ1H
+p
+D1 log(NH2),
+(35)
+in which Cβ1 is a sufﬁciently large constant, then we have the following holds
+L.H.S of eq. (18) ≤Rβ1.
+Note that eq. (34) directly implies that
+log N v
+ǫ = max
+h∈[H]{log N v
+ǫ,h}
+≤log(1 + 12CφRβ1/ǫ) + log(1 + 12CφRβ2/ǫ) + C1D1[log(6Rg/ǫ) + C2]
++ C3D2[log(6Rh/ǫ) + C4] + C5D2
+1[log(6Rβ1/ǫ) + C6] + C7D2
+2[log(6Rβ2/ǫ) + C8]
+(i)
+≤C′
+1D2
+1 log(Rβ1/ǫ) + C′
+2D2
+2 log(Rβ2/ǫ) + C′
+3D1 log(H
+p
+D1/ǫ) + C′
+4D2 log(H
+p
+D2/ǫ)
+(ii)
+≤C′′
+1D2
+1 log(NH2p
+D1/ǫ) + C′
+2D2
+2 log(Rβ2/ǫ) + C′
+3D1 log(H
+p
+D1/ǫ)
++ C′
+4D2 log(H
+p
+D2/ǫ),
+(36)
+where in (i) we let C′
+1, C′
+2, C′
+3 and C′
+4 be sufﬁciently large absolute constants, in (ii) we use
+eq. (35) and let C′′
+1 be sufﬁciently large. Then, we proceed to show that there exists an absolute
+
+17
+constant Rβ2 > 0 such that eq. (19) holds. Using eq. (22) and eq. (36), the left hand side of
+eq. (19) can be bounded as follows
+L.H.S of eq. (19)
+≤H
+8A2
+2λ2
+d
++ 8CK2 · D2 · log N + 20 log(NH2) + 6Cǫ + 16 log N v
+ǫ
+1/2
+(i)
+≤HCβ2,1
+p
+D2 log(NH2) + HCβ2,2
+p
+log N vǫ + HCβ2,3
+p
+Cǫ
+≤HCβ2,1
+p
+D2 log(NH2) + HCβ2,2
+h
+D1
+q
+C′′
+1 log(NH2p
+D1/ǫ) + D2
+q
+C′
+2 log(Rβ2/ǫ)
++
+q
+C′
+3D1 log(H
+p
+D1/ǫ) +
+q
+C′
+4D2 log(H
+p
+D2/ǫ)
+i
++ HCβ2,3
+p
+Cǫ.
+where (i) follows from the fact that
+√
+a + b ≤√a+
+√
+b and Cβ2,1, Cβ2,2 and Cβ2,3 are sufﬁciently
+large constants. Clearly, if we let
+Rβ2 = Cβ2H max{D1, D2} log(NH2 max{D1, D2}/ǫ),
+(37)
+where Cβ2 is a sufﬁciently large absolute constant, then we have
+L.H.S of eq. (19) ≤Rβ2.
+(38)
+Finally, substituting the value of Rβ1 in eq. (35) and value of Rβ2 in eq. (37) into eq. (17) and
+letting Cǫ = max{D1, D2}2 (which implies ǫ = √λ2 max{D1, D2}H/(2NCφ)), we have
+SubOpt(bπ, s)
+≤
+ β1
+√Cσ
++ β2
+√Cς
+ 2
+√
+2HCφ
+√
+N
++ 4Hεb
+≤max{Rβ1, Rβ2}O
+ H
+√
+N
+
++ max{Rβ1H5/3, Rβ2H7/6}O
+N1/12(log m)1/4
+m1/12
+
++ O
+ 
+H23/6N5/3p
+log(N2H5m)
+m1/6
+!
+≤O
+H2 max{D1, D2}
+√
+N
+log
+NH2 max{D1, D2}
+ǫ
+
++ max
+n√
+H, max{D1, D2}
+o
+O
+H13/6N1/12(log m)1/4
+m1/12
+log
+ N2H2
++ O
+ 
+H23/6N5/3p
+log(N2H5m)
+m1/6
+!
+(i)
+≤O
+H2 max{D1, D2}
+√
+N
+log
+ 2CφN2H
+
++ max
+√
+H, max{D1, D2}, H5/3N19/12
+m1/12
+
+O
+H13/6N1/12(log m)1/4
+m1/12
+log
+ N2H5m
+
+,
+where (i) follows from the deﬁnition of ǫ and the fact that λ2 ≥1.
+
+18
+Algorithm 2 Linear Pessimistic Value Iteration with Reward Decomposition (PARTED)
+Input: Dataset D = {τi, r(τi)}N,H
+i,h=1
+Initialization: Set bVH+1 as zero function
+Obtain bRh and bΘ according to eq. (41)
+for h = H, H −1, ·, 1 do
+Obtain bPh bVh+1 and bwh according to eq. (43)
+Obtain Γh(·) according to eq. (46)
+bQh(·) = min{ bRh(·) + bPh bVh+1(·) −Γh(·), H −h + 1}+
+bπh(·|s) = argmaxπh⟨bQh(s, ·), πh(·|s)⟩
+bVh(·) = ⟨bQh(·, ·), bπh(·|·)⟩A
+end for
+APPENDIX C
+LINEAR MDP WITH TRAJECTORY-WISE REWARD
+In this section, we present the full details of our study on the ofﬂine RL in the linear MDP
+setting with trajectory-wise rewards.
+A. Linear MDP and Algorithm
+We deﬁne the linear MDP [64] as follows, where the transition kernel and expected reward
+function are linear in a feature map. We use X to represent the joint state-action space S × A
+and use x to represent a state action pair.
+Deﬁnition 2 (Linear MDP). We say an episodic MDP (S, A, P, r, H) is a linear MDP with a
+known feature map φ(·) : X →Rd if there exist an unknown vector w∗
+h(s) ∈Rd over S and an
+unknown vector θ∗
+h ∈Rd such that
+Ph(s′|s, a) = ⟨φ(s, a), w∗
+h(s′)⟩,
+Rh(s, a) = ⟨φ(s, a), θ∗
+h⟩,
+(39)
+for all (s, a, s′) ∈S × A × S at each step h ∈[H]. Here we assume ∥φ(x)∥2 ≤1 for all x ∈X
+and max{∥w∗
+h(S)∥2 , ∥θ∗
+h∥2} ≤
+√
+d at each step h ∈[H], where with an abuse of notation, we
+deﬁne ∥w∗
+h(S)∥2 =
+R
+S ∥w∗
+h(s)∥2 ds.
+We present our PARTED algorithm for linear MDPs with trajectory-wise rewards in Algo-
+rithm 2. Note that Algorithm 2 shares a structure similar to that of Algorithm 1. Speciﬁcally,
+we estimate each Rh(·) for all h ∈[H] using a linear function ⟨φ(s, a), θh⟩, where θh ∈Rd
+is a learnable parameter. We deﬁne the vector Θ = [θ⊤
+1 , · · · , θ⊤
+H] ∈RdH and the loss function
+Lr : RdH →R for reward learning as
+Lr(Θ) =
+X
+τ∈D
+" H
+X
+h=1
+⟨φ(xτ
+h), θh⟩−r(τ)
+#2
++ λ1 ·
+H
+X
+h=1
+∥θh −θ0∥2
+2 ,
+(40)
+where λ1 > 0 is a regularization parameter. We then deﬁne bRh(·) as
+bRh(·) = ⟨φ(·), bθh⟩,
+where
+bΘ = argmin
+Θ∈R2dmH Lr(Θ) and bΘ = [bθ⊤
+1 , · · · , bθ⊤
+H]⊤.
+(41)
+
+19
+Similarly, we also use linear function ⟨φ(s, a), wh⟩to estimate transition value functions
+{(Ph bVh+1)(·, ·)}h∈[H] for all h ∈[H], where wh ∈Rd is a learnable parameter. For each h ∈[H],
+we deﬁne the loss function Lh
+v(wh): Rd →R as
+Lh
+v(wh) =
+X
+τ∈D
+
+bVh+1(sτ
+h+1) −⟨φ(xτ
+h), wh⟩
+2
++ λ2 · ∥wh −w0∥2
+2 ,
+(42)
+where λ2 > 0 is a regularization parameter. We then deﬁne (bPh bVh+1)(·) : X →R as
+(bPh bVh+1)(·) = ⟨φ(·), bwh⟩,
+where
+bwh = argmin
+wh∈Rd Lh
+v(wh).
+(43)
+It remains to construct the penalty term Γh. We ﬁrst consider the penalty term that is used to
+offset the uncertainty raised from estimating the reward Rh(·) for each h ∈[H]. We deﬁne
+the vectors Φh(x) = [0⊤
+d , · · · , φ(x)⊤, · · · , 0⊤
+d ]⊤∈RdH and Φ(τ) = [φ(xτ
+1), · · · , φ(xτ
+H)] ∈RdH,
+where Φh(x) ∈RdH is a vector in which [Φh(x)]d(h−1)+1:dh = φ(x) and the rest entries are all
+zero. We deﬁne a matrix Σ(Θ) ∈RdH×dH as
+Σ = λ1 · IdH +
+X
+τ∈D
+Φ(τ)Φ(τ)⊤.
+The penalty term br,h of the estimated reward is then deﬁned as
+br,h(x) =
+
+Φh(x)⊤Σ−1Φh(x)
+1/2 ,
+∀x ∈X .
+(44)
+Next, we consider the penalty term that is used to offset the uncertainty raised from estimating
+the transition value function (Ph bVh+1)(·) for each h ∈[H]. We deﬁne a matrix Λh ∈Rd×d as
+Λh = λ2 · Id +
+X
+τ∈D
+φ(xτ
+h)φ(xτ
+h)⊤.
+The penality term bv,h of the estimated transition value function is then deﬁned as
+bv,h(x) =
+
+φ(x)⊤Λ−1
+h φ(x)⊤1/2 ,
+∀x ∈X .
+(45)
+Finally, the penalty term for the estimated Bellman operation bBh bVh+1(·) is obtained as
+Γh(x) = β1br,h(x) + β2bv,h(x),
+(46)
+where β1, β2 > 0 are constant factors.
+B. Main Result
+We consider the following dataset coverage assumption so that we can explicitly bound the
+suboptimality of Algorithm 2. Note that the following assumption has also been considered in
+[26].
+Assumption 5 (Well-Explored Dataset). Suppose the N trajectories in dataset D are independent
+and identically induced by a ﬁxed behaviour policy µ. There exist absolute constants Cσ > 0
+and Cς > 0 such that
+λmin(M(Θ0)) ≥Cσ
+and
+λmin(mh(w0)) ≥Cς
+∀h ∈[H],
+
+20
+where
+M = Eµ
+
+Φ(τ)Φ(τ)⊤
+and
+mh(w0) = Eµ
+
+φ(xτ
+h)φ(xτ
+h)⊤
+.
+We provide a formal statement of Theorem 2 as follows, which characterizes the suboptimality
+of Algorithm 2.
+Theorem 3 (Formal Statement of Theorem 2). Consider Algorithm 2. Let λ1 = λ2 = 1 and
+β1 = O(H
+p
+dH log(N/δ)) and β2 = O(dH2p
+log(dH3N5/2/δ)). Then, with probability at least
+1 −δ, we have
+SubOpt(bπ, s) ≤O
+ 
+dH3
+√
+N
+s
+log
+dH3N5/2
+δ
+!
+.
+C. Proof Flow of Theorem 2
+In this section, we present the main proof ﬂow of Theorem 2. Our main development is
+Lemma 3, the proof of which is presented in Section F.
+Recalling the suboptimality of bπ = {bπh}H
+h=1 in eq. (15), we have
+SubOpt(bπ, s) = −
+H
+X
+h=1
+Ebπ
+
+δh(sh, ah)
+s1 = s
+
++
+H
+X
+h=1
+Eπ∗
+δh(sh, ah)
+s1 = s
+
+,
+where δh(·) is the evaluation error deﬁned as
+δh(s, a) = (Bh bVh+1)(s, a) −bQh(s, a).
+To characterize the suboptimality SubOpt(bπ, s), we provide the following lemma to bound δh(·)
+in the linear MDP setting.
+Lemma
+3. Let
+λ1,
+λ2
+=
+1,
+and
+let
+β1
+=
+Cβ1H
+p
+dH log(N/δ)
+and
+β2
+=
+Cβ2dH2p
+log(dH3N5/2/δ), where Cβ1, Cβ2 are two absolute constants. Suppose Assumption 2
+holds. With probability at least 1 −δ/2, it holds for all h ∈[H] and (s, a) ∈S × A that
+0 ≤δh(x) ≤2 [β1 · br,h(x) + β2 · bv,h(x)] ,
+∀x ∈X ,
+∀h ∈[H].
+Proof. The main technical development here lies in handling additional challenges caused by
+the reward redistribution of trajectory-wise rewards, which are not present in linear MDPs with
+instantaneous rewards [26]. The detailed proof is provided in Section F.
+Applying Lemma 3 to eq. (15), we can obtain
+SubOpt(bπ, s) ≤2β1 ·
+H
+X
+h=1
+br,h(x) + 2β2 ·
+H
+X
+h=1
+bv,h(x).
+(47)
+Then, following steps similar to those in Section E, we have the followings hold with probability
+at least 1 −δ/2
+br,h(x) ≤C′
+√
+N
+and
+bv,h(x) ≤C′′
+√
+N
+,
+(48)
+
+21
+where C′ and C′′ are absolute constants dependent only on Cσ, Cς and log(1/δ). Then,
+substituting eq. (48) into eq. (47), we have the following holds with probability 1 −δ
+SubOpt(bπ, s) ≤2Cβ1H2p
+dH log(N/δ) · C′
+√
+N
++ 2Cβ2dH3
+q
+log(dH3N5/2/δ) · C′′
+√
+N
+≤O
+ 
+dH3
+√
+N
+s
+log
+dH3N5/2
+δ
+!
+,
+which completes the proof.
+APPENDIX D
+PROOF OF LEMMA 1
+Recall that in Section II-C we let (b0, w0) be the initial value of network parameters obtained
+via the symmetric initialization scheme, which makes f(·; w0) a zero function. We denote
+(bBh bVh+1)(·) =
+bRh(·) + (bPh bVh+1)(·) as the estimator of Bellman operator (Bh bVh+1)(·) =
+Rh(·) + (Ph bVh+1)(·). To prove Lemma 1, we show that (bBh bVh+1)(·) −β1br,h(·, bΘ) −β2bv,h(·, bw)
+is approximately a pessimistic estimator of (Bh bVh+1)(·) up to a function approximation error.
+We consider m to be sufﬁciently large such that m ≥NH2.
+A. Uncertainty of Estimated Reward bRh(·)
+In this step, we aim to bound the estimation error
+ bRh(·) −Rh(·)
+. Since bΘ is the global
+minimizer of the loss function Lr deﬁned in eq. (4), we have
+Lr(bΘ) =
+X
+τ∈D
+" H
+X
+h=1
+f(xτ
+h, bθh) −r(τ)
+#2
++ λ1 ·
+H
+X
+h=1
+bθh −θ0
+
+2
+2
+≤Lr(Θ0) =
+X
+τ∈D
+" H
+X
+h=1
+f(xτ
+h, θ0) −r(τ)
+#2
+(i)=
+X
+τ∈D
+[r(τ)]2 (ii)
+≤NH2,
+(49)
+where (i) follows from the fact that f(x, θ0) = 0 for all x ∈X and (ii) follows from the fact
+that r(τ) ≤H for any trajectory τ and we have total N trajectories in the ofﬂline sample set
+D. We deﬁne the vector Θ0 = [θ⊤
+0 , · · · , θ⊤
+0 ]⊤∈R2mdH. Note that eq. (49) implies
+bθh −θ0
+
+2
+2 ≤
+bΘ −Θ0
+
+2
+2 =
+H
+X
+h=1
+bθh −θ0
+
+2
+2 ≤NH2/λ1,
+∀h ∈[H].
+(50)
+Hence, each bθh belongs to the Euclidean ball Bθ = {θ ∈R2md : ∥θ −θ0∥2 ≤H
+p
+N/λ1}.
+Since the radius of Bθ does not depend on m, when m is sufﬁcient large it can be shown that
+f(·, θ) is close to its linearization at θ0, i.e.,
+f(·, θ) ≈⟨φ(·, θ0), θ −θ0⟩,
+∀θ ∈Bθ,
+
+22
+where φ(·, θ) = ∇θf(·, θ). Furthermore, according to Assumption 2, there exists a function
+ℓa1,a2 : Rd →Rd such that the mean of the true reward function Rh(·) = E[rh(·)] satisﬁes
+Rh(x) =
+Z
+Rd σ′(θ⊤x) · x⊤ℓr(θ)dp(θ),
+(51)
+where supθ ∥ℓr(θ)∥2 ≤a1, supθ(∥ℓr(θ)∥2 /p(θ)) ≤a2 and p is the density of the distribution
+N(0, Id/d). We then proceed to bound the difference between bRh(·) and Rh(·).
+Step I. In the ﬁrst step, we show that with high probability the mean of the true reward Rh(·)
+can be well-approximated by a linear function with the feature vector φ(·, θ0). Lemma 4 in
+Section G implies that that Rh(·) in eq. (51) can be well-approximated by a ﬁnite-width neural
+network, i.e., with probability at least 1 −N−2H−4 over the randomness of initialization θ0, for
+all h ∈[H], there exists a function eRh(·) : X →R satisfying
+sup
+x∈X
+ eRh(x) −Rh(x)
+ ≤2(Lσa2 + C2
+σa2
+2)
+p
+log(N2H5)
+√m
+,
+(52)
+where eRh(·) can be written as
+eRh(x) =
+1
+√m
+m
+X
+r=1
+σ′(θ⊤
+0,rx) · x⊤ℓr,
+where ∥ℓr∥2 ≤a2/
+√
+dm for all r ∈[m] and θ0 = [θ0,1, · · · , θ0,m] is generated via the symmetric
+initialization scheme. We next proceed to show that there exists a vector ˜θh ∈R2md such that
+eRh(·) = ⟨φ(·, θ0), ˜θh −θ0⟩. Let ˜θh = [˜θ⊤
+h,1, · · · .˜θ⊤
+h,2m]⊤, in which ˜θ⊤
+h,r = θ0,r + b0,r · ℓr/
+√
+2 for all
+r ∈{1, · · · , m} and ˜θ⊤
+h,r = θ0,r + b0,r · ℓr−m/
+√
+2 for all r ∈{m + 1, · · · , 2m}. Then, we have
+eRh(x) =
+1
+√
+2m
+m
+X
+r=1
+√
+2(b0,r)2 · σ′(θ⊤
+0,rx) · x⊤ℓr
+=
+1
+√
+2m
+m
+X
+r=1
+1
+√
+2(b0,r)2 · σ′(θ⊤
+0,rx) · x⊤ℓr +
+1
+√
+2m
+m
+X
+r=1
+1
+√
+2(b0,r)2 · σ′(θ⊤
+0,rx) · x⊤ℓr−m
+=
+1
+√
+2m
+2m
+X
+r=1
+b0,r · σ′(θ⊤
+0,rx) · x⊤(˜θh,r −θ0,r)
+= φ(x, θ0)⊤(˜θh −θ0).
+(53)
+Thus, the true mean reward Rh(·) is approximately linear with the feature φ(·, θ0). Since ˜θh,r −
+θ0,r = b0,r · ℓr/
+√
+2 or b0,r · ℓr−m/
+√
+2, we have
+˜θh −θ0
+
+2 ≤a2
+√
+2dm.
+Step II. In this step, we show that bRh(·) learned by neural network in Algorithm 1 can be
+well-approximated by its counterpart learned by a linear function with feature φ(·, θ0).
+Consider the following least-square loss function
+¯Lr(Θ) =
+X
+τ∈D
+" H
+X
+h=1
+⟨φ(xτ
+h, θ0), θh −θ0⟩−r(τ)
+#2
++ λ1 ·
+H
+X
+h=1
+∥θh −θ0∥2
+2
+
+23
+=
+X
+τ∈D
+[⟨Φ(τ, Θ0), Θ −Θ0⟩−r(τ)]2 + λ1 · ∥Θ −Θ0∥2
+2 .
+The global minimizer of ¯Lr(Θ) is deﬁned as
+Θ = argmin
+Θ∈R2dmH
+¯Lr(θ) and Θ = [¯θ⊤
+1 , · · · , ¯θ⊤
+H]⊤.
+(54)
+We deﬁne Rh(·) = ⟨φ(·, θ0), ¯θh −θ0⟩for all h ∈[H]. We then proceed to bound the term
+ bRh(x) −Rh(x)
+ as follows
+ bRh(x) −Rh(x)
+ =
+f(x, bθh) −⟨φ(x, θ0), ¯θh −θ0⟩
+
+=
+f(x, bθh) −⟨Φh(x, Θ0), Θ −Θ0⟩
+
+=
+f(x, bθh) −⟨Φh(x, Θ0), bΘ −Θ0⟩+ ⟨Φh(x, Θ0), bΘ −Θ⟩
+
+≤
+f(x, bθh) −⟨Φh(x, Θ0), bΘ −Θ0⟩
+ +
+⟨Φh(x, Θ0), bΘ −Θ⟩
+
+=
+f(x, bθh) −⟨φh(x, θ0), bθh −θ0⟩
+ +
+⟨Φh(x, Θ0), bΘ −Θ⟩
+
+≤
+f(x, bθh) −⟨φh(x, θ0), bθh −θ0⟩
+ + ∥Φh(x, Θ0)∥2
+bΘ −Θ
+
+2
+=
+f(x, bθh) −⟨φh(x, θ0), bθh −θ0⟩
+
+|
+{z
+}
+(i)
++ ∥φ(x, θ0)∥2
+bΘ −Θ
+
+2
+|
+{z
+}
+(ii)
+.
+According to Lemma 5 and the fact that
+bθh −θ0
+
+2 ≤H
+p
+N/λ1, we have the followings hold
+with probability at least 1 −N−2H−4
+(i) ≤O
+ 
+Cφ
+N2H4
+λ2
+1
+√m
+1/3 p
+log m
+!
+,
+(55)
+(ii) ≤Cφ
+bΘ −Θ
+
+2 .
+(56)
+We then proceed to bound the term
+bΘ −Θ
+
+2. Consider the minimization problem deﬁned in
+eq. (5) and eq. (54). By the ﬁrst order optimality condition, we have
+λ1
+
+bΘ −Θ0
+
+=
+X
+τ∈D
+ 
+r(τ) −
+H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+(57)
+λ1
+ Θ −Θ0
+
+=
+X
+τ∈D
+ r(τ) −⟨Φ(τ, Θ0), Θ −Θ0⟩
+
+Φ(τ, Θ0).
+(58)
+Note that eq. (58) implies
+Σ(Θ0)
+ Θ −Θ0
+
+=
+X
+τ∈D
+r(τ)Φ(τ, Θ0).
+(59)
+Adding the term P
+τ∈D⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) on both sides of eq. (57) yields
+Σ(Θ0)
+
+bΘ −Θ0
+
+=
+X
+τ∈D
+r(τ)Φ(τ, bΘ)
+
+24
++
+X
+τ∈D
+"
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+ H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+#
+.
+(60)
+Then, subtracting eq. (59) from eq. (60), we can obtain
+Σ(Θ0)(bΘ −Θ) =
+X
+τ∈D
+r(τ)
+
+Φ(τ, bΘ) −Φ(τ, Θ0)
+
++
+X
+τ∈D
+"
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+ H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+#
+,
+(61)
+which implies
+Σ(Θ0)(bΘ −Θ)
+
+2 ≤
+X
+τ∈D
+r(τ)
+v
+u
+u
+t
+H
+X
+h=1
+φ(xτ
+h, θ0) −φ(xτ
+h, bθh)
+
+2
+2
++
+X
+τ∈D
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+ H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+
+2
+. (62)
+To bound the term
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+PH
+h=1 f(xτ
+h, ˆθh)
+
+Φ(τ, bΘ)
+
+2, we proceed as
+follows
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+ H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+= ⟨Φ(τ, Θ0), bΘ −Θ0⟩(Φ(τ, Θ0) −Φ(τ, bΘ)) −
+ 
+⟨Φ(τ, Θ0), bΘ −Θ0⟩−
+H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+= ⟨Φ(τ, Θ0), bΘ −Θ0⟩(Φ(τ, Θ0) −Φ(τ, bΘ)) −
+" H
+X
+h=1
+
+⟨φ(xτ
+h, θ0), bθh −θ0
+h⟩−f(xτ
+h, ˆθh)
+#
+Φ(τ, bΘ),
+which implies
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+ H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+
+2
+≤∥Φ(τ, Θ0)∥2
+bΘ −Θ0
+
+2
+Φ(τ, Θ0) −Φ(τ, bΘ)
+
+2
++
+" H
+X
+h=1
+⟨φ(xτ
+h, θ0), bθh −θ0
+h⟩−f(xτ
+h, ˆθh)
+
+# Φ(τ, bΘ)
+
+2 ,
+=
+v
+u
+u
+t
+H
+X
+h=1
+∥φ(xτ
+h, θ0
+h)∥2
+2
+bΘ −Θ0
+
+2
+v
+u
+u
+t
+H
+X
+h=1
+φ(xτ
+h, θ0) −φ(xτ
+h, bθh)
+
+2
+2
++
+" H
+X
+h=1
+⟨φ(xτ
+h, θ0), bθh −θ0
+h⟩−f(xτ
+h, ˆθh)
+
+# v
+u
+u
+t
+H
+X
+h=1
+φ(xτ
+h, ˆθh)
+
+2
+2,
+(63)
+
+25
+where the last equality follows from the fact that ∥Φ(τ, Θ)∥2
+2 = PH
+h=1 ∥φ(xτ
+h, θh)∥2
+2 for any
+Θ ∈R2mdH. According to Lemma 5 and the fact that
+bθh −θ0
+
+2 ≤H
+p
+N/λ1, we have the
+followings hold with probability at least 1 −N−2H−4 for all h ∈[H] and τ ∈D
+∥φ(xτ
+h, θ0)∥2 ≤Cφ
+and
+φ(xτ
+h, ˆθh)
+
+2 ≤Cφ,
+(64)
+φ(xτ
+h, θ0) −φ(xτ
+h, bθh)
+
+2 ≤O
+
+Cφ
+ 
+H
+p
+N/λ1
+√m
+!1/3 p
+log m
+
+,
+(65)
+⟨φ(xτ
+h, θ0), bθh −θ0⟩−f(xτ
+h, ˆθh)
+ ≤O
+ 
+Cφ
+H4N2/λ2
+1
+√m
+1/3 p
+log m
+!
+.
+(66)
+Substituting eq. (64), eq. (65) and eq. (66) into eq. (63), we have
+⟨Φ(τ, Θ0), bΘ −Θ0⟩Φ(τ, Θ0) −
+ H
+X
+h=1
+f(xτ
+h, ˆθh)
+!
+Φ(τ, bΘ)
+
+2
+≤(H2p
+N/λ1)O
+
+C2
+φ
+ 
+H
+p
+N/λ1
+√m
+!1/3 p
+log m
+
++ O
+ 
+C2
+φH3/2
+H4N2/λ2
+1
+√m
+1/3 p
+log m
+!
+≤O
+ 
+C2
+φH17/6N2/3p
+log(m)
+m1/6λ2/3
+1
+!
+.
+(67)
+Then, substituting eq. (67) into eq. (62), we have the following holds with probability at least
+1 −N−2H−4
+Σ(Θ0)(bΘ −Θ)
+
+2
+≤NH ·
+√
+H · O
+
+Cφ
+ 
+H
+p
+N/λ1
+√m
+!1/3 p
+log m
+
++ N · O
+ 
+C2
+φH17/6N2/3p
+log(m)
+m1/6λ2/3
+1
+!
+≤O
+ 
+C2
+φH17/6N5/3p
+log(m)
+m1/6λ2/3
+1
+!
+,
+where we use the fact that r(τ) ≤H. We then proceed to bound the term
+bΘ −Θ0
+
+2 as follows
+bΘ −Θ
+
+2 =
+Σ−1(Θ0)Σ(Θ0)(bΘ −Θ)
+
+2
+≤
+Σ−1(Θ0)
+
+2
+Σ(Θ0)(bΘ −Θ)
+
+2
+≤λ−1
+1
+Σ(Θ0)(bΘ −Θ)
+
+2
+≤O
+ 
+C2
+φH17/6N5/3p
+log(m)
+m1/6λ5/3
+1
+!
+.
+(68)
+Substituting eq. (68) into eq. (56), we can bound (ii) as follows
+(ii) ≤O
+ 
+C3
+φH17/6N5/3p
+log(m)
+m1/6λ5/3
+1
+!
+.
+(69)
+
+26
+Taking summation of the upper bounds of (i) in eq. (55) and (ii) in eq. (69), we have
+ bRh(x) −Rh(x)
+ ≤(i) + (ii)
+≤O
+ 
+Cφ
+N2H4
+λ2
+1
+√m
+1/3 p
+log m
+!
++ O
+ 
+C3
+φH17/6N5/3p
+log(m)
+m1/6λ5/3
+1
+!
+≤O
+ 
+C3
+φH17/6N5/3p
+log(m)
+m1/6λ5/3
+1
+!
+.
+(70)
+Step III. In this step, we show that the bonus term br,h(·, bΘ) in Algorithm 1 can be well
+approximated by br,h(·, Θ0). According to the deﬁnition of br,h(·, Θ), we have
+br,h(x, bΘ) −br,h(x, Θ0)
+
+=
+
+h
+Φh(x, bΘ)⊤Σ−1(bΘ)Φh(x, bΘ)
+i1/2
+−
+
+Φh(x, Θ0)⊤Σ−1(Θ0)Φh(x, Θ0)
+1/2
+
+≤
+Φh(x, bΘ)⊤Σ−1(bΘ)Φh(x, bΘ) −Φh(x, Θ0)⊤Σ−1(Θ0)Φh(x, Θ0)
+
+1/2
+,
+(71)
+where the last inequality follows from the fact that
+√x −√y
+ ≤
+p
+|x −y|. We then proceed
+to bound the term
+Φh(x, bΘ)⊤Σ−1(bΘ)Φh(x, bΘ) −Φh(x, Θ0)⊤Σ−1(Θ0)Φh(x, Θ0)
+ as follows
+Φh(x, bΘ)⊤Σ−1(bΘ)Φh(x, bΘ) −Φh(x, Θ0)⊤Σ−1(Θ0)Φh(x, Θ0)
+
+=
+[Φh(x, bΘ) −Φh(x, Θ0)]⊤Σ−1(bΘ)Φh(x, bΘ)
+ +
+Φh(x, Θ0)⊤(Σ−1(bΘ) −Σ−1(Θ0))Φh(x, bΘ)
+
++
+Φh(x, Θ0)⊤Σ−1(Θ0)(Φh(x, bΘ) −Φh(x, Θ0))
+
+≤[Φh(x, bΘ) −Φh(x, Θ0)]⊤Σ−1(bΘ)Φh(x, bΘ) +
+Φh(x, Θ0)⊤(Σ−1(bΘ) −Σ−1(Θ0))Φh(x, bΘ)
+
++
+Φh(x, Θ0)⊤Σ−1(Θ0)(Φh(x, bΘ) −Φh(x, Θ0))
+
+≤
+Φh(x, bΘ) −Φh(x, Θ0)
+
+2
+Σ−1(bΘ)
+
+2
+Φh(x, bΘ)
+
+2
++ ∥Φh(x, Θ0)∥2
+Σ−1(bΘ) −Σ−1(Θ0)
+
+2
+Φh(x, bΘ)
+
+2
++ ∥Φh(x, Θ0)∥2
+Σ−1(Θ0)
+
+2
+Φh(x, bΘ) −Φh(x, Θ0)
+
+2
+=
+φ(x, bθh) −φ(x, θ0)
+
+2
+Σ−1(bΘ)
+
+2
+φ(x, bθh)
+
+2
++ ∥φ(x, θ0)∥2
+Σ−1(bΘ)(Σ(bΘ) −Σ(Θ0))Σ−1(Θ0)
+
+2
+φ(x, bθh)
+
+2
++ ∥φ(x, θ0)∥2
+Σ−1(Θ0)
+
+2
+φ(x, bθh) −φ(x, θ0)
+
+2
+≤
+φ(x, bθh) −φ(x, θ0)
+
+2
+Σ−1(bΘ)
+
+2
+φ(x, bθh)
+
+2
++ ∥φ(x, θ0)∥2
+Σ−1(bΘ)
+
+2
+Σ(bΘ) −Σ(Θ0)
+
+2
+Σ−1(Θ0)
+
+2
+φ(x, bθh)
+
+2
++ ∥φ(x, θ0)∥2
+Σ−1(Θ0)
+
+2
+φ(x, bθh) −φ(x, θ0)
+
+2
+
+27
+≤1
+λ1
+φ(x, bθh) −φ(x, θ0)
+
+2
+φ(x, bθh)
+
+2 + 1
+λ2
+1
+∥φ(x, θ0)∥2
+Σ(bΘ) −Σ(Θ0)
+
+2
+φ(x, bθh)
+
+2
++ 1
+λ1
+∥φ(x, θ0)∥2
+φ(x, bθh) −φ(x, θ0)
+
+2 ,
+(72)
+where the last inequality follows from the fact that ∥Σ(Θ)∥2 ≥λ1 for any Θ ∈R2mdH. For
+Σ(bΘ) −Σ(Θ0), we have
+Σ(bΘ) −Σ(Θ0) =
+X
+τ∈D
+h
+Φ(τ, bΘ)Φ(τ, bΘ)⊤−Φ(τ, Θ0)Φ(τ, Θ0)⊤i
+=
+X
+τ∈D
+h
+Φ(τ, bΘ)(Φ(τ, bΘ) −Φ(τ, Θ0))⊤+ (Φ(τ, bΘ) −Φ(τ, Θ0))Φ(τ, Θ0)⊤i
+,
+which implies
+Σ(bΘ) −Σ(Θ0)
+
+2
+≤
+X
+τ∈D
+hΦ(τ, bΘ)
+
+2
+Φ(τ, bΘ) −Φ(τ, Θ0)
+
+2 +
+Φ(τ, bΘ) −Φ(τ, Θ0)
+
+2 ∥Φ(τ, Θ0)∥2
+i
+.
+(73)
+By deﬁnition of Φ(τ, Θ), we have the followings hold for any Θ, eΘ ∈R2mdH
+Φ(τ, bΘ)
+
+2 =
+s X
+h∈[H]
+φ(xτ
+h, bθh)
+
+2
+2,
+(74)
+Φ(τ, bΘ) −Φ(τ, Θ0)
+
+2 =
+s X
+h∈[H]
+φ(xτ
+h, θh) −φ(xτ
+h, ˜θh)
+
+2
+2.
+(75)
+Applying Lemma 5 to eq. (74) and eq. (75), we have the followings hold with probability at
+least 1 −N−2H−4
+Φ(τ, bΘ)
+
+2 ≤Cφ
+√
+H,
+Φ(τ, bΘ) −Φ(τ, Θ0)
+
+2 ≤O
+ 
+CφH5/6N1/6√log m
+m1/6λ1/6
+1
+!
+.
+Substituting the above two inequalities into eq. (73) yields
+Σ(bΘ) −Σ(Θ0)
+
+2 ≤O
+ 
+C2
+φH4/3N1/6√log m
+m1/6λ1/6
+1
+!
+.
+(76)
+Finally, combining eq. (76) and eq. (181) and eq. (182) in Lemma 5, we can bound the right
+hand side of eq. (72) as
+Φh(x, bΘ)⊤Σ−1(bΘ)Φh(x, bΘ) −Φh(x, Θ)⊤Σ−1(Θ)Φh(x, Θ)
+
+≤1
+λ1
+φ(x, bθh) −φ(x, θ0)
+
+2
+φ(x, bθh)
+
+2 + 1
+λ2
+1
+∥φ(x, θ0)∥2
+Σ(bΘ) −Σ(Θ0)
+
+2
+φ(x, bθh)
+
+2
++ 1
+λ1
+∥φ(x, θ0)∥2
+φ(x, bθh) −φ(x, θ0)
+
+2
+
+28
+≤O
+ 
+C2
+φH1/3N1/6√log m
+m1/6λ7/6
+1
+!
++ O
+ 
+C4
+φH4/3N1/6√log m
+m1/6λ13/6
+1
+!
+= O
+ 
+C4
+φH4/3N1/6√log m
+m1/6λ13/6
+1
+!
+.
+(77)
+Substituting eq. (77) into eq. (71), we have the following holds with probability at least 1 −
+N−2H−4
+br,h(x, bΘ) −br,h(x, Θ0)
+
+≤
+Φh(x, bΘ)⊤Σ−1(bΘ)Φh(x, bΘ) −Φh(x, Θ0)⊤Σ−1(Θ0)Φh(x, Θ0)
+
+1/2
+≤O
+ 
+C2
+φH2/3N1/12(log m)1/4
+m1/12λ13/12
+1
+!
+.
+(78)
+Step IV. In Steps I and II, we show that the mean of the real reward Rh(·) can be well
+approximated by a linear function eRh(·) with feature φ(·, θ0) and our learned reward bRh(·) can
+be well approximated by a linear function Rh(·) with feature φ(·, θ0). In this step, we want to
+show that the reward estimation error
+ bRh(·) −Rh(·)
+ is approximately β1 · br.h(x, Θ0) with an
+approximately chosen β1.
+Recall that eRh(·) = ⟨φ(·, θ0), ˜θh−θ0⟩and Rh(·) = ⟨φ(·, θ0), ¯θh−θ0⟩. Considering the difference
+between Rh(·) and eRh(·), we have
+Rh(x) −eRh(x) = ⟨φ(x, θ0), ¯θh −˜θh⟩= ⟨Φh(x, Θ0), Θ −eΘ⟩,
+(79)
+where the last equality follows from the deﬁnition of Φh(·, Θ). By eq. (59), we have
+Θ −Θ0 = Σ(Θ0)−1 X
+τ∈D
+r(τ)Φ(τ, Θ0).
+(80)
+By the deﬁnition of Σ(Θ), we have
+eΘ −Θ0 = Σ(Θ0)−1
+"
+λ1
+
+eΘ −Θ0
+
++
+ X
+τ∈D
+Φ(τ, Θ0)Φ(τ, Θ0)⊤
+! 
+eΘ −Θ0
+#
+.
+(81)
+Subtracting eq. (81) from eq. (80), we have
+Θ −eΘ = −λ1Σ(Θ0)−1 
+eΘ −Θ0
+
++ Σ(Θ0)−1 X
+τ∈D
+Φ(τ, Θ0)
+h
+r(τ) −⟨Φ(τ, Θ0), eΘ −Θ0⟩
+i
+. (82)
+Taking inter product of both sides of eq. (82) with vector Φh(x, Θ0) and using the fact that
+R(τ) = P
+h∈[H] Rh(xτ
+h) and ⟨Φ(τ, Θ0), eΘ −Θ0⟩= P
+h∈[H]⟨φ(xτ
+h, θ0), ˜θh −θ0⟩, we have
+⟨Φh(x, Θ0), Θ −eΘ⟩
+= −λ1Φh(x, Θ0)⊤Σ(Θ0)−1/2Σ(Θ0)−1/2 
+eΘ −Θ0
+
++ Φh(x, Θ0)⊤Σ(Θ0)−1/2Σ(Θ0)−1/2
+ X
+τ∈D
+Φ(τ, Θ0) (r(τ) −R(τ))
+!
+
+29
++ Φh(x, Θ0)⊤Σ(Θ0)−1/2Σ(Θ0)−1/2
+
+X
+τ∈D
+Φ(τ, Θ0)
+
+X
+h∈[H]
+
+Rh(xτ
+h) −⟨φ(xτ
+h, θ0), ˜θh −θ0⟩
+
+
+
+
+.
+(83)
+Recall that eRh(xτ
+h) = ⟨φ(xτ
+h, θ0), ˜θh −θ0⟩, and eq. (83) implies that
+⟨Φh(x, Θ0), Θ −eΘ⟩
+
+≤
+p
+λ1
+Φh(x, Θ0)⊤Σ(Θ0)−1/2
+2
+eΘ −Θ0
+
+2
++
+Φh(x, Θ0)⊤Σ(Θ0)−1/2
+2
+
+X
+τ∈D
+Φ(τ, Θ0)ε(τ)
+
+Σ(Θ0)−1
++
+1
+√λ1
+Φh(x, Θ0)⊤Σ(Θ0)−1/2
+2
+
+X
+τ∈D
+∥Φ(τ, Θ0)∥2
+X
+h∈[H]
+Rh(xτ
+h) −eRh(xτ
+h)
+
+
+,
+(84)
+where we denote ǫ(τ) = r(τ) −R(τ) and use the fact that
+Σ(Θ)−1/2
+2 ≤1/√λ1 for any
+Θ ∈R2mdH. By the deﬁnition of eΘ in Step I, we have
+eΘ −Θ
+
+2 =
+s
+X
+h∈[H],r∈[m]
+˜θh,r −θ0
+h,r
+
+2
+2
+=
+s
+X
+h∈[H],r∈[m]
+∥ℓr∥2
+2
+≤r2
+p
+H/d.
+(85)
+By Lemma 5 and eq. (52), we have the followings hold with probability at least 1 −N−2H−4
+∥Φ(τ, Θ0)∥2 ≤Cφ
+√
+H,
+(86)
+Rh(xτ
+h) −eRh(xτ
+h)
+ ≤2(Lσa2 + C2
+σa2
+2)
+p
+log N2H5
+√m
+.
+(87)
+Substituting eq. (85), eq. (86) and eq. (87) into eq. (84) and using the fact that br,h(x, Θ0) =
+Φh(x, Θ0)⊤Σ(Θ0)−1/2
+2, we have
+⟨Φh(x, Θ0), Θ −eΘ⟩
+
+≤
+
+a2
+r
+λ1H
+d
++ 2(Lσa2 + C2
+σa2
+2)CφNH3/2√log HN
+√λ1m
++
+
+X
+τ∈D
+Φ(τ, Θ0)ε(τ)
+
+Σ(Θ0)−1
+
+br,h(x, Θ0).
+(88)
+Given that the events in eq. (86) and eq. (87) occur, applying eq. (199) in Lemma 8, we have
+the following holds with probability at least 1 −N−2H−4
+
+X
+τ∈D
+Φ(τ, Θ0)ε(τ)
+
+2
+Σ(Θ0)−1
+
+30
+≤H2 log det(I + Kr
+N/λ1) + H2N(λ1 −1) + 4H2 log(NH2),
+(89)
+where Kr
+N ∈RN×N is the Gram matrix deﬁned as
+Kr
+N = [KH(τi, τj)]i,j∈[N] ∈RN×N.
+Combining eq. (88) and eq. (89) and letting λ1 = 1 + N−1 and m be sufﬁciently large such that
+2(Lσa2 + C2
+σa2
+2)CφNH3/2√log HN
+√λ1m
+≤a2
+r
+λ1H
+d ,
+we have the following holds with probability at least 1 −N−2H−2
+⟨Φh(x, Θ0), Θ −eΘ⟩
+
+≤
+ 
+2a2
+r
+λ1H
+d
++
+s
+H2 log det
+
+I + Kr
+N
+λ1
+
++ H2 + 4H2 log(NH2)
+!
+br,h(x, Θ0)
+≤H
+4a2
+2λ1
+d
++ 2 log det
+
+I + Kr
+N
+λ1
+
++ 10 log(NH2)
+1/2
+|
+{z
+}
+β1
+br,h(x, Θ0),
+(90)
+where in the last inequality we use the fact that a + b ≤
+p
+2(a2 + b2). Substituting eq. (90) into
+eq. (79), we have the following holds with probability at least 1 −N−2H−4
+Rh(x) −eRh(x)
+ ≤β1 · br,h(x, Θ0),
+(91)
+where
+β1 = H
+4a2
+2λ1
+d
++ 2 log det
+
+I + Kr
+N
+λ1
+
++ 10 log(NH2)
+1/2
+.
+Next, we proceed to bound the reward estimation error
+Rh(x) −bRh(x)
+. By the triangle
+inequality, we have
+Rh(x) −bRh(x)
+ =
+Rh(x) −eRh(x) + eRh(x) −Rh(x) + Rh(x) −bRh(x)
+
+≤
+Rh(x) −eRh(x)
+ +
+ eRh(x) −Rh(x)
+ +
+Rh(x) −bRh(x)
+
+(i)
+≤2(Lσa2 + C2
+σa2
+2)
+p
+log(HN)
+√m
++ O
+ 
+C3
+φH17/6N5/3p
+log(m)
+m1/6λ5/3
+1
+!
++ β1 · br,h(x, Θ0)
+(ii)
+≤O
+ 
+H17/6N5/3p
+log(m)
+m1/6
+!
++ β1 · br,h(x, Θ0).
+(92)
+where (i) follows from eq. (52) and eq. (70) and (ii) follows from the fact that λ1 = 1 + 1/N
+and Lσ, Cσ, a2, Cφ = O(1).
+
+31
+B. Uncertainty of Estimated Transition Value Function (bPh bVh+1)(·)
+In this subsection, we aim to bound the estimation error of the transition value function
+(bPh bV )(·) −(Ph bV )(·)
+. For each h ∈[H], since bwh is the global minimizer of the loss function
+Lh
+v(wh) deﬁned in eq. (6), we have
+Lh
+v( bwh) =
+X
+τ∈D
+
+bVh+1(sτ
+h+1) −f(xτ
+h, bwh)
+2
++ λ2 · ∥bwh −w0∥2
+2
+≤Lh
+v( bw0) =
+X
+τ∈D
+
+bVh+1(sτ
+h+1) −f(xτ
+h, w0)
+2 (i)=
+X
+τ∈D
+
+bVh+1(sτ
+h+1)
+2 (ii)
+≤NH2,
+(93)
+where (i) follows from the fact that f(x, w0) = 0 for all x ∈X and (ii) follows from the fact
+that bVh(s) ≤H for any h ∈[H], s ∈S, and |D| = N. Note that eq. (93) implies
+∥bwh −w0∥2
+2 ≤NH2/λ2,
+∀h ∈[H].
+(94)
+Hence, each bwh belongs to the Euclidean ball Bw = {w ∈R2md : ∥w −w0∥2 ≤H
+p
+N/λ2},
+where λ2 does not depend on the network width m. Since the radius of Bw does not depend on
+m, when m is sufﬁcient large, it can be shown that f(·, w) is close to its linearization at w0, i.e.,
+f(·, w) ≈⟨φ(·, w0), w −w0⟩,
+∀w ∈Bθ,
+where φ(·, w) = ∇wf(·, w). Furthermore, according to Assumption 2, there exists a function
+ℓA1,A2 : Rd →Rd such that (Ph bVh+1)(·) satisﬁes
+(Ph bVh+1)(x) =
+Z
+Rd σ′(θ⊤x) · x⊤ℓv(w)dp(w),
+(95)
+where supw ∥ℓv(w)∥2 ≤A1, supw(∥ℓv(w)∥2 /p(w)) ≤A2 and p is the density of N(0, Id/d). We
+then proceed to bound the difference between (bPh bV )(·) and (Ph bV )(·).
+Step I. In the ﬁrst step, we show that the transition value function (Ph bVh+1)(·) can be well-
+approximated by a linear function with the feature vector φ(·, θ0). Lemma 4 in Section G implies
+that with probability at least 1−N−2H−4 over the randomness of initialization w0, for all h ∈[H],
+there exists a function (ePh bVh+1)(·) : X →R satisfying
+sup
+x∈X
+(ePh bVh+1)(x) −(Ph bVh+1)(x)
+ ≤2(LσA2 + C2
+σA2
+2)
+p
+log(N2H5)
+√m
+,
+(96)
+where (ePh bVh+1)(·) is a ﬁnite-width neural network which can be written as
+(ePh bVh+1)(x) =
+1
+√m
+m
+X
+r=1
+σ′(w⊤
+0,rx) · x⊤ℓv
+r,
+where ∥ℓv
+r∥2 ≤A2/
+√
+dm for all r ∈[m] and w0 = [w0,1, · · · , w0,m] is generated via the symmetric
+initialization scheme. Following steps similar to those in eq. (53), we can show that there exists
+a vector ˜wh ∈R2md such that
+(ePh bVh+1)(·) = ⟨φ(·, w0), ˜wh −w0⟩,
+
+32
+where ˜wh = [ ˜w⊤
+h,1, · · · . ˜w⊤
+h,2m]⊤, in which ˜w⊤
+h,r = w0,r + b0,r · ℓv
+r/
+√
+2 for all r ∈{1, · · · , m} and
+˜w⊤
+h,r = w0,r+b0,r·ℓv
+r−m/
+√
+2 for all r ∈{m+1, · · · , 2m}. Moreover, since ˜wh,r−w0,r = b0,r·ℓv
+r/
+√
+2
+or b0,r · ℓv
+r−m/
+√
+2, we have
+∥˜wh −w0∥2 ≤A2
+√
+2dm.
+Step II. In the second step, we show that with high probability, the estimation of the transition
+value function (bPh bVh+1)(·) in Algorithm 1 can be well-approximated by its counterpart learned
+with a linear function with the feature φ(·, θ0).
+Consider the following least-square loss function
+¯Lh
+v(wh) =
+X
+τ∈D
+
+bVh+1(sτ
+h+1) −⟨φ(xτ
+h, w0), wh −w0⟩
+2
++ λ2 · ∥wh −w0∥2
+2 .
+(97)
+The global minimizer of ¯Lh
+v(wh) is deﬁned as
+wh = argmin
+w∈R2dm
+¯Lh
+v(w).
+(98)
+We deﬁne (Ph bVh+1)(·) = ⟨φ(·, w0), wh −w0⟩for all h ∈[H]. Then, in a manner similar to the
+construction of bQh(·) in Algorithm 1, we combine Rh(·) in eq. (54), br,h(·, Θ0), Ph bVh+1(·) and
+bv,h(·, w0) to construct Qh(·) : X →R as
+Qh(·) = min{Rh(·) + (Ph bVh+1)(·) −β1 · br,h(·, Θ0) −β2 · bv,h(·, w0), H}+.
+(99)
+Moreover, we deﬁne the estimated optimal state value function as
+V h(·) = max
+a∈A Qh(·, a).
+(100)
+We then proceed to bound the estimation error
+(bPh bVh+1)(x) −Ph bVh+1)(x)
+ as follows
+(bPh bVh+1)(x) −Ph bVh+1)(x)
+ = |f(x, bwh) −⟨φ(x, w0), wh −w0⟩|
+= |f(x, bwh) −⟨φ(x, w0), bwh −w0⟩−⟨φ(·, w0), bwh −wh⟩|
+≤|f(x, bwh) −⟨φ(x, w0), bwh −w0⟩| + |⟨φ(·, w0), bwh −wh⟩|
+≤|f(x, bwh) −⟨φ(·, w0), bwh −w0⟩|
+|
+{z
+}
+(i)
++ ∥φ(x, w0)∥2 ∥bwh −wh∥2
+|
+{z
+}
+(ii)
+.
+We then bound the term (i) and term (ii) in the above inequality. According to Lemma 5 and
+the fact that ∥bwh −w0∥2 ≤H
+p
+N/λ2, we have the followings hold with probability at least
+1 −N−2H−4
+(i) ≤O
+ 
+Cφ
+N2H4
+λ2
+2
+√m
+1/3 p
+log m
+!
+,
+(101)
+(ii) ≤Cφ ∥bwh −wh∥2 .
+(102)
+We then proceed to bound ∥bwh −wh∥2. Consider the minimization problem deﬁned in eq. (5)
+and eq. (54). By the ﬁrst order optimality condition, we have
+λ2 ( bwh −w0) =
+X
+τ∈D
+
+bVh+1(sτ
+h+1) −f(xτ
+h, bwh)
+
+φ(xτ
+h, bwh)
+(103)
+
+33
+λ2 (wh −w0) =
+X
+τ∈D
+
+bVh+1(sτ
+h+1) −⟨φ(xτ
+h, w0), wh −w0⟩
+
+φ(xτ
+h, w0).
+(104)
+Note that eq. (104) implies
+Λh(w0) (wh −w0) =
+X
+τ∈D
+bVh+1(sτ
+h+1)φ(xτ
+h, w0).
+(105)
+Adding the term P
+τ∈D⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) on both sides of eq. (103) yields
+Λh(w0) ( bwh −w0) =
+X
+τ∈D
+bVh+1(sτ
+h+1)φ(xτ
+h, bwh)
++
+X
+τ∈D
+[⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)] .
+(106)
+Then, by subtracting eq. (105) from eq. (106), we have
+Λh(w0)( bwh −wh) =
+X
+τ∈D
+bVh+1(sτ
+h+1) (φ(xτ
+h, bwh) −φ(xτ
+h, w0))
++
+X
+τ∈D
+[⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)] ,
+(107)
+which implies
+∥Λh(w0)( bwh −wh)∥2 =
+X
+τ∈D
+bVh+1(sτ
+h+1) ∥φ(xτ
+h, bwh) −φ(xτ
+h, w0)∥2
++
+X
+τ∈D
+∥⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)∥2 . (108)
+To bound the term ∥⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)∥2, we proceed as
+follows
+⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)
+= ⟨φ(xτ
+h, w0), bwh −w0⟩(φ(xτ
+h, w0) −φ(xτ
+h, bwh)) −(⟨φ(xτ
+h, w0), bwh −w0⟩−f(xτ
+h, bwh))φ(xτ
+h, bwh)
+which implies
+∥⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)∥2
+≤∥φ(xτ
+h, w0)∥2 ∥bwh −w0∥2 ∥φ(xτ
+h, w0) −φ(xτ
+h, bwh)∥2
++ |⟨φ(xτ
+h, w0), bwh −w0⟩−f(xτ
+h, bwh)| ∥φ(xτ
+h, bwh)∥2 .
+(109)
+According to Lemma 5 and the fact that ∥bwh −w0∥2 ≤H
+p
+N/λ2, we have the followings hold
+for all h ∈[H] and τ ∈D with probability at least 1 −N−2H−4
+∥φ(xτ
+h, w0)∥2 ≤Cφ
+and
+∥φ(xτ
+h, bwh)∥2 ≤Cφ,
+(110)
+∥φ(xτ
+h, w0) −φ(xτ
+h, bwh)∥2 ≤O
+
+Cφ
+ 
+H
+p
+N/λ2
+√m
+!1/3 p
+log m
+
+,
+(111)
+|⟨φ(xτ
+h, w0), bwh −w0⟩−f(xτ
+h, bwh)| ≤O
+ 
+Cφ
+H4N2/λ2
+2
+√m
+1/3 p
+log m
+!
+.
+(112)
+
+34
+Substituting eq. (110), eq. (111) and eq. (112) into eq. (109), we can obtain
+∥⟨φ(xτ
+h, w0), bwh −w0⟩φ(xτ
+h, w0) −f(xτ
+h, bwh)φ(xτ
+h, bwh)∥2
+≤(H
+p
+N/λ2)O
+
+C2
+φ
+ 
+H
+p
+N/λ2
+√m
+!1/3 p
+log m
+
++ O
+ 
+C2
+φ
+H4N2/λ2
+2
+√m
+1/3 p
+log m
+!
+≤O
+ 
+C2
+φH4/3N2/3p
+log(m)
+m1/6λ2/3
+2
+!
+.
+(113)
+Substituting eq. (113) into eq. (108), we have the following holds with probability at least
+1 −N−2H−4
+∥Λh(w0)( bwh −wh)∥2
+≤NH · O
+
+Cφ
+ 
+H
+p
+N/λ2
+√m
+!1/3 p
+log m
+
++ N · O
+ 
+C2
+φH4/3N2/3p
+log(m)
+m1/6λ2/3
+2
+!
+≤O
+ 
+C2
+φH4/3N5/3p
+log(m)
+m1/6λ2/3
+2
+!
+(114)
+where we use the fact that bVh+1(s) ≤H for any s ∈S. We then proceed to bound ∥bwh −wh∥2
+as follows
+∥bwh −wh∥2 =
+Λ−1(w0)Λ(w0)( bwh −wh)
+
+2
+≤
+Λ−1(w0)
+
+2 ∥Λ(w0)( bwh −wh)∥2
+≤1
+λ2
+· O
+ 
+C2
+φH4/3N5/3p
+log(m)
+m1/6λ2/3
+2
+!
+≤O
+ 
+C2
+φH4/3N5/3p
+log(m)
+m1/6λ5/3
+2
+!
+.
+(115)
+Substituting eq. (115) into eq. (102) yields
+(ii) ≤O
+ 
+C3
+φH4/3N5/3p
+log(m)
+m1/6λ5/3
+2
+!
+.
+(116)
+Taking summation of the upper bounds of (i) in eq. (101) and (ii) in eq. (116), respectively, we
+have the following holds for all x ∈X with probability at least 1 −N−2H−4
+(bPh bVh+1)(x) −Ph bVh+1)(x)
+ ≤(i) + (ii)
+≤O
+ 
+Cφ
+N2H4
+λ2
+2
+√m
+1/3 p
+log m
+!
++ O
+ 
+C3
+φH4/3N5/3p
+log(m)
+m1/6λ5/3
+2
+!
+≤O
+ 
+C3
+φH4/3N5/3p
+log(m)
+m1/6λ5/3
+2
+!
+.
+(117)
+
+35
+Step III. In this step, we show that the bonus term bv,h(·, bwh) in Algorithm 1 can be well
+approximated by bv,h(·, w0). By the deﬁnition of bv,h(·, w), we have
+|bv,h(x, bwh) −bv,h(x, w0)|
+=
+
+
+φh(x, bwh)⊤Λ−1( bwh)φh(x, bwh)
+1/2 −
+
+φh(x, w0)⊤Λ−1(w0)φh(x, w0)
+1/2
+≤
+φh(x, bwh)⊤Λ−1( bwh)φh(x, bwh) −φh(x, w0)⊤Λ−1(w0)φh(x, w0)
+1/2 ,
+(118)
+where the last inequality follows from the fact that
+√x −√y
+ ≤
+p
+|x −y|. Following steps
+similar to those in eq. (72), we can obtain
+φh(x, bwh)⊤Λ−1( bwh)φh(x, bwh) −φh(x, w0)⊤Λ−1(w0)φh(x, w0)
+
+≤∥φ(x, bwh) −φ(x, w0)∥2
+Λ−1( bwh)
+
+2 ∥φ(x, bwh)∥2
++ ∥φ(x, w0)∥2
+Λ−1( bwh)
+
+2 ∥Λ( bwh) −Λ(w0)∥2
+Λ−1(w0)
+
+2 ∥φ(x, bwh)∥2
++ ∥φ(x, w0)∥2
+Λ−1(w0)
+
+2 ∥φ(x, bwh) −φ(x, w0)∥2
+≤1
+λ2
+∥φ(x, bwh) −φ(x, w0)∥2 ∥φ(x, bwh)∥2 + 1
+λ2
+2
+∥φ(x, w0)∥2 ∥Λ( bwh) −Λ(w0)∥2 ∥φ(x, bwh)∥2
++ 1
+λ2
+∥φ(x, w0)∥2 ∥φ(x, bwh) −φ(x, w0)∥2 ,
+(119)
+where the last inequality follows from the fact that ∥Λ(w)∥2 ≥λ2 for any w ∈R2md. For
+Λ( bw) −Λ(w0), by following steps similar to those in eq. (73), we can obtain
+∥Λ( bwh) −Λ(w0)∥2
+≤
+X
+τ∈D
+[∥φ(xτ
+h, bwh)∥2 ∥φ(xτ
+h, bwh) −φ(xτ
+h, w0)∥2 + ∥φ(xτ
+h, bwh) −φ(xτ
+h, w0)∥2 ∥φ(xτ
+h, w0)∥2] .
+(120)
+Applying Lemma 5 to eq. (120), we have the followings hold with probability at least 1−N−2H−4
+∥φ(xτ
+h, bwh)∥2 ≤Cφ,
+∥φ(xτ
+h, bwh) −φ(xτ
+h, w0)∥2 ≤O
+ 
+CφH1/3N1/6√log m
+m1/6λ1/6
+2
+!
+.
+Substituting the above two inequalities into eq. (73) yields
+∥Λ( bwh) −Λ(w0)∥2 ≤O
+ 
+C2
+φH1/3N1/6√log m
+m1/6λ1/6
+2
+!
+.
+(121)
+Finally, combining eq. (121) and eq. (181) and eq. (182) in Lemma 5, the right hand side of
+eq. (119) can be bounded by
+φh(x, bwh)⊤Λ−1( bwh)φh(x, bwh) −φh(x, w0)⊤Λ−1(w0)φh(x, w0)
+
+≤1
+λ2
+∥φ(x, bwh) −φ(x, w0)∥2 ∥φ(x, bwh)∥2 + 1
+λ2
+2
+∥φ(x, w0)∥2 ∥Λ( bwh) −Λ(w0)∥2 ∥φ(x, bwh)∥2
++ 1
+λ2
+∥φ(x, w0)∥2 ∥φ(x, bwh) −φ(x, w0)∥2
+
+36
+≤O
+ 
+C2
+φH1/3N1/6√log m
+m1/6λ7/6
+2
+!
++ O
+ 
+C4
+φH1/3N1/6√log m
+m1/6λ13/6
+2
+!
+.
+By eq. (118), we have the following holds with probability at least 1 −N−2H−4
+|bv,h(x, bwh) −bv,h(x, w0)|
+≤
+φh(x, bwh)⊤Λ−1( bwh)φh(x, bwh) −φh(x, w0)⊤Λ−1(w0)φh(x, w0)
+1/2
+≤O
+ 
+C2
+φH1/6N1/12(log m)1/4
+m1/12λ13/12
+2
+!
+.
+(122)
+Step IV. In Steps I and II, we show that (Ph bVh+1)(·) can be well approximated by a linear
+function (ePh bVh+1)(·) with the feature φ(·, θ0), and (bPh bVh+1)(·) can be well approximated by
+a linear function (Ph bVh+1)(·) with the feature φ(·, θ0). In this step, we want to show that
+the difference between (Ph bVh+1)(·) and (bPh bVh+1)(·) is approximately β2 · bv.h(x, Θ0) with an
+approximately chosen β2.
+Recall that (ePh bVh+1)(·) = ⟨φ(·, w0), ˜wh−w0⟩and (Ph bVh+1)(·) = ⟨φ(·, w0), ¯wh−w0⟩. Consider
+the difference between (Ph bVh+1)(·) and (ePh bVh+1)(·). We have
+(Ph bVh+1)(x) −(ePh bVh+1)(x) = ⟨φ(x, w0), ¯wh −˜wh⟩,
+(123)
+By eq. (104), we have
+w −w0 = Λ(w0)−1 X
+τ∈D
+bVh+1(sτ
+h+1)φ(xτ
+h, w0).
+(124)
+By the deﬁnition of Λ(w), we have
+ew −w0 = Λ(w0)−1
+"
+λ2 ( ew −w0) +
+ X
+τ∈D
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤
+!
+( ew −w0)
+#
+.
+(125)
+Subtracting eq. (125) from eq. (124), we have
+w −ew = −λ2Λ(w0)−1 ( ew −w0) + Λ(w0)−1 X
+τ∈D
+φ(xτ
+h, w0)
+h
+bVh+1(sτ
+h+1) −⟨φ(xτ
+h, w0), ew −w0⟩
+i
+.
+(126)
+Taking inter product of both sides of eq. (126) with vector φ(xτ
+h, w0) and using the fact that
+(ePh bVh+1)(sτ
+h+1) = ⟨φ(xτ
+h, w0), ˜wh −w0⟩, we have
+⟨φh(xτ
+h, w0), w −ew⟩
+= −λ2φh(xτ
+h, w0)⊤Λ(w0)−1/2Λ(w0)−1/2 ( ew −w0)
++ φh(xτ
+h, w0)⊤Λ(w0)−1/2Λ(w0)−1/2
+ X
+τ∈D
+φ(xτ
+h, w0)
+
+bVh+1(sτ
+h+1) −(Ph bVh+1)(xτ
+h)
+!
++ φh(x, w0)⊤Λ(w0)−1/2Λ(w0)−1/2
+ X
+τ∈D
+φ(xτ
+h, w0)
+
+(Ph bVh+1)(sτ
+h+1) −⟨φ(xτ
+h, w0), ˜wh −w0⟩
+!
+= −λ2φh(xτ
+h, w0)⊤Λ(w0)−1/2Λ(w0)−1/2 ( ew −w0)
+
+37
++ φh(xτ
+h, w0)⊤Λ(w0)−1/2Λ(w0)−1/2
+ X
+τ∈D
+φ(xτ
+h, w0)
+ V h+1(sτ
+h+1) −(PhV h+1)(xτ
+h)
+
+!
++ φh(xτ
+h, w0)⊤Λ(w0)−1/2Λ(w0)−1/2
+ X
+τ∈D
+φ(xτ
+h, w0)
+ ∆Vh+1(sτ
+h+1) −(Ph∆Vh+1)(xτ
+h)
+
+!
++ φh(x, w0)⊤Λ(w0)−1/2Λ(w0)−1/2
+ X
+τ∈D
+φ(xτ
+h, w0)
+
+(Ph bVh+1)(xτ
+h) −(ePh bVh+1)(xτ
+h)
+!
+,
+(127)
+where in the last equality we denote ∆Vh(s) := bVh(s) −V h(s). By the deﬁnition of bVh(·) in
+Algorithm 1 and V h(·) in eq. (100), we have
+bVh(x) −V h(x)
+
+≤sup
+x∈X
+ bQh(x) −Qh(x)
+
+≤
+f(x, bθh) −⟨φ(x, θ0), ¯θh −θ0⟩
+ + |f(x, bwh) −⟨φ(x, w0), wh −w0⟩|
++ β1
+br,h(x, bΘ) −br,h(x, Θ0)
+ + β2 |bv,h(x, bw) −bv,h(x, w0)|
+(i)
+≤O
+ 
+Cφ
+H4N2/λ2
+1
+√m
+1/3 p
+log m
+!
++ O
+ 
+Cφ
+H4N2/λ2
+2
+√m
+1/3 p
+log m
+!
++ β1 · O
+ 
+C2
+φN1/12(log m)1/4
+m1/12λ13/12
+1
+!
++ β2 · O
+ 
+C2
+φH1/6N1/12(log m)1/4
+m1/12λ13/12
+2
+!
+(ii)
+≤O
+ 
+Cφ
+H4N2
+√m
+1/3 p
+log m
+!
++ max{H2/3β1, H1/6β2} · O
+ 
+C2
+φN1/12(log m)1/4
+m1/12
+!
+,
+(128)
+where (i) follows from eq. (183) in Lemma 5, eq. (78) and eq. (122), and (ii) follows from the
+fact that λ1, λ2 > 1. Denoting
+εv = O
+ 
+Cφ
+H4N2
+√m
+1/3 p
+log m
+!
++ max{H2/3β1, H1/6β2} · O
+ 
+C2
+φN1/12(log m)1/4
+m1/12
+!
+,
+we then have the following holds for all h ∈[H] and s ∈S
+|∆Vh(s)| ≤εv.
+Equation (127) together with eq. (128) imply
+|⟨φh(xτ
+h, w0), w −ew⟩|
+≤
+p
+λ2
+φh(xτ
+h, w0)⊤Λ(w0)−1/2
+2 ∥ew −w0∥2
++
+φh(xτ
+h, w0)⊤Λ(w0)−1/2
+2
+
+X
+τ∈D
+φ(xτ
+h, w0)εv(xτ
+h)
+
+Λ(w0)−1
+
+38
++ 2εv
+√λ2
+φh(xτ
+h, w0)⊤Λ(w0)−1/2
+2
+X
+τ∈D
+∥φ(xτ
+h, w0)∥2
++
+1
+√λ2
+φh(xτ
+h, w0)⊤Λ(w0)−1/2
+2
+ X
+τ∈D
+∥φ(xτ
+h, w0)∥2
+(Ph bVh+1)(xτ
+h) −(ePh bVh+1)(xτ
+h)
+
+!
+,
+(129)
+where we denote εv(xτ
+h) := V h+1(sτ
+h+1) −(PhV h+1)(xτ
+h) and use the fact that
+Λ(w)−1/2
+2 ≤
+1/√λ2 for any w ∈R2md. By the deﬁnition of ew in Step I, we have
+∥ew −w0∥2 = ∥ℓv∥2 ≤A2
+p
+H/d.
+(130)
+By Lemma 5 and eq. (52), we have the followings hold with probability at least 1 −N−2H−4
+over the randomness of initialization w0
+∥φ(xτ
+h, w0)∥2 ≤Cφ,
+(131)
+(Ph bVh+1)(xτ
+h) −(ePh bVh+1)(xτ
+h)
+ ≤2(LσA2 + C2
+σA2
+2)
+p
+log N2H5
+√m
+.
+(132)
+Substituting eq. (130), eq. (131) and eq. (132) into eq. (129) and using the fact that
+bv,h(x, w0) =
+φh(x, w0)⊤Λ(w0)−1/2
+2, we have
+|⟨φh(xτ
+h, w0), w −ew⟩| ≤
+ 
+A2
+r
+λ2H
+d
++ 2(LσA2 + C2
+σA2
+2)CφNH3/2√log HN
+√λ2m
++
+
+X
+τ∈D
+φ(xτ
+h, w0)εv(xτ
+h)
+
+Λ(w0)−1
+!
+bv,h(xτ
+h, w0).
+(133)
+Given that the events in eq. (131) and eq. (132) occur, applying eq. (198) in Lemma 8, we have
+the following holds with probability at least 1 −N−2H−4
+
+X
+τ∈D
+φ(xτ
+h, w0)εv(xτ
+h)
+
+2
+Λ(w0)−1
+≤2H2 log det(I + Kv
+N,h/λ2) + 2H2N(λ2 −1) + 4H2 log(N v
+ǫ,h/δ) + 8N2C2
+φǫ2/λ2,
+(134)
+where Kv
+N,h ∈RN×N is the Gram matrix deﬁned as
+Kv
+N,h = [K(xτi
+h , x
+τj
+h )]i,j∈[N] ∈RN×N,
+and N v
+ǫ,h is the cardinality of the following function class
+Vh(x, Rθ, Rw, Rβ1, Rβ2, λ1, λ2) = {max
+a∈A {Qh(s, a)} : S →[0, H]
+with ∥θ∥2 ≤Rθ, ∥w∥2 ≤Rw, β1 ∈[0, Rβ1], β2 ∈[0, Rβ2], ∥Σ∥2 ≥λ1, ∥Λ∥2 ≥λ2},
+where Rθ = H
+p
+N/λ1, Rw = H
+p
+N/λ2 and
+Qh(x) = min{⟨φ(x, θ0), θ −θ0⟩+ ⟨φ(x, w0), w −w0⟩
+−β1 ·
+p
+Φh(x, θ0)⊤Σ−1Φh(x, θ0) −β2 ·
+p
+φ(x, w0)⊤Λ−1φ(x, w0), H}+.
+
+39
+Combining eq. (133) and eq. (134), deﬁning N v
+ǫ = maxh∈[H]{N v
+ǫ,h} and letting
+ǫ =
+p
+λ2CǫH/(2NCφ) where Cǫ ≥1
+and
+λ2 = 1 + N−1,
+(135)
+and m be sufﬁciently large such that
+2(LσA2 + C2
+σA2
+2)CφNH3/2√log HN
+√λ2m
+≤A2
+r
+λ2H
+d ,
+we have the following holds with probability at least 1 −N−2H−4
+|⟨φh(xτ
+h, w0), w −ew⟩|
+≤
+ 
+2A2
+r
+λ2H
+d
++
+s
+2H2 log det
+
+I +
+Kv
+N,h
+λ2
+
++ 3CǫH2 + 8H2 log(NH2N vǫ )
+!
+bv,h(x, w0)
+≤H
+8A2
+2λ2
+d
++ 4 max
+h∈[H]
+
+log det
+
+I + Kv
+N,h
+λ2
+
++ 6Cǫ + 16 log(NH2N v
+ǫ )
+1/2
+|
+{z
+}
+β2
+bv,h(x, w0),
+(136)
+where in the last inequality we use the fact that a + b ≤
+p
+2(a2 + b2). Substituting eq. (136)
+into eq. (123), we conclude that the following holds with probability at least 1 −N−2H−4
+(Ph bVh+1)(x) −(ePh bVh+1)(x)
+ ≤β2 · bv,h(x, w0),
+(137)
+where
+β2 = H
+8A2
+2λ2
+d
++ 4 max
+h∈[H]
+
+log det
+
+I + Kv
+N,h
+λ2
+
++ 22 log(NH2N v
+ǫ )
+1/2
+.
+Next, we proceed to bound the term
+(Ph bVh+1)(x) −(bPh bVh+1)(x)
+. By the triangle inequality,
+we have
+(Ph bVh+1)(x) −(bPh bVh+1)(x)
+
+=
+(Ph bVh+1)(x) −(ePh bVh+1)(x) + (ePh bVh+1)(x) −(Ph bVh+1)(x) + (Ph bVh+1)(x) −(bPh bVh+1)(x)
+
+≤
+(Ph bVh+1)(x) −(ePh bVh+1)(x)
+ +
+(ePh bVh+1)(x) −(Ph bVh+1)(x)
+ +
+(Ph bVh+1)(x) −(bPh bVh+1)(x)
+
+(i)
+≤2(LσA2 + C2
+σA2
+2)
+p
+log(N2H5)
+√m
++ β2 · bv,h(x, w0) + O
+ 
+C3
+φH4/3N5/3p
+log(m)
+m1/6λ5/3
+2
+!
+(ii)
+≤O
+ 
+H4/3N5/3p
+log(N2H5m)
+m1/6
+!
++ β2 · bv,h(x, w0),
+(138)
+where (i) follows from eq. (96), eq. (117) and eq. (137) and (ii) follows from the fact that
+λ2 = 1 + 1/N and Lσ, Cσ, A2, Cφ = O(1).
+
+40
+C. Upper and Lower Bounds on Evaluate Error δh(·)
+By deﬁnition, we have the following holds with probability 1 −2N−2H−4
+(bBh bVh+1)(x) −(Bh bVh+1)(x)
+
+=
+ bRh(x) + (bPh bVh+1)(x) −Rh(x) −(Ph bVh+1)(x)
+
+≤
+ bRh(x) −Rh(x)
+ +
+(bPh bVh+1)(x) −(Ph bVh+1)(x)
+
+(i)
+≤β1 · br,h(x, Θ0) + β2 · bv,h(x, w0) + O
+ 
+H4/3N5/3p
+log(N2H5m)
+m1/6
+!
++ O
+ 
+H17/6N5/3p
+log(m)
+m1/6
+!
+≤β1 · br,h(x, Θ0) + β2 · bv,h(x, w0) + O
+ 
+H17/6N5/3p
+log(N2H5m)
+m1/6
+!
+,
+(139)
+where (i) follows from eq. (92) and eq. (139). Moreover, by the triangle inequality, eq. (78) and
+eq. (122), we have the following holds with probability 1 −2N−2H−4
+β1 · br,h(x, Θ0) + β2 · bv,h(x, w0)
+≤β1 · br,h(x, bΘ) + β2 · bv,h(x, bw) + β1 ·
+br,h(x, bΘ) −br,h(x, Θ0)
+
++ β2 · |br,h(x, bw) −br,h(x, w0)|
+≤β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh)
++ β1 · O
+ 
+C2
+φH2/3N1/12(log m)1/4
+m1/12λ13/12
+1
+!
++ β2 · O
+ 
+C2
+φH1/6N1/12(log m)1/4
+m1/12λ13/12
+2
+!
+(i)
+≤β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + max{β1H2/3, β2H1/6}O
+N1/12(log m)1/4
+m1/12
+
+,
+(140)
+where (i) follows from the fact that λ1 = λ2 = 1 + 1/N and Cφ = O(1). Substituting eq. (140)
+into eq. (139), we can obtain
+(bBh bVh+1)(x) −(Bh bVh+1)(x)
+
+≤β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh)
++ max{β1H2/3, β2H1/6}O
+N1/12(log m)1/4
+m1/12
+
++ O
+ 
+H17/6N5/3p
+log(N2H5m)
+m1/6
+!
+.
+Denoting
+εb = max{β1H2/3, β2H1/6}O
+N1/12(log m)1/4
+m1/12
+
++ O
+ 
+H17/6N5/3p
+log(N2H5m)
+m1/6
+!
+,
+we have
+(bBh bVh+1)(x) −(Bh bVh+1)(x)
+ ≤β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb.
+(141)
+
+41
+Up to this point, we characterize the uncertainty of (bBh bVh+1)(·). Next, we proceed to bound the
+suboptimality of Algorithm 1. Recalling the construction of bQh(x) in Algorithm 1, we have
+bQh(·) = min{(bBh bVh+1)(·) −β1 · br,h(·, bΘ) −β2 · bv,h(·, bwh), H}+.
+If (bBh bVh+1)(x) < β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh), we have
+bQh(·) = 0.
+Note that bVh+1(·) is nonnegative. Recalling the deﬁnition of δh(x) in eq. (13), we have
+δh(x) = (Bh bVh+1)(x) −bQh(x) = (Bh bVh+1)(x) > 0.
+Otherwise, if (bBh bVh+1)(x) > β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh), we have
+bQh(x) = min{(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh), H}+
+≤(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh),
+which implies that
+δh(x) ≥(Bh bVh+1)(x) −
+h
+(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh)
+i
+=
+h
+(Bh bVh+1)(x) −(bBh bVh+1)(x)
+i
++ β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh).
+Note that eq. (141) implies the followings hold with probability 1 −2N−2H−4
+(Bh bVh+1)(x) −(bBh bVh+1)(x) ≥−β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh) −εb.
+(142)
+(Bh bVh+1)(x) −(bBh bVh+1)(x) ≤β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb.
+(143)
+As a result, we have the following holds with probability 1 −2N−2H−4
+δh(x) ≥−εb.
+(144)
+It remains to establish the upper bound of δh(x). Considering the event in eq. (143) occurs,
+we have
+(bBh bVh+1)(·) −β1 · br,h(·, bΘ) −β2 · bv,h(·, bwh)
+≤
+h
+(Bh bVh+1)(x) + β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb
+i
+−β1 · br,h(·, bΘ) −β2 · bv,h(·, bwh)
+= (Bh bVh+1)(x) + εb ≤H + εb,
+where the last inequality follows from the fact that Rh(x) ≤1 and bVh+1(s) ≤H for all x ∈X
+and s ∈S. Hence, we have
+bQh(x) = min{(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh), H}+
+≥min{(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh) −εb, H}+
+= max{(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh) −εb, 0}
+≥(bBh bVh+1)(x) −β1 · br,h(x, bΘ) −β2 · bv,h(x, bwh) −εb,
+(145)
+which by deﬁnition of δh(x) implies
+δh(x) = (Bh bVh+1)(x) −bQh(x)
+
+42
+≤(Bh bVh+1)(x) −(bBh bVh+1)(x) + β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb
+≤2
+h
+β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb
+i
+,
+(146)
+where the last inequality follows from eq. (143). Combining eq. (144) and eq. (146), with
+probability 1 −2N−2H−4, we have
+−εb ≤δh(x) ≤2
+h
+β1 · br,h(x, bΘ) + β2 · bv,h(x, bwh) + εb
+i
+,
+∀x ∈X ,
+∀h ∈[H],
+which completes the proof.
+APPENDIX E
+PROOF OF LEMMA 2
+For PH
+h=1 br,h(x, bΘ), we have the following holds with probability 1 −N−2H−4
+H
+X
+h=1
+br,h(x, bΘ) ≤
+H
+X
+h=1
+br,h(x, Θ0) +
+H
+X
+h=1
+br,h(x, bΘ) −br,h(x, Θ0)
+
+(i)
+≤
+H
+X
+h=1
+br,h(x, Θ0) + O
+H5/3N1/12(log m)1/4
+m1/12
+
+,
+(147)
+where (i) follows from eq. (78). We next proceed to bound the term PH
+h=1 br,h(x, Θ0). Recall
+that in Assumption 3 we deﬁne M(Θ0) = Eµ
+
+Φ(τ, Θ0)Φ(τ, Θ0)⊤
+. For all τ ∈D, we deﬁne
+the following random matrix c
+M(Θ0)
+c
+M(Θ0) =
+X
+τ∈D
+Aτ(Θ0),
+where
+Aτ(Θ0) = Φ(τ, Θ0)Φ(τ, Θ0)⊤−M(Θ0).
+(148)
+Note that eq. (64) implies ∥Φ(τ, Θ0)∥2 ≤Cφ
+√
+H. By Jensen’s inequality, we have
+M(Θ0)
+
+2 ≤Eµ
+Φ(τ, Θ0)Φ(τ, Θ0)⊤
+2
+
+≤C2
+φH.
+(149)
+For any vector v ∈R2mdH with ∥v∥2 = 1, we have
+∥Aτ(Θ0)v∥2 ≤
+Φ(τ, Θ0)Φ(τ, Θ0)⊤v
+
+2 +
+M(Θ0)v
+
+2
+≤
+Φ(τ, Θ0)Φ(τ, Θ0)⊤
+2 ∥v∥2 +
+M(Θ0)
+
+2 ∥v∥2
+≤2C2
+φH ∥v∥2 = 2C2
+φH,
+which implies
+∥Aτ(Θ0)∥2 ≤2C2
+φH and
+Aτ(Θ0)Aτ(Θ0)⊤
+2 ≤∥Aτ(Θ0)∥2
+Aτ(Θ0)⊤
+2 ≤4C4
+φH2.
+(150)
+Since {Aτ(Θ0)}τ∈D are i.i.d. and E[Aτ(Θ0)] = 0 for all τ, we have
+Eµ[c
+M(Θ0)c
+M(Θ0)⊤]
+
+2 =
+
+X
+τ∈D
+Eµ
+
+Aτ(Θ0)Aτ(Θ0)⊤
+
+2
+= N ·
+Eµ
+
+Aτ1(Θ0)Aτ1(Θ0)⊤
+2
+(i)
+≤N · Eµ
+Aτ1(Θ0)Aτ1(Θ0)⊤
+2
+
+
+43
+≤4C4
+φH2N,
+where (i) follows from Jensen’s inequality. Similarly, we can also obtain
+Eµ[c
+M(Θ0)⊤c
+M(Θ0)]
+
+2 ≤4C4
+φH2N.
+Applying Lemma 10 to c
+M(Θ0), for any ﬁxed h ∈[H] and any ξ1 > 0, we have
+P
+c
+M(Θ0)
+
+2 ≥ξ1
+
+≤4mdH · exp
+ 
+−
+ξ2
+1/2
+4C4
+φH2N + 2C2
+φH/3 · ξ1
+!
+.
+For any δ1 ∈(0, 1), let
+ξ1 = C2
+φH
+s
+10N log
+4mdH
+δ1
+
+and
+N ≥40
+9 log
+4mdH
+δ1
+
+.
+Then, we have
+P
+c
+M(Θ0)
+
+2 ≥ξ1
+
+≤4mdH · exp
+ 
+−
+ξ2
+1/2
+4C4
+φH2N + 2C2
+φH/3 · ξ1
+!
+≤4mdH · exp
+ 
+−
+ξ2
+1
+10C4
+φH2N
+!
+= δ1,
+which implies that the following holds with probability at least 1 −δ1 taken with respect to the
+randomness of D
+c
+M(Θ0)/N
+
+2 =
+
+1
+N
+X
+τ∈D
+Φ(τ, Θ0)Φ(τ, Θ0)⊤−M(Θ0)
+
+2
+≤C2
+φH
+s
+10
+N log
+4mdH
+δ1
+
+.
+(151)
+By the deﬁnition of Σ(Θ0), we have
+c
+M(Θ0) = (Σ(Θ0) −λ1 · I2mdH) −N · M(Θ0).
+(152)
+By Assumption 3, there exists an absolute constant Cσ > 0 such that λmin(M(Θ0)) ≥Cσ, which
+implies that
+M(Θ0)−1
+2 ≤1/Cσ. Letting N be sufﬁciently large such that
+N ≥max
+40C4
+φH2
+C2σ
+, 40
+9
+
+log
+4mdH
+δ1
+
+and combining eq. (151) and eq. (152), we have
+λmin(Σ(Θ0)/N) = λmin(M(Θ0) + c
+M(Θ0)/N + λ1/N · I2mdH)
+≥λmin(M(Θ0)) −
+c
+M(Θ0)/N
+
+2
+≥Cσ −C2
+φH
+s
+10
+N log
+4mdH
+δ
+
+≥Cσ/2.
+
+44
+Hence, the following holds with probability 1 −δ1 with respect to randomness of D
+Σ(Θ0)−1
+2 ≤(N · λmin(Σ(Θ0)/N))−1 ≤
+2
+NCσ
+,
+which implies the following holds for all x ∈X and h ∈[H]
+br,h(x, Θ0) =
+p
+Φh(x, Θ0)⊤Σ−1(Θ0)Φh(x, Θ0)
+≤∥Φh(x, Θ0)∥2 ·
+Σ−1(Θ0)
+1/2
+2
+≤
+√
+2Cφ
+√Cσ
+√
+N
+,
+(153)
+where we use the fact that ∥Φh(x, Θ0)∥2 = ∥φ(xτ
+h, θ0)∥2 ≤Cφ. Substituting eq. (153) into
+eq. (147), we have
+H
+X
+h=1
+br,h(x, bΘ) ≤
+√
+2HCφ
+√Cσ
+√
+N
++ O
+H5/3N1/12(log m)1/4
+m1/12
+
+.
+(154)
+Next, we proceed to bound the term PH
+h=1 bv,h(x, bwh). According to eq. (122), we have the
+following holds with probability at least 1 −N−2H−4
+H
+X
+h=1
+bv,h(x, bwh) ≤
+H
+X
+h=1
+bv,h(x, w0) +
+H
+X
+h=1
+|bv,h(x, bwh) −bv,h(x, w0)|
+(i)
+≤
+H
+X
+h=1
+bv,h(x, w0) + O
+H7/6N1/12(log m)1/4
+m1/12
+
+.
+(155)
+We then proceed to bound the summation of the penalty terms PH
+h=1 bv,h(x, w0). Recall that
+in Assumption 3 we deﬁne mh(w0) = Eµ
+
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤
+. For all h ∈[H] and τ ∈D,
+we deﬁne the following random matrix bm(w0)
+bmh(w0) =
+X
+τ∈D
+Bτ
+h(w0),
+where
+Bτ
+h(w0) = φ(xτ
+h, w0)φ(xτ
+h, w0)⊤−mh(w0).
+(156)
+Note that eq. (64) implies ∥φ(xτ
+h, w0)∥2 ≤Cφ. By Jensen’s inequality, we have
+∥mh(w0)∥2 ≤Eµ
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤
+2
+
+≤C2
+φ.
+(157)
+For any vector v ∈R2md with ∥v∥2 = 1, we have
+∥Bτ
+h(w0)v∥2 ≤
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤v
+
+2 + ∥mh(w0)v∥2
+≤
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤
+2 ∥v∥2 + ∥mh(w0)∥2 ∥v∥2
+≤2C2
+φ ∥v∥2 = 2C2
+φ,
+which implies
+∥Bτ
+h(w0)∥2 ≤2C2
+φ and
+Bτ
+h(w0)Bτ
+h(w0)⊤
+2 ≤∥Bτ
+h(w0)∥2
+Bτ
+h(w0)⊤
+2 ≤4C4
+φ.
+(158)
+Since {Bτ
+h(w0)}τ∈D are i.i.d. and E[Bτ
+h(w0)] = 0 for all τ, we have
+Eµ[mh(w0)mh(w0)⊤]
+
+2 =
+
+X
+τ∈D
+Eµ
+
+Bτ
+h(w0)Bτ
+h(w0)⊤
+
+2
+
+45
+= N ·
+Eµ
+
+Bτ1
+h (w0)Bτ1
+h (w0)⊤
+2
+(i)
+≤N · Eµ
+Bτ1
+h (w0)Bτ1
+h (w0)⊤
+2
+
+≤4C4
+φN,
+where (i) follows from Jensen’s inequality. Similarly, we can also obtain
+Eµ[mh(w0)⊤mh(w0)]
+
+2 ≤4C4
+φN.
+Applying Lemma 10 to bmh(w0), for any ﬁxed h ∈[H] and any ξ2 > 0, we have
+P (∥bmh(w0)∥2 ≥ξ2) ≤4md · exp
+ 
+−
+ξ2
+2/2
+4C4
+φN + 2C2
+φ/3 · ξ2
+!
+.
+For any δ2 ∈(0, 1), let
+ξ2 = C2
+φ
+s
+10N log
+4mdH
+δ2
+
+and
+N ≥40
+9 log
+4mdH
+δ2
+
+.
+Then, we have
+P (∥bmh(w0)∥2 ≥ξ2) ≤4md · exp
+ 
+−
+ξ2
+2/2
+4C4
+φN + 2C2
+φ/3 · ξ2
+!
+≤4md · exp
+ 
+−
+ξ2
+2
+10C4
+φN
+!
+= δ2
+H ,
+which implies that we have the following holds with probability at least 1 −δ2/H taken with
+respect to the randomness of D
+∥bmh(w0)/N∥2 =
+
+1
+N
+X
+τ∈D
+φ(xτ
+h, w0)φ(xτ
+h, w0)⊤−mh(w0)
+
+2
+≤C2
+φ
+s
+10
+N log
+4mdH
+δ2
+
+.
+(159)
+By the deﬁnition of Λh(w0), we have
+bmh(w0) = (Λh(w0) −λ2 · I2md) −N · mh(w0).
+(160)
+By Assumption 3, there exists an absolute constant Cς > 0 such that λmin(mh(Θ0)) ≥Cς, which
+implies that ∥m(w0)−1∥2 ≤1/Cς. Letting N be sufﬁciently large such that
+N ≥max
+40C4
+φ
+C2ς
+, 40
+9
+
+log
+4mdH
+δ2
+
+and combining eq. (159) and eq. (160), we have
+λmin(Λh(w0)/N) = λmin(m(w0) + bm(w0)/N + λ1/N · I2md)
+≥λmin(m(w0)) −∥bm(w0)/N∥2
+
+46
+≥Cς −C2
+φH
+s
+10
+N log
+4mdH
+δ2
+
+≥Cς/2.
+Hence, the following holds with probability 1 −δ2/H with respect to randomness of D
+Λh(w0)−1
+2 ≤(N · λmin(Λh(w0)/N))−1 ≤
+2
+NCς
+.
+(161)
+Taking union bound of eq. (161) over [H], we have the following holds for all x ∈X and
+h ∈[H] with probability 1 −δ2
+bv,h(x, w0) =
+q
+φh(x, w0)⊤Λ−1
+h (w0)φh(x, w0)
+≤∥φh(x, w0)∥2 ·
+Λh(w0)−11/2
+2
+≤
+√
+2Cφ
+√Cς
+√
+N
+,
+(162)
+where we use the fact that ∥φ(xτ
+h, θ0)∥2 ≤Cφ. Substituting eq. (162) into eq. (155), we have
+H
+X
+h=1
+bv,h(x, bw) ≤
+√
+2HCφ
+√Cς
+√
+N
++ O
+H7/6N1/12(log m)1/4
+m1/12
+
+.
+(163)
+Finally, letting δ1 = N−2H−4/2 and δ2 = N−2H−4/2 and combining eq. (154) and eq. (163),
+we have the following holds with probability 1 −N−2H−4
+β1 ·
+H
+X
+h=1
+br,h(x, bΘ) + β2 ·
+H
+X
+h=1
+bv,h(x, bw)
+≤
+ β1
+√Cσ
++ β2
+√Cς
+ √
+2HCφ
+√
+N
++ max{β1H5/3, β2H7/6} · O
+N1/12(log m)1/4
+m1/12
+
+,
+which completes the proof.
+APPENDIX F
+PROOF OF LEMMA 3
+Similarly to the proof of Lemma 1, we ﬁrst bound the uncertainty of the estimated reward bRh(·)
+in eq. (41) and then bound the uncertainty of the estimated transition value function (bPh bVh+1)(·)
+in eq. (43).
+A. Uncertainty of Estimated Reward bRh(·)
+Following steps similar to those in the proof of Lemma B.1 in [26], we can obtain
+∥Θ∗∥2 ≤H
+√
+dH
+and
+bΘ
+
+2 ≤H
+p
+dHN/λ1.
+(164)
+
+47
+For simplicity, we denote r(τ) = P
+h∈[H] r(xτ
+h), R(τ) = P
+h∈[H] R(xτ
+h) and ε(τ) = R(τ) −r(τ).
+Consider the estimation error Rh(·) −bRh(·). We have
+Rh(x) −bRh(x)
+= ⟨φ(x), θ∗
+h −bθh⟩
+= ⟨Φh(x), Θ∗−bΘ⟩
+= ⟨Φh(x), Θ∗⟩−Φh(x)⊤Σ−1
+ X
+τ∈D
+Φ(τ)r(τ)
+!
+= ⟨Φh(x), Θ∗⟩−Φh(x)⊤Σ−1
+ X
+τ∈D
+Φ(τ)Φ(τ)⊤Θ∗
+!
++ Φh(x)⊤Σ−1
+ X
+τ∈D
+Φ(τ)ε(τ)
+!
+= ⟨Φh(x), Θ∗⟩−Φh(x)⊤Σ−1 (Σ −λ1 · IdH) Θ∗+ Φh(x)⊤Σ−1
+ X
+τ∈D
+Φ(τ)ε(τ)
+!
+= −λ1 · Φh(x)⊤Σ−1Θ∗+ Φh(x)⊤Σ−1
+ X
+τ∈D
+Φ(τ)ε(τ)
+!
+.
+(165)
+Applying the triangle inequality to eq. (165), we have
+Rh(x) −bRh(x)
+ ≤λ1 ·
+Φh(x)⊤Σ−1Θ∗
+|
+{z
+}
+(i)
++
+Φh(x)⊤Σ−1
+ X
+τ∈D
+Φ(τ)ε(τ)
+!
+|
+{z
+}
+(ii)
+.
+(166)
+We then proceed to bound (i) and (ii) separately. For (i), we have
+(i) = λ1 ·
+Φh(x)⊤Σ−1/2Σ−1/2Θ∗ ≤λ1 ∥Φh(x)∥Σ−1 ∥Θ∗∥Σ−1
+(i.1)
+≤H
+p
+dHλ1 ∥Φh(x)∥Σ−1 ,
+(167)
+where (i.1) follows from eq. (164) and the following inequality
+∥Θ∗∥Σ−1 =
+√
+Θ∗⊤Σ−1Θ∗≤
+Σ−11/2
+2
+∥Θ∗∥2 ≤H
+p
+dH/λ1.
+For (ii), we have
+(ii) =
+Φh(x)⊤Σ−1/2Σ−1/2
+ X
+τ∈D
+Φ(τ)ε(τ)
+! ≤
+
+X
+τ∈D
+Φ(τ)ε(τ)
+
+Σ−1
+|
+{z
+}
+(iii)
+· ∥Φh(x)∥Σ−1 .
+(168)
+Following steps similar to those in eq. (90) and Lemma B.2 in [26], we have the following holds
+with probability at least 1 −δ
+(iii) ≤H ·
+p
+2 log(1/δ) + dH · log(1 + N/λ1),
+which implies
+(ii) ≤H
+p
+2 log(1/δ) + dH · log(1 + N/λ1) · ∥Φh(x)∥Σ−1 .
+(169)
+
+48
+Recalling that br,h(x) = ∥Φh(x)∥Σ−1 and substituting eq. (169) and eq. (167) into eq. (166), we
+can obtain
+Rh(x) −bRh(x)
+ ≤Rβ1 · br,h(x),
+(170)
+where Rβ1 is an absolute constant satisfying
+Rβ1 ≥H
+p
+dHλ1 +
+p
+2 log(1/δ) + dH · log(1 + N/λ1)
+
+.
+Letting λ1 = 1 and Cβ1 > 0 be a sufﬁciently large constant, we can verify that Rβ1 =
+Cβ1H
+p
+dH log(N/δ) satisﬁes the above inequality.
+B. Uncertainty of Estimated Transition Value Function (bPh bVh+1)(·)
+Following steps similar to those in the proof of Lemma B.1 in [26], we can obtain
+∥w∗∥2 ≤H
+√
+d
+and
+∥bw∥2 ≤H
+p
+dN/λ2.
+(171)
+Consider the estimation error (Ph bVh+1)(·) −(bPh bVh+1)(·). For simplicity, we deﬁne εv(x) =
+(Ph bVh+1)(x) −(bPh bVh+1)(x) for all x ∈X . Following steps similar to those in eq. (165), we can
+obtain
+(Ph bVh+1)(x) −(bPh bVh+1)(x)
+≤−λ2 · φ(x)⊤Λ−1
+h w∗
+h + φ(x)⊤Λ−1
+h
+ X
+τ∈D
+φ(xτ
+h)εv(xτ
+h)
+!
+.
+(172)
+Applying the triangle inequality to eq. (172), we have
+(Ph bVh+1)(x) −(bPh bVh+1)(x)
+
+≤λ2 ·
+φ(x)⊤Λ−1
+h w∗
+h
+
+|
+{z
+}
+(i)
++
+φ(x)⊤Λ−1
+h
+ X
+τ∈D
+φ(xτ
+h)εv(xτ
+h)
+!
+|
+{z
+}
+(ii)
+.
+(173)
+Following steps similar to those in eq. (166), we can obtain
+(i) ≤H
+p
+dλ2 ∥φ(x)∥Λ−1
+h .
+(174)
+For (ii), we have
+(ii) =
+φ(x)⊤Λ−1/2
+h
+Λ−1/2
+h
+ X
+τ∈D
+φ(xτ
+h)εv(xτ
+h)
+! ≤
+
+X
+τ∈D
+φ(xτ
+h)εv(xτ
+h)
+
+Λ−1
+h
+|
+{z
+}
+(iii)
+∥φ(x)∥Λ−1
+h .
+(175)
+We then proceed to upper bound the term (iii). Following steps similar to those in eq. (134)
+and Lemma B.2 in [26], we have the following holds with probability at least 1 −δ
+(iii) ≤2H ·
+q
+log(H · N v
+ǫ,h/δ) + d · log(1 + N/λ2) + 8ǫ2N/λ2 · ∥φ(x)∥Λ−1
+h ,
+
+49
+≤Rβ2 ∥φ(x)∥Λ−1
+h
+(176)
+where Rβ2 is an absolute constant satisfying
+Rβ2 ≥2H ·
+q
+log(H · N v
+ǫ,h/δ) + d · log(1 + N/λ2) + 8ǫ2N2/λ2,
+(177)
+and N v
+ǫ,h is the cardinality of the following function class
+Vh(x, Rθ, Rw, Rβ1, Rβ2, λ1, λ2) = {max
+a∈A {Qh(s, a)} : S →[0, H]
+with ∥Θ∥2 ≤Rθ, ∥w∥2 ≤Rw, β1 ∈[0, Rβ1], β2 ∈[0, Rβ2], ∥Σ∥2 ≥λ1, ∥Λ∥2 ≥λ2},
+where Rθ = H
+p
+dHN/λ1, Rw = H
+p
+dN/λ2 and
+Qh(x) = min{⟨Φh(x), Θ⟩+ ⟨φ(x), w⟩
+−β1 ·
+p
+Φh(x)⊤Σ−1Φh(x) −β2 ·
+p
+φ(x)⊤Λ−1φ(x), H −h + 1}+.
+Then, following steps similar to those in Section B, we have
+max
+a∈A {Qh(s, a, θ, w, β1, β2, Σ, Λ)} −max
+a∈A {Qh(s, a, θ′, w′, β′
+1, β′
+2, Σ′, Λ′)}
+
+≤max
+a∈A |⟨Φh(x), Θ −Θ′⟩| + max
+a∈A |⟨φ(x), w −w′⟩| +
+1
+√λ1
+|β1 −β′
+1| +
+1
+√λ2
+|β2 −β′
+2|
++ Rβ1 max
+a∈A |∥Φh(x)∥Σ−1 −∥Φh(x)∥Σ′−1| + Rβ2 max
+a∈A |∥φ(x)∥Λ−1 −∥φ(x)∥Λ′−1|
+(i)
+≤∥Θ −Θ′∥2 + ∥w −w′∥2 + |β1 −β′
+1| + |β2 −β′
+2|
++ Rβ1
+q
+∥Σ−1 −Σ′−1∥F + Rβ2
+q
+∥Λ−1 −Λ′−1∥F,
+(178)
+where (i) follows from the fact that ∥φ(x)∥2 ≤1 and λ1, λ2 ≥1. Following arguments similar
+to those used to obtain eq. (34) and applying Lemma 8.6 in [66], we have
+log N v
+ǫ,h
+(i)
+≤N (ǫ/6, RdH, Rθ) + N (ǫ/6, Rd, Rw) + N (ǫ/6, Rβ1) + N (ǫ/6, Rβ2)
++ N (ǫ2/(36R2
+β1), F,
+√
+dH/λ1) + N (ǫ2/(36R2
+β2), F,
+√
+d/λ2)
+(ii)
+≤dH log(1 + 12Rθ/ǫ) + d log(1 + 12Rw/ǫ) + log(1 + 12Rβ1/ǫ) + log(1 + 12Rβ2/ǫ)
++ d2H2 log(1 + 36R2
+β1
+√
+dH/ǫ2) + d2 log(1 + 36R2
+β2
+√
+d/ǫ2)
+(iii)
+≤dH log(1 + 12H
+√
+dHN/ǫ) + d log(1 + 12H
+√
+dN/ǫ)
++ log(1 + 12Cβ1H
+p
+dH log(N/δ)/ǫ) + log(1 + 12Rβ2/ǫ)
++ d2H2 log(1 + 36C2
+β1dH3√
+dH log(N/δ)/ǫ2) + d2 log(1 + 36R2
+β2
+√
+d/ǫ2)
+(iv)
+≲C1d2H2 log(d3/2H7/2N1/2/ǫ2) + C2d2 log(R2
+β2
+√
+d/ǫ2),
+(179)
+where in (i) we use N (ǫ, Rd, B) to denote the ǫ-covering of ball with radius B in the space Rd,
+N (ǫ, B) to denote the ǫ-covering of interval [0, B], and N (ǫ, F, B) to denote the ǫ-covering of
+the function class F = {M : ∥M∥F ≤B}, (ii) follows from Lemma. 8.6 in [66], (iii) follows
+from the deﬁnition of Rθ, Rw and Rβ1, and in (iv) we let C1 and C2 be sufﬁciently large and
+waive the log(log(·)) term.
+
+50
+Substituting eq. (179) into eq. (176), we can obtain
+2H ·
+q
+log(H · N v
+ǫ,h/δ) + d · log(1 + N/λ2) + 8ǫ2N/λ2
+≤2H ·
+p
+log(H/δ) +
+q
+log N v
+ǫ,h +
+p
+d · log(1 + N) +
+√
+8ǫ2N2
+
+≤2H ·
+p
+log(H/δ) +
+q
+C1d2H2 log(d3/2H7/2N1/2/ǫ2) +
+q
+C2d2 log(R2
+β2
+√
+d/ǫ2)
++
+p
+d · log(1 + N) +
+√
+8ǫ2N2
+
+.
+(180)
+Letting ǫ = (dH)1/4/N, we can see that when Rβ2 = Cβ2dH2p
+log(dH3N5/2/δ), where Cβ2 is
+a sufﬁciently large constant, we have
+Rβ2 ≥R.H.S of eq. (180),
+which satisﬁes the inequality in eq. (177).
+C. Upper and Lower Bounds on Evaluation Error δh(·)
+Using the properties that we obtained from Section F-A & F-B and following steps similar to
+those in Section D-C, we can obtain
+0 ≤δh(x) ≤2 [β1 · br,h(x) + β2 · bv,h(x)] ,
+∀x ∈X ,
+∀h ∈[H],
+where β1 = Rβ1 = Cβ1H
+p
+dH log(N/δ) and Rβ2 = Cβ2dH2p
+log(dH3N5/2/δ).
+APPENDIX G
+SUPPORTING LEMMAS FOR OVERPARAMETERIZED NEURAL NETWORKS
+The following lemma shows that an inﬁnite-width neural network can be well-approximated
+by a ﬁnite-width neural network.
+Lemma 4 (Approximation by Finite Sum). Let g(x) =
+R
+Rd σ′(w⊤x)x⊤ℓ(w)dp(w) ∈Fg1,g2. Then
+for any ǫ > 0, with probability at least 1 −ǫ over w1, · · · , wm drawn i.i.d. from N(0, Id/d),
+there exist ℓ1, · · · , ℓm where ℓi ∈Rd and ∥ℓi∥2 ≤g2/
+√
+dm for all i ∈[m] such that the function
+bg(x) = (1/√m) Pm
+i=1 σ′(w⊤
+i x)x⊤ℓi satisﬁes
+sup
+x |g(x) −bg(x)| ≤2Lσg2
+√m +
+√
+2C2
+σg2
+2
+√m
+s
+log
+1
+δ
+
+with probability at least 1 −δ.
+Proof. The proof of Lemma 4 follows from the proof of Proposition C.1 in [53] with some
+modiﬁcations. In Lemma 4 we consider a different distribution of wi and upper bound on ∥ℓi∥2
+from those in [53]. First, we deﬁne the following random variable
+a(w1, · · · , wm) = sup
+x |g(x) −bg(x)| .
+
+51
+Then, we proceed to show that a(·) is robust to the perturbation of one of its arguments. Let
+ℓi = ℓ(wi)/(
+√
+dmp(wi)). For w1, · · · , wm and ˜wi (1 ≤i ≤m), we have
+|a(w1, · · · , wm) −a(w1, · · · , ˜wi, · · · , wm)|
+=
+1
+√
+dm
+σ′(w⊤
+i x)x⊤ℓi −σ′( ˜w⊤
+i x)x⊤ℓi
+
+=
+1
+√
+dm
+
+σ′(w⊤
+i x)x⊤ℓ(wi)
+p(wi)
+−σ′( ˜w⊤
+i x)x⊤ℓ( ˜wi)
+p( ˜wi)
+
+≤
+1
+√
+dm
+sup
+x∈X
+
+σ′(w⊤
+i x)x⊤ℓ(wi)
+p(wi)
+−σ′( ˜w⊤
+i x)x⊤ℓ( ˜wi)
+p( ˜wi)
+
+≤
+1
+√
+dm
+sup
+x∈X
+
+σ′(w⊤
+i x)x⊤ℓ(wi)
+p(wi)
+ +
+
+σ′( ˜w⊤
+i x)x⊤ℓ( ˜wi)
+p( ˜wi)
+
+
+≤
+1
+√
+dm
+sup
+x∈X
+σ′(w⊤
+i x)x
+
+2
+
+ℓ(wi)
+p(wi)
+
+2
++
+σ′( ˜w⊤
+i x)x
+
+2
+
+ℓ( ˜wi)
+p( ˜wi)
+
+2
+
+≤2Cσg2
+√
+dm
+= ζ,
+where the last inequality follows from the facts that ∥x∥2
+=
+1, |σ′(·)|
+≤
+Cσ and
+supx ∥ℓ(w)/p(w)∥2 ≤g2. Then, we proceed to bound the expectation of a(·). Note that our
+choice of ℓi ensures that
+√
+d · Ew1,··· ,wmbgh(·) = g(·). By symmetrization, we have
+Ea =
+√
+d · E sup
+x∈X
+|bg(x) −Ebg(x)|
+≤2
+√
+d
+√m · Ew,ε sup
+x∈X
+
+m
+X
+i=1
+εiσ′(w⊤
+i x)x⊤ℓi
+ ,
+where {εi}i∈[m] are a sequence of Rademacher random variables. Since
+x⊤ℓi
+ ≤∥ℓi∥2 ≤g2/√m
+and σ′(·) is Lσ-Lipschitz, we have that the function b(·) = σ′(·)x⊤ℓi is (Lσg2/√m)-Lipschitz.
+We then proceed as follows
+Ea ≤2
+√
+d
+√m · Ew,ε sup
+x∈X
+
+m
+X
+i=1
+εiσ′(w⊤
+i x)x⊤ℓi
+
+(i)
+≤2
+√
+dLσg2
+m
+· Ew,ε sup
+x∈X
+
+ m
+X
+i=1
+εiwi
+!⊤
+x
+
+(ii)
+≤2
+√
+dLσg2
+m
+· Ew
+
+m
+X
+i=1
+εiwi
+
+2
+(iii)
+≤2
+√
+dLσg2
+√m
+·
+q
+Ew∼N(0,Id/d) ∥w∥2
+2
+= 2Lσg2
+√m ,
+
+52
+where (i) follows from Talagrand’s Lemma (Lemma 5.7) in [68], (ii) follows from the fact
+that ∥x∥2 = 1 for all x ∈X and Cauchy-Schwartz inequality and (iii) follows from Jensen’s
+inequality. Then, applying McDiarmid’s inequality, we can obtain
+P
+
+a ≥2Lσg2
+√m + ǫ
+
+≤P(a ≥Ea + ǫ) ≤exp
+
+−2ǫ2
+mζ2
+
+= exp
+
+−mǫ2
+2C2
+σg2
+2
+
+.
+Letting ǫ =
+√
+2C2
+σg2
+2
+√m
+q
+log
+  1
+δ
+
+, we have
+P
+ 
+a ≥2Lσg2
+√m +
+√
+2C2
+σg2
+2
+√m
+s
+log
+1
+δ
+!
+≤δ,
+which completes the proof.
+The following lemma bounds the perturbed gradient and value of local linearization of
+overparameterized neural networks around the initialization, which is provided as Lemma C.2
+in [56].
+Lemma 5. Consider the overparameterized neural network deﬁned in Section II-C. Consider
+any ﬁxed input x ∈X . Let R ≤c√m/(log m)3 for some sufﬁciently small constant c. Then,
+with probability at least 1 −m−2 over the random initialization, we have for any w ∈B(w0, R),
+where B(w0, R) denotes the Euclidean ball centred at w0 with radius R, the followings hold
+∥φ(x, w)∥2 ≤Cφ,
+(181)
+∥φ(x, w) −φ(x, w0)∥2 ≤O
+ 
+Cφ
+ R
+√m
+1/3 p
+log m
+!
+,
+(182)
+f(x, w) −⟨φ(x, w0)⊤(w −w0)⟩
+ ≤O
+ 
+Cφ
+ R4
+√m
+1/3 p
+log m
+!
+,
+(183)
+where Cφ = O(1) is a constant independent from m and d.
+Proof. Please see Lemma C.2 in [56] for a detailed proof, which is based on Lemma F.1, F.2
+in [57], Lemma A.5, A.6 in [53] and Theorem 1 in [69].
+APPENDIX H
+SUPPORTING LEMMAS FOR RKHS
+In this section, we provide some useful lemmas for general RKHS. Consider a variable space X .
+Given a mapping φ(·) : X →Rd, we can assign a feature vector φ(x) ∈Rd for each x ∈X . We
+further deﬁne a kernel function K(·, ·) : X ×X →R as K(x, x′) = φ(x)⊤φ(x′) for any x, x′ ∈X .
+Let H be a RKHS deﬁned on X with the kernel function K(·, ·). Let ⟨·, ·⟩H : H × H →R
+and ∥·∥H : H →R denote the inner product and RKHS norm on H, respectively. Since H is
+a RKHS, there exists a feature mapping ψ(·) : X →H, such that f(x) = ⟨f(·), ψ(x)⟩H for all
+f ∈H and all x ∈X . Moreover, for any x, x′ ∈X we have K(x, x′) = ⟨ψ(x), ψ(x′)⟩H. Without
+loss of generality, we further assume ∥φ(x)∥2 ≤Cφ and ∥ψ(x)∥H ≤Cψ for all x ∈X .
+
+53
+Let L2(X ) be the space of square-integrable functions on X with respect to the Lebesgue
+measure and let ⟨·, ·⟩L2 be the inner product on L2(X ). The kernel function K(·, ·) induces an
+integral operator TK : L2(X ) →L2(X ) deﬁned as
+TKf(z) =
+Z
+X
+K(x, x′) · f(x′)dx′,
+∀f ∈L2(X ).
+(184)
+Consider the kernel function K(·, ·) of the RHKS H. Let {xi}∞
+i=1 ⊂X be a discrete time
+stochastic process that is adapted to a ﬁltration {Ft}∞
+i=0, i.e., xi is Fi−1 measurable for all i ≥1.
+We deﬁne the Gram matrix KN ∈RN×N and function kN(·) : X →RN as
+KN = [K(xi, xj)]i,j∈[N] ∈RN×N, kN(x) = [K(x1, x), · · · , K(xN, x)]⊤∈RN.
+(185)
+Note that KN and kN(x) can also be expressed as
+KN = ΦΦ⊤= ΨΨ⊤∈RN×N,
+and
+kN(x) = Φφ(x) = Ψψ(x) ∈RN×1,
+where Φ = [φ(x1), · · · , φ(xN)]⊤∈RN×d and Ψ = [ψ(x1), · · · , ψ(xN)]⊤∈RN×∞. Given a
+regularization parameter λ > 1, we deﬁne the matrix ΩN based on Φ and an operator ΥN in
+RKHS H based on Ψ as
+ΩN = Φ⊤Φ + λ · Id,
+and
+ΥN = Ψ⊤Ψ + λ · IH.
+(186)
+We next provide some fundamental properties for the RKHS H.
+Lemma 6. For any x ∈X , considering KN, kN(·), ΩN and ΥN deﬁned in eq. (185) and
+eq. (186), we have the followings hold
+Φ⊤(KN + IN)−1 = Ω−1
+N Φ⊤,
+(187)
+Ψ⊤(KN + IN)−1 = Υ−1
+N Ψ⊤,
+(188)
+φ(x)⊤Ω−1
+N φ(x)
+(i)= 1
+λ
+
+K(x, x) −kN(x)⊤(KN + λ · IN)−1kN(x)
+ (ii)
+= ψ(x)⊤Υ−1
+N ψ(x).
+(189)
+Proof. The result in Lemma 6 can be obtained from steps spread out in [56]. We provide a
+detailed proof here for completeness.
+We ﬁrst proceed to prove eq. (187) and (i) in eq. (189). According to the deﬁnition of ΣN,
+we have
+ΩNΦ⊤= Φ⊤ΦΦ⊤+ λΦ⊤= Φ⊤(ΦΦ⊤+ λIN) = Φ⊤(KN + IN).
+Multiplying Ω−1
+N on both sides of the above equality yields
+Φ⊤= Ω−1
+N Φ⊤(KN + IN),
+which implies eq. (187) as follows
+Φ⊤(KN + IN)−1 = Ω−1
+N Φ⊤.
+(190)
+We next proceed as follows
+φ(x) = Ω−1
+N ΩNφ(x)
+= Ω−1
+N (Φ⊤Φ + λ · Id)φ(x)
+
+54
+= (Ω−1
+N Φ⊤)Φφ(x) + λΩ−1
+N φ(x)
+(i)= Φ⊤(KN + IN)−1Φφ(x) + λΩ−1
+N φ(x),
+(191)
+where (i) follows from eq. (190). Taking inter product with φ(x) on both sides of eq. (191)
+yields
+K(x, x) = φ(x)⊤φ(x) = φ(x)⊤Φ⊤(KN + IN)−1Φφ(x) + λφ(x)⊤Ω−1
+N φ(x)
+= kN(x)⊤(KN + IN)−1kN(x) + λφ(x)⊤Ω−1
+N φ(x),
+which implies
+φ(x)⊤Ω−1
+N φ(x) = 1
+λ
+
+K(x, x) −kN(x)⊤(KN + IN)−1kN(x)
+
+.
+(192)
+We next proceed to prove eq. (188) and (ii) in eq. (189). According to the deﬁnition of ΥN, we
+have
+ΥNΨ⊤= Ψ⊤ΨΨ⊤+ λΨ⊤= Ψ⊤(ΨΨ⊤+ IN) = Ψ⊤(KN + IN).
+(193)
+Multiplying Υ−1
+N on both sides of the above equality yields
+Ψ⊤= Υ−1
+N Ψ⊤(KN + IN),
+which further implies eq. (188) as follows
+Ψ⊤(KN + IN)−1 = Υ−1
+N Ψ⊤.
+(194)
+We next proceed as follows
+ψ(x) = Υ−1
+N ΥNψ(x)
+= Υ−1
+N (Ψ⊤Ψ + λ · IH)ψ(x)
+= (Υ−1
+N Ψ⊤)Ψψ(x) + λΥ−1
+N ψ(x)
+(i)= Ψ⊤(KN + IN)−1Ψψ(x) + λΥ−1
+N ψ(x),
+(195)
+where (i) follows from eq. (194). Taking inter product with ψ(x) on both sides of eq. (195)
+yields
+K(x, x) = ⟨ψ(x), ψ(x)⟩H = ψ(x)⊤Ψ⊤(KN + IN)−1Ψψ(x) + λψ(x)⊤Υ−1
+N ψ(x)
+= kN(x)⊤(KN + IN)−1kN(x) + λψ(x)⊤Υ−1
+N ψ(x),
+which implies
+ψ(x)⊤Υ−1
+N ψ(x) = 1
+λ
+
+K(x, x) −kN(x)⊤(KN + IN)−1kN(x)
+
+.
+(196)
+Combining eq. (193) and eq. (196) completes the proof.
+The following two lemmas characterize the concentration property of self-normalized pro-
+cesses.
+Lemma 7 (Concentration of Self-Normalized Process in RKHS [70]). Let {εi}∞
+i=1 be a real-
+valued stochastic process such that (i) ǫi ∈Ft and (ii) ǫi is zero-mean and σ-sub-Gaussian
+conditioned on Fi−1 satisfying
+E [εi|Fi−1] = 0,
+E
+h
+eκεi ≤eκ2σ2/2|Fi−1
+i
+,
+∀κ ∈R.
+(197)
+
+55
+Moreover, for any t ≥2, let EN = [ε1, · · · , εN−1]⊤∈RN−1. For any η > 0 and any δ ∈(0, 1),
+with probability at least 1 −δ, we have the following holds simultaneously for all N ≥1:
+E⊤
+N
+
+(KN + η · IN−1)−1 + IN−1
+−1 EN ≤σ2 · log det[(1 + η) · IN+1 + KN] + 2σ2 · log(1/δ).
+Moreover, if KN is positive deﬁnite for all N ≥2 with probability one, then the above inequality
+also holds with η = 0.
+Lemma 8. Let G ⊂{G : X →[0, Cg]} be a class of bounded functions on X . Let Gǫ ⊂G be
+the minimal ǫ-cover of G such that Nǫ = |Gǫ|. Then for any δ ∈(0, 1), with probability at least
+1 −δ, we have
+sup
+G∈G
+
+N
+X
+i=1
+φ(xi) (G(xi) −E [G(xi)|Fi−1])
+
+2
+Ω−1
+N
+≤2C2
+g log det(I + KN/λ) + 2C2
+gN(λ −1) + 4C2
+g log(Nǫ/δ) + 8N2C2
+φǫ2/λ.
+(198)
+Moreover, if G(·) does not depend on {xi}i∈[N], we have
+
+N
+X
+i=1
+φ(xi) (G(xi) −E [G(xi)|Fi−1])
+
+2
+Ω−1
+N
+≤C2
+g log det(I + KN/λ) + C2
+gN(λ −1) + 2C2
+g log(1/δ).
+(199)
+Proof. The proof is adapted but different from the proof of Lemma E.2 in [56]. We ﬁrst proceed
+to prove eq. (198) and will show that eq. (199) can be obtained as a by-product of proving
+eq. (198). For any G ∈G, there exists a function G′ in Gǫ such that supx∈X |G(x) −G′(x)| ≤ǫ.
+Denote ∆G(x) = G(x) −G′(x). We have the following holds
+
+N
+X
+i=1
+φ(xi) (G(xi) −E [G(xi)|Fi−1])
+
+2
+Ω−1
+N
+≤2
+
+N
+X
+i=1
+φ(xi) (G′(xi) −E [G′(xi)|Fi−1])
+
+2
+Ω−1
+N
++ 2
+
+N
+X
+i=1
+φ(xi) (∆G(xi) −E [∆G(xi)|Fi−1])
+
+2
+Ω−1
+N
+.
+(200)
+For the second term on the right hand side of eq. (200), we have
+
+N
+X
+i=1
+φ(xi) (∆G(xi) −E [∆G(xi)|Fi−1])
+
+2
+Ω−1
+N
+≤N2C2
+φ · (2ǫ)2/λ = 4N2C2
+φǫ2/λ.
+(201)
+To bound the ﬁrst term on the right hand side of eq. (200), we apply Lemma 5 to G′(xi) −
+E [G′(xi)|Fi−1]. We ﬁx G′ ∈G and let εi = G′(xi)−E [G′(xi)|Fi−1] and EN = [ε1, · · · , εN−1]⊤∈
+RN−1. Using this notation, we have
+
+N
+X
+i=1
+φ(xi) (G′(xi) −E [G′(xi)|Fi−1])
+
+2
+Ω−1
+N
+=
+
+N
+X
+i=1
+φ(xi)εi
+
+2
+Ω−1
+N
+=
+Φ⊤EN
+
+Ω−1
+N
+= E⊤
+NΦΩ−1
+N Φ⊤EN
+(i)= E⊤
+NΦΦ⊤(KN + λIN)−1EN = E⊤
+NKN(KN + λIN)−1EN
+
+56
+(ii)
+≤E⊤
+N(KN + (λ −1)IN)(KN + λIN)−1EN
+= E⊤
+N(KN + (λ −1)IN)[IN + (KN + (λ −1)IN)]−1EN
+= E⊤
+N[(KN + (λ −1)IN)−1 + IN]EN
+(202)
+where (i) follows from eq. (187) in Lemma 6 and (ii) follows from the fact that λ > 1 and
+KN + λIN is positive deﬁnite. Note that each entry of EN is bounded by Cg in absolute value.
+Applying Lemma 7 to eq. (202) and taking a union bound over Gǫ, for any 0 < δ < 1, we have
+the following holds with probability at least 1 −δ
+sup
+G′∈Gǫ
+
+N
+X
+i=1
+φ(xi) (G′(xi) −E [G′(xi)|Fi−1])
+
+2
+Ω−1
+N
+≤C2
+g log det[(1 + η)I + KN] + 2C2
+g log(Nǫ/δ).
+(203)
+Moreover, note that (1 + η)I + KN = [I + (1 + η)−1KN][(1 + η)I], which implies
+log det[(1 + η)I + KN] = log det[I + (1 + η)−1KN] + N log(1 + η)
+≤log det[I + (1 + η)−1KN] + Nη.
+(204)
+Combining eq. (200), eq. (201), eq. (202), eq. (203) and eq. (204) and letting η = λ −1, we
+have the following holds with probability 1 −δ
+
+N
+X
+i=1
+φ(xi) (G(xi) −E [G(xi)|Fi−1])
+
+2
+Ω−1
+N
+≤2C2
+g log det(I + KN/λ) + 2C2
+gN(λ −1) + 4C2
+g log(Nǫ/δ) + 8N2C2
+φǫ2/λ,
+which completes the proof of eq. (198). To prove eq. (199) we do not need to go through the
+"ǫ-cover" argument since G(·) is independent from {xi}i∈N. We can directly apply Lemma 7
+and then follow steps similar to those in eq. (204) to obtain eq. (199).
+For any integer N and λ > 0, we deﬁne the maximal information gain associated with the
+RKHS H as
+ΓK(N, λ) = sup
+D⊂X
+{1/2 · log det(Id + λ−1 · KN)},
+where the supremum is taken over all discrete subset D of X with the cardinality no more than
+N.
+Lemma 9 (Finite Spectrum/Effective Dimension Property). Let {σj}j≥1 be the eigenvalues of
+TK deﬁned in eq. (184) in the descending order. Let λ ∈[c1, c2] with c1 and c2 being absolute
+constants. If σj = 0 for all j ≥D +1, where D is a positive integer. Then, we have ΓK(N, λ) =
+CK · D · log N, where CK is an absolute constant that depends on C1, C2, c1, c2 and Cφ.
+Proof. See the proof of Lemma D.5 in [56] for a detailed proof.
+
+57
+APPENDIX I
+OTHER USEFUL LEMMAS
+Lemma 10 (Matrix Bernstein Inequality [71]). Suppose that {Ai}N
+i=1 are independent and
+centered random matrices in Rd1×d2, that is, E[Ai] = 0 for all i ∈[N]. Also, suppose ∥Ai∥2 ≤CA
+for all i ∈[n]. Let Z = PN
+i=1 Ai and
+v(Z) = max
+E
+
+ZZ⊤
+2 ,
+E
+
+Z⊤Z
+
+2
+	
+.
+For all ξ ≥0, we have
+P(∥Z∥2 ≥ξ) ≤(d1 + d2) · exp
+
+−
+ξ2/2
+v(Z) + CA/3 · ξ
+
+.
+Proof. See Theorem 1.6.2 in [71] for a detailed proof.
+REFERENCES
+[1] R. S. Sutton and A. G. Barto, Reinforcement learning: An introduction. MIT press, 2018.
+[2] V. Mnih, K. Kavukcuoglu, D. Silver, A. A. Rusu, J. Veness, M. G. Bellemare, A. Graves, M. Riedmiller, A. K. Fidjeland,
+G. Ostrovski, et al., “Human-level control through deep reinforcement learning,” Nature, vol. 518, no. 7540, pp. 529–533,
+2015.
+[3] S. Levine, C. Finn, T. Darrell, and P. Abbeel, “End-to-end training of deep visuomotor policies,” The Journal of Machine
+Learning Research, vol. 17, no. 1, pp. 1334–1373, 2016.
+[4] D. Silver, J. Schrittwieser, K. Simonyan, I. Antonoglou, A. Huang, A. Guez, T. Hubert, L. Baker, M. Lai, A. Bolton, et al.,
+“Mastering the game of go without human knowledge,” nature, vol. 550, no. 7676, pp. 354–359, 2017.
+[5] A. W. Senior, R. Evans, J. Jumper, J. Kirkpatrick, L. Sifre, T. Green, C. Qin, A. Žídek, A. W. Nelson, A. Bridgland, et al.,
+“Improved protein structure prediction using potentials from deep learning,” Nature, vol. 577, no. 7792, pp. 706–710, 2020.
+[6] H. R. Maei, Gradient temporal-difference learning algorithms. PhD thesis, University of Alberta, 2011.
+[7] S. Shalev-Shwartz, S. Shammah, and A. Shashua, “Safe, multi-agent, reinforcement learning for autonomous driving,”
+arXiv preprint arXiv:1610.03295, 2016.
+[8] N. Chatterji, A. Pacchiano, P. Bartlett, and M. Jordan, “On the theory of reinforcement learning with once-per-episode
+feedback,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[9] Y. Gong, M. Abdel-Aty, Q. Cai, and M. S. Rahman, “Decentralized network level adaptive signal control by multi-agent
+deep reinforcement learning,” Transportation Research Interdisciplinary Perspectives, vol. 1, p. 100020, 2019.
+[10] M. Olivecrona, T. Blaschke, O. Engkvist, and H. Chen, “Molecular de-novo design through deep reinforcement learning,”
+Journal of Cheminformatics, vol. 9, no. 1, pp. 1–14, 2017.
+[11] K. Lin, R. Zhao, Z. Xu, and J. Zhou, “Efﬁcient large-scale ﬂeet management via multi-agent deep reinforcement learning,”
+in Proc. International Conference on Knowledge Discovery & Data Mining, pp. 1774–1783, 2018.
+[12] D. Hein, S. Depeweg, M. Tokic, S. Udluft, A. Hentschel, T. A. Runkler, and V. Sterzing, “A benchmark environment
+motivated by industrial control problems,” in Proc. Symposium Series on Computational Intelligence (SSCI), pp. 1–8,
+IEEE, 2017.
+[13] H. Rahmandad, N. Repenning, and J. Sterman, “Effects of feedback delay on learning,” System Dynamics Review, vol. 25,
+no. 4, pp. 309–338, 2009.
+[14] J. A. Arjona-Medina, M. Gillhofer, M. Widrich, T. Unterthiner, J. Brandstetter, and S. Hochreiter, “Rudder: return
+decomposition for delayed rewards,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 32, 2019.
+[15] A. Pacchiano, A. Saha, and J. Lee, “Dueling rl: reinforcement learning with trajectory preferences,” arXiv preprint
+arXiv:2111.04850, 2021.
+[16] Y. Liu, Y. Luo, Y. Zhong, X. Chen, Q. Liu, and J. Peng, “Sequence modeling of temporal credit assignment for episodic
+reinforcement learning,” arXiv preprint arXiv:1905.13420, 2019.
+[17] T. Gangwani, Y. Zhou, and J. Peng, “Learning guidance rewards with trajectory-space smoothing,” Proc. Advances in
+Neural Information Processing Systems (NeurIPS), vol. 33, pp. 822–832, 2020.
+[18] Z. Ren, R. Guo, Y. Zhou, and J. Peng, “Learning long-term reward redistribution via randomized return decomposition,”
+arXiv preprint arXiv:2111.13485, 2021.
+[19] Y. Efroni, N. Merlis, and S. Mannor, “Reinforcement learning with trajectory feedback,” in Proc. AAAI Conference on
+Artiﬁcial Intelligence, pp. 7288–7295, 2021.
+
+58
+[20] O. Gottesman, F. Johansson, M. Komorowski, A. Faisal, D. Sontag, F. Doshi-Velez, and L. A. Celi, “Guidelines for
+reinforcement learning in healthcare,” Nature medicine, vol. 25, no. 1, pp. 16–18, 2019.
+[21] R. Wang, D. P. Foster, and S. M. Kakade, “What are the statistical limits of ofﬂine rl with linear function approximation?,”
+arXiv preprint arXiv:2010.11895, 2020.
+[22] B. Han, Z. Ren, Z. Wu, Y. Zhou, and J. Peng, “Off-policy reinforcement learning with delayed rewards,” arXiv preprint
+arXiv:2106.11854, 2021.
+[23] Z. Zheng, J. Oh, and S. Singh, “On learning intrinsic rewards for policy gradient methods,” Proc. Advances in Neural
+Information Processing Systems (NeurIPS), vol. 31, 2018.
+[24] M. Klissarov and D. Precup, “Reward propagation using graph convolutional networks,” Proc. Advances in Neural
+Information Processing Systems (NeurIPS), vol. 33, pp. 12895–12908, 2020.
+[25] J. Oh, Y. Guo, S. Singh, and H. Lee, “Self-imitation learning,” in Proc. International Conference on Machine Learning
+(ICML), pp. 3878–3887, PMLR, 2018.
+[26] Y. Jin, Z. Yang, and Z. Wang, “Is pessimism provably efﬁcient for ofﬂine rl?,” in Proc. International Conference on
+Machine Learning (ICML), pp. 5084–5096, PMLR, 2021.
+[27] M. Yin, Y. Bai, and Y.-X. Wang, “Near-optimal ofﬂine reinforcement learning via double variance reduction,” Proc.
+Advances in Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[28] M. Yin, Y. Bai, and Y.-X. Wang, “Near-optimal provable uniform convergence in ofﬂine policy evaluation for reinforcement
+learning,” arXiv preprint arXiv:2007.03760, 2020.
+[29] M. Yin, Y. Duan, M. Wang, and Y.-X. Wang, “Near-optimal ofﬂine reinforcement learning with linear representation:
+Leveraging variance information with pessimism,” arXiv preprint arXiv:2203.05804, 2022.
+[30] M. Yin and Y.-X. Wang, “Towards instance-optimal ofﬂine reinforcement learning with pessimism,” Proc. Advances in
+Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[31] S. Hochreiter and J. Schmidhuber, “Long short-term memory,” Neural Computation, vol. 9, no. 8, pp. 1735–1780, 1997.
+[32] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin, “Attention is all
+you need,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 30, 2017.
+[33] A. Cohen, H. Kaplan, T. Koren, and Y. Mansour, “Online markov decision processes with aggregate bandit feedback,” in
+Proc. Conference on Learning Theory (COLT), pp. 1301–1329, PMLR, 2021.
+[34] Y. Liu, A. Swaminathan, A. Agarwal, and E. Brunskill, “Provably good batch reinforcement learning without great
+exploration,” arXiv preprint arXiv:2007.08202, 2020.
+[35] R. Dadashi, S. Rezaeifar, N. Vieillard, L. Hussenot, O. Pietquin, and M. Geist, “Ofﬂine reinforcement learning with
+pseudometric learning,” in Proc. International Conference on Machine Learning (ICML), pp. 2307–2318, PMLR, 2021.
+[36] S. Fujimoto, D. Meger, and D. Precup, “Off-policy deep reinforcement learning without exploration,” in Proc. International
+Conference on Machine Learning (ICML), pp. 2052–2062, PMLR, 2019.
+[37] S. Fujimoto, E. Conti, M. Ghavamzadeh, and J. Pineau, “Benchmarking batch deep reinforcement learning algorithms,”
+arXiv preprint arXiv:1910.01708, 2019.
+[38] Z. Wang, A. Novikov, K. Zolna, J. S. Merel, J. T. Springenberg, S. E. Reed, B. Shahriari, N. Siegel, C. Gulcehre,
+N. Heess, et al., “Critic regularized regression,” Proc. Advances in Neural Information Processing Systems (NeurIPS),
+vol. 33, pp. 7768–7778, 2020.
+[39] S. Fujimoto and S. S. Gu, “A minimalist approach to ofﬂine reinforcement learning,” Proc. Advances in Neural Information
+Processing Systems (NeurIPS), vol. 34, 2021.
+[40] J. Buckman, C. Gelada, and M. G. Bellemare, “The importance of pessimism in ﬁxed-dataset policy optimization,” arXiv
+preprint arXiv:2009.06799, 2020.
+[41] A. Kumar, A. Zhou, G. Tucker, and S. Levine, “Conservative q-learning for ofﬂine reinforcement learning,” Proc. Advances
+in Neural Information Processing Systems (NeurIPS), vol. 33, pp. 1179–1191, 2020.
+[42] L. Shi, G. Li, Y. Wei, Y. Chen, and Y. Chi, “Pessimistic q-learning for ofﬂine reinforcement learning: Towards optimal
+sample complexity,” arXiv preprint arXiv:2202.13890, 2022.
+[43] Y. Yan, G. Li, Y. Chen, and J. Fan, “The efﬁcacy of pessimism in asynchronous q-learning,” arXiv preprint
+arXiv:2203.07368, 2022.
+[44] G. Li, L. Shi, Y. Chen, Y. Chi, and Y. Wei, “Settling the sample complexity of model-based ofﬂine reinforcement learning,”
+arXiv preprint arXiv:2204.05275, 2022.
+[45] M. Yin and Y.-X. Wang, “Optimal uniform ope and model-based ofﬂine reinforcement learning in time-homogeneous,
+reward-free and task-agnostic settings,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 34,
+2021.
+[46] T. Ren, J. Li, B. Dai, S. S. Du, and S. Sanghavi, “Nearly horizon-free ofﬂine reinforcement learning,” Proc. Advances in
+Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[47] T. Xie, N. Jiang, H. Wang, C. Xiong, and Y. Bai, “Policy ﬁnetuning: Bridging sample-efﬁcient ofﬂine and online
+reinforcement learning,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[48] P. Rashidinejad, B. Zhu, C. Ma, J. Jiao, and S. Russell, “Bridging ofﬂine reinforcement learning and imitation learning:
+A tale of pessimism,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[49] T. Xie, C.-A. Cheng, N. Jiang, P. Mineiro, and A. Agarwal, “Bellman-consistent pessimism for ofﬂine reinforcement
+learning,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+
+59
+[50] A. Zanette, M. J. Wainwright, and E. Brunskill, “Provable beneﬁts of actor-critic methods for ofﬂine reinforcement learning,”
+Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 34, 2021.
+[51] A. Zanette, “Exponential lower bounds for batch reinforcement learning: batch rl can be exponentially harder than online
+rl,” in Proc. International Conference on Machine Learning (ICML), pp. 12287–12297, PMLR, 2021.
+[52] D. J. Foster, A. Krishnamurthy, D. Simchi-Levi, and Y. Xu, “Ofﬂine reinforcement learning: fundamental barriers for value
+function approximation,” arXiv preprint arXiv:2111.10919, 2021.
+[53] R. Gao, T. Cai, H. Li, C.-J. Hsieh, L. Wang, and J. D. Lee, “Convergence of adversarial training in overparametrized
+neural networks,” Proc. Advances in Neural Information Processing Systems (NeurIPS), vol. 32, 2019.
+[54] Y. Bai and J. D. Lee, “Beyond linearization: on quadratic and higher-order approximation of wide neural networks,” arXiv
+preprint arXiv:1910.01619, 2019.
+[55] A. Jacot, F. Gabriel, and C. Hongler, “Neural tangent kernel: convergence and generalization in neural networks,” Proc.
+Advances in Neural Information Processing Systems (NeurIPS), vol. 31, 2018.
+[56] Z. Yang, C. Jin, Z. Wang, M. Wang, and M. I. Jordan, “On function approximation in reinforcement learning: Optimism
+in the face of large state spaces,” arXiv preprint arXiv:2011.04622, 2020.
+[57] Q. Cai, Z. Yang, J. D. Lee, and Z. Wang, “Neural temporal-difference and q-learning provably converge to global optima,”
+arXiv preprint arXiv:1905.10027, 2019.
+[58] L. Wang, Q. Cai, Z. Yang, and Z. Wang, “Neural policy gradient methods: Global optimality and rates of convergence,”
+arXiv preprint arXiv:1909.01150, 2019.
+[59] T. Xu, Y. Liang, and G. Lan, “Crpo: A new approach for safe reinforcement learning with convergence guarantee,” in
+Proc. International Conference on Machine Learning (ICML), pp. 11480–11491, PMLR, 2021.
+[60] S. Qiu, J. Ye, Z. Wang, and Z. Yang, “On reward-free rl with kernel and neural function approximations: single-agent mdp
+and markov game,” in Proc. International Conference on Machine Learning (ICML), pp. 8737–8747, PMLR, 2021.
+[61] Y. Duan, Z. Jia, and M. Wang, “Minimax-optimal off-policy evaluation with linear function approximation,” in Proc.
+International Conference on Machine Learning (ICML), pp. 2701–2709, PMLR, 2020.
+[62] D. Zhou, L. Li, and Q. Gu, “Neural contextual bandits with ucb-based exploration,” in Proc. International Conference on
+Machine Learning (ICML), pp. 11492–11502, PMLR, 2020.
+[63] M. Valko, N. Korda, R. Munos, I. Flaounas, and N. Cristianini, “Finite-time analysis of kernelised contextual bandits,”
+arXiv preprint arXiv:1309.6869, 2013.
+[64] C. Jin, Z. Yang, Z. Wang, and M. I. Jordan, “Provably efﬁcient reinforcement learning with linear function approximation,”
+in Proc. Conference on Learning Theory (COLT), pp. 2137–2143, PMLR, 2020.
+[65] L. Yang and M. Wang, “Sample-optimal parametric q-learning using linearly additive features,” in Proc. International
+Conference on Machine Learning (ICML), pp. 6995–7004, PMLR, 2019.
+[66] A. Agarwal, N. Jiang, S. M. Kakade, and W. Sun, “Reinforcement learning: theory and algorithms,” CS Dept., UW Seattle,
+Seattle, WA, USA, Tech. Rep, 2019.
+[67] R. Vershynin, High-dimensional probability: An introduction with applications in data science, vol. 47.
+Cambridge
+university press, 2018.
+[68] M. Mohri, A. Rostamizadeh, and A. Talwalkar, Foundations of machine learning. MIT press, 2018.
+[69] Z. Allen-Zhu, Y. Li, and Z. Song, “A convergence theory for deep learning via over-parameterization,” in Proc. International
+Conference on Machine Learning (ICML), pp. 242–252, PMLR, 2019.
+[70] S. R. Chowdhury and A. Gopalan, “On kernelized multi-armed bandits,” in Proc. International Conference on Machine
+Learning (ICML), pp. 844–853, PMLR, 2017.
+[71] J. A. Tropp, “An introduction to matrix concentration inequalities,” arXiv preprint arXiv:1501.01571, 2015.

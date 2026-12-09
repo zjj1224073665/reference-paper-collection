@@ -1,0 +1,3308 @@
+
+--- PAGE 1 ---
+1
+Efficient Variational Bayes Learning of Graphical
+Models with Smooth Structural Changes
+Hang Yu, Member, IEEE, Songwei Wu, and Justin Dauwels, Senior Member, IEEE
+arXiv:2009.07703v3 [stat.ML] 5 Feb 2023
+Abstract—Estimating a sequence of dynamic undirected graphical models, in which adjacent graphs share similar structures, is of
+paramount importance in various social, financial, biological, and engineering systems, since the evolution of such networks can be
+utilized for example to spot trends, detect anomalies, predict vulnerability, and evaluate the impact of interventions. Existing methods
+for learning dynamic graphical models require the tuning parameters that control the graph sparsity and the temporal smoothness to be
+selected via brute-force grid search. Furthermore, these methods are computationally burdensome with time complexity O(NP3) for
+P variables and N time points. As a remedy, we propose a low-complexity tuning-free Bayesian approach, named BASS. Specifically,
+we impose temporally dependent spike and slab priors on the graphs such that they are sparse and varying smoothly across time.
+An efficient variational inference algorithm based on natural gradients is then derived to learn the graph structures from the data in an
+automatic manner. Owing to the pseudo-likelihood and the mean-field approximation, the time complexity of BASS is only O(NP2).
+To cope with the local maxima problem of variational inference, we resort to simulated annealing and propose a method based on
+bootstrapping of the observations to generate the annealing noise. We provide numerical evidence that BASS outperforms existing
+methods on synthetic data in terms of structure estimation, while being more efficient especially when the dimension P becomes high.
+We further apply the approach to the stock return data of 78 banks from 2005 to 2013 and find that the number of edges in the
+financial network as a function of time contains three peaks, in coincidence with the 2008 global financial crisis and the two subsequent
+European debt crisis. On the other hand, by identifying the frequency-domain resemblance to the time-varying graphical models, we
+show that BASS can be extended to learning frequency-varying inverse spectral density matrices, and further yields graphical models
+for multivariate stationary time series. As an illustration, we analyze scalp EEG signals of patients at the early stages of Alzheimer’s
+disease (AD) and show that the brain networks extracted by BASS can better distinguish between the patients and the healthy controls.
+Index Terms—Graphical models, structural changes, variational inference, simulated annealing, inverse spectral density matrices
+3
+1 INTRODUCTION
+The recent decades have witnessed a rapid development
+of graphical models, since they provide a refined language
+to describe complicated systems and further facilitate the
+derivation of efficient inference algorithms [2]. While an ex-
+tensive literature revolves around learning static graphical
+models that are time-invariant (see [3]-[11] and references
+therein), the change of interdependencies with a covariate
+(e.g. time or space) is often the rule rather than the exception
+for real-world data, such as friendships between individuals
+in a social community, communications between genes in a
+cell, equity trading between companies, and computer net-
+work traffic. Furthermore, such dynamic graphical models
+can be leveraged to spot trends, detect anomalies, classify
+events, evaluate the impact of interventions, and predict fu-
+ture behaviors of the systems. For instance, estimating time-
+varying functional brain networks during epileptic seizures
+can show how the dysrhythmia of the brain propagates, and
+analyzing the network evolution can help to detect epilepsy
+Part of the material in this paper was presented at IEEE 26th International
+Workshop on Machine Learning for Signal Processing (MLSP), Salerno, Italy,
+Sept. 2016 [1]. This work is supported by MOE (Singapore) Tier 2 project
+MOE2017-T2-2-126.
+H. Yu is with Ant Group, China. This work was mainly done when he was with
+Nanyang Technological University, Singapore (e-mail: HYU1@e.ntu.edu.sg).
+S. Wu is with School of Electrical and Electronic Engineering, Nanyang
+Technological University, Singapore (e-mail: wuso002@e.ntu.edu.sg).
+J. Dauwels is with Electrical Engineering, Mathematics & Com-
+puter Science, Delft University of Technology, Netherlands (e-mail:
+J.H.G.Dauwels@tudelft.nl).
+and assess the treatment of epilepsy [12]. We therefore focus
+on learning dynamic graphical models in this study.
+In the case where all variables follow a joint Gaussian
+distribution, the graphical model structure is directly de-
+fined by the precision matrix (i.e., the inverse covariance
+matrix). Specifically, a zero element corresponds to the ab-
+sence of an edge in the graphical model or, equivalently, the
+conditional independence between two variables. Therefore,
+our objective is to learn a time-varying precision matrix. Ex-
+isting works on learning the time-varying precision matrices
+can be categorized into three groups. The first one [13]-[16]
+considers the temporal dependence by smoothing the em-
+pirical covariance matrix across time using kernels. Given
+the temporally dependent covariance matrix, the sparse
+precision matrix is then estimated individually at each time
+point. The estimation problem can be solved by maximizing
+the likelihood with an ℓ1-norm penalty on the precision
+matrix. However, unexpected variability may arise between
+two adjacent networks since each network is estimated
+independently [17]. To mitigate this issue, the second group
+of dynamic network models [17]-[24] further captures the
+temporal dependence by enforcing ℓ1, ℓ2, or Frobenius
+norm constraints on the difference between two consecutive
+precision matrices. As an alternative, instead of imposing
+separate constraints for the sparsity and the smoothness
+across time of the precision matrices, the third group [25]
+employs the local group lasso penalty to promote sparsity
+and smoothness together.
+Unfortunately, the dynamic graphical models inferred by
+
+--- PAGE 2 ---
+all three categories of methods are sensitive to the tuning
+parameters, including the kernel bandwidth and the penalty
+parameters that control the sparsity and smoothness. Classi-
+cal brute-force grid search approaches for selecting these pa-
+rameters are cross validation (CV), Akaike information cri-
+terion (AIC) and Bayesian information criterion (BIC) [14],
+[15], [17], [18], [22]-[25]. However, heavy computational
+burdens come along with these methods; the learning al-
+gorithm needs to be run once for every combination of all
+possible values of the tuning parameters in a predefined
+candidate set before the one associated with the largest score
+is chosen. Moreover, it has been demonstrated in [26] that
+these parameter selection approaches yield unsatisfactory
+results for graphical model selection, especially when the
+number of variables is large. Apart from the large number
+of runs for parameter selection, the computational cost in
+each run is also large. The time complexity of the current
+three groups of methods is O(NP3), where P denotes the
+dimension (i.e., number of variables) and N denotes the
+sample size. In practice, these methods are fraught with
+difficulties of daunting computational cost when tackling
+problems with more than 100 variables.
+To address these problems, we propose a novel approach
+named BASS (BAyesian learning of graphical models with
+Smooth Structural changes) to learn the time-varying graph-
+ical models that is free of tuning while having a low time
+complexity of O(NP2). In particular, we focus on Gaussian
+graphical models, and consequently, our objective is to infer
+the time-varying precision matrix. To this end, we impose
+a temporally dependent spike and slab prior [27], [28] on
+the off-diagonal entries of the precision matrix at each time
+point. Specifically, each off-diagonal entry of the precision
+matrix can be factorized as the product of a Bernoulli and
+a Gaussian distributed variable; the former is coupled over
+time via a binary Markov chain while the latter a Gauss-
+Markov chain (i.e., a thin-membrane model [29]). To facil-
+itate the derivation of the variational inference algorithm,
+we replace the exact likelihood of the precision matrix at
+each time instant by the pseudo-likelihood that consists of
+the conditional distributions of one variable conditioned
+on the remaining variables. We then develop an efficient
+variational inference algorithm based on natural gradients
+to learn the variational distribution of the time-varying pre-
+cision matrix. Due to the use of the pseudo-likelihood and
+the mean-field approximation in the variational inference,
+the time complexity of BASS is only O(NP2). To cope
+with the problem of local maxima during the variational
+inference, we resort to simulated annealing [30] and propose
+a method based on bootstrapping to generate the annealing
+noise. Numerical results show that when compared with
+the three groups of frequentist methods, BASS achieves
+better performance in terms of structure estimation with
+significantly less amount of computational time. We further
+apply BASS to construct financial networks from the stock
+return data of 78 banks worldwide during the 2008 Great
+recession. We find that the network becomes denser during
+the crisis, with clear peaks during the Great financial crisis
+and each wave of the subsequent European debt crisis.
+Interestingly, BASS can be extended to inferring graph-
+ical models for multiple stationary time series in the fre-
+quency domain in a straightforward manner. Before explain-
+2
+ing this approach, we briefly review the relevant literature
+on graphical models for stationary time series below. In [31],
+it is shown that for jointly Gaussian time series, the condi-
+tional independencies between time series are encoded by
+the common zeros in the inverse spectral density matrices at
+all frequencies. Given this insight, hypothesis tests are then
+performed in [31]-[34] to test the conditional independence
+between every pair of time series. However, such methods
+are limited to problems with low dimensions and the true
+graphical model cannot be very sparse. On the other hand,
+Bach and Jordan [36] further show that by leveraging the
+Whittle approximation [35] the Fourier transform of the time
+series at a certain frequency can be regarded as samples
+drawn from the complex Gaussian distribution whose co-
+variance matrix is the spectral density matrix at the same
+frequency. As a result, an appealing approach is to first
+estimate the smoothed spectral density matrix given the
+Fourier transform of the time series and then to infer the
+sparse inverse spectral density matrix by maximizing the
+ℓ1 norm penalized likelihood [37]. However, this approach
+requires extensive tuning. A variant of this approach for
+autoregressive processes is proposed in [38]. Apart from
+the frequentist methods, Bayesian methods have also been
+proposed in [39]. Unfortunately, this method can only learn
+decomposable graphs from the data. It is also quite time-
+consuming since Monte-Carlo Markov Chain is used to
+learn the Bayesian model. Note that the time complexity
+of all aforementioned methods is at least O(NP3) for P-
+variate time series with length N. In this paper, in analogy
+to estimating the time-varying inverse covariance matrix,
+we learn the frequency-varying inverse spectral density
+matrix using BASS based on the Fourier transform of the
+time series, and then define the graphical model for the
+multivariate time series by identifying the common zero
+pattern of all inverse spectral density matrices. Different
+from the aforementioned methods, BASS is tuning free
+and scales gracefully with the dimension with time com-
+plexity O(NP2). We compare BASS with the frequentist
+method GMS (graphical model selection) proposed in [37]
+on synthetic data. Similar to the results in the time domain,
+BASS can better recover the true graphs while being more
+efficient. We further apply BASS to the scalp EEG signals
+of patients at early stages of Alzheimer’s disease (AD), and
+build a classifier based on the estimated graphical models
+to differentiate between the AD patients and age-matched
+control subjects.. The classification accuracy resulting from
+BASS is higher than that from GMS.
+This paper is structured as follows. We present our
+Bayesian model for time-varying graphical models in Sec-
+tion 2 and derive the natural gradient variational inference
+algorithm in Section 3. We then extend the proposed model
+to the frequency domain to infer graphical models for sta-
+tionary time series in Section 4. In Section 5, we show the
+numerical results for both synthetic and real data. Finally,
+we close this paper with conclusions in Section 6.
+2 TIME-VARYING GRAPHICAL MODELS
+We are concerned with undirected graphical models G=
+(V,E) in this paper, where V denotes a set of vertices
+relating to variables and Edenotes the edge set that encodes
+
+--- PAGE 3 ---
+the conditional dependencies between the variables. Each
+node j ∈Vis associated with a random variable xj. An
+edge (j,k) ∈Eis absent if and only if the corresponding
+two variables xj and xk are conditionally independent:
+p(xj,xk|x−jk) = p(xj|x−jk)p(xk|x−jk), where−jk de-
+notes all the nodes in V except j and k. When all vari-
+ables x = [x1,···,xP]′ are jointly Gaussian distributed,
+the resulting graphical model is referred to as a Gaussian
+graphical model. Let N(µ,Σ) denote a Gaussian distribu-
+tion with mean µ and covariance Σ. The distribution can
+be equivalently parameterized as N(K−1h,K−1), where
+K = Σ−1 is the precision matrix (the inverse covariance)
+and h= Kµis the potential vector. The density function is:
+p(x) ∝det(K)1
+2 exp−
+1
+2
+x′Kx+ h′x , (1)
+where x′ denotes the transpose of x. Under this scenario,
+the conditional dependencies are characterized by the preci-
+sion matrix, that is, xj and xk are conditionally independent
+if and only if Kjk = 0. As a result, for Gaussian graphical
+models, we target at inferring a sparse precision matrix.
+For time-varying graphical models, we assume that the
+observation x(t) at time tis drawn from the graphical model
+with precision matrix K(t) for t = 1,···,N, and K(t)
+changes smoothly with t. Without loss of generality, we
+further assume that µ(t) = 0 in our model, and so h(t) = 0.
+The likelihood of K(t) can then be expressed as:
+p(x(t)|K(t)) ∝det(K(t))1
+2 exp−
+1
+x(t)′
+2
+K(t)x(t)
+. (2)
+To facilitate the derivation of the variational inference
+algorithm, we propose to use the pseudo-likelihood instead
+of the exact likelihood (2) in the Bayesian formulation.
+More specifically, the pseudo-likelihood is derived from the
+conditional distributions of one variable xj conditioned on
+the remaining variables x−j:,
+p(x(t)
+j |x(t)
+−j,K(t)
+jj ,K(t)
+j,−j)
+∝ K(t)
+jj exp−
+1
+K(t)
+2
+jj (x(t)
+j + K(t)
+−1
+K(t)
+jj
+j,−jx(t)
+−j)2
+,
+∝ K(t)
+jj exp−
+1
+K(t)
+2
+jj x(t)
+2
+−x(t)
+j
+j K(t)
+j,−jx(t)
+−j
+1
+−
+K(t)
+−1
+2
+jj
+(K(t)
+j,−jx(t)
+−j)2
+, (3)
+where Kj,−j denotes row j in K excluding Kjj, and
+−K(t)
+−1
+K(t)
+jj
+j,−jx(t)
+−j and K(t)
+−1
+jj
+are respectively the mean
+and the variance of the conditional distribution p(xj|x−j).
+Here, we regard (3) as a Gaussian distribution of xj whose
+mean and variance are parameterized by K(t)
+jj and K(t)
+j,−j.
+In other words, it is a likelihood function of K(t)
+jj and
+K(t)
+j,−j. This pseudo-likelihood of K has been frequently
+explored in the literature [3]-[7], [18], [25], for Gaussian
+graphical model selection. It simplifies the determinant term
+in (2) that typically leads to heavy computational burden
+of O(P3), and so improves the computational efficiency.
+Indeed, the time complexity of the proposed method BASS
+is only O(P2) w.r.t. (with regard to) P, owing to the pseudo-
+likelihood. Furthermore, the pseudo-likelihood typically re-
+sults in more accurate and robust results when learning
+the graph structure [6], [7], [25]. Different from previous
+3
+works [3]-[7], [25] that allow Kjk to be different from Kkj,
+we assume that Kjk= Kkj in our paper. Additionally, we
+infer the distribution of the diagonal elements Kjj explicitly
+from the observed data x rather than setting Kjj = 1 as
+in [3]-[7], [25]. For compactness in notation, we denote the
+distribution in (3) as p(x(t)
+j |K(t)
+jj ,K(t)
+j,−j) in the sequel.
+Next, we impose priors on both K(t)
+jj and K(t)
+j,−j in order
+to construct a full Bayesian model. We first focus on the off-
+diagonal elements K(t)
+jk. To guarantee that the off-diagonal
+parts of the precision matrices K(t) are sparse while varying
+smoothly across time, we resort to the temporally dependent
+spike and slab prior [27], [28]. Concretely, a spike and slab
+prior on K(t)
+jk can be defined as [40]:
+K(t)
+jk∼π(t)
+jkN(µ(t)
+jk,ν(t)
+jk) + (1−π(t)
+jk)δ0, (4)
+where N(µ(t)
+jk,ν(t)
+jk) is a Gaussian distribution with mean
+µ(t)
+jk and variance ν(t)
+jk, δ0 is a Kronecker delta function, and
+πt
+jk ∈[0,1] determines the probability of K(t)
+jk = 0 (i.e., the
+spike probability). By decreasing π(t)
+jk to 0, this prior would
+shrink K(t)
+jk to 0, thus encouraging sparsity in K(t). The
+above expression can also be equivalently written as [27]:
+K(t)
+jk= s(t)
+jkJ(t)
+jk (5)
+J(t)
+jk ∼N(µ(t)
+jk,ν(t)
+jk), (6)
+s(t)
+jk∼Ber(π(t)
+jk), (7)
+where Ber(π(t)
+jk) is a Bernoulli distribution with success
+probability π(t)
+jk. To obtain K(t) that changes smoothly with
+t, we impose smoothness priors on both s(t)
+jk and J(t)
+jk . For
+s(t)
+jk, we assume that it is drawn a binary Markov chain
+defined by the initial state and the transition probabilities:
+p(s(1:N)
+jk ) = p(s(1)
+jk )
+N
+p(s(t)
+jk|s(t−1)
+jk ), (8)
+t=2
+where
+p(s(1)
+δ(s(1)
+jk =1)
+δ(s(1)
+jk ) = π
+1 1−π1
+jk =0)
+, (9)
+p(s(t)
+jk|s(t−1)
+jk ) = Aδ(s(t−1)
+jk =0,s(t)
+jk =0)
+00 (1−A00)δ(s(t−1)
+jk =0,s(t)
+jk =1)
+·Aδ(s(t−1)
+jk =1,s(t)
+jk =1)
+11 (1−A11)δ(s(t−1)
+jk =1,s(t)
+jk =0)
+, (10)
+and δ(·) denotes the indicator function that yields 1 when
+the condition in the bracket is satisfied and 0 otherwise.
+We further assume π1, A00, and A11 follow uniform distri-
+butions Be(1,1), where Be(1,1) denotes a Beta distribution
+with shape parameters one.
+On the other hand, we assume that J(t)
+jk forms a Gauss-
+Markov chain, in particular, a thin-membrane model [29].
+The resulting prior on J(t)
+jk can be expressed as:
+N−1
+p(J(1:N)
+jk ) ∝α
+2
+jk exp−
+αjk
+2
+N
+(J(t)
+jk−J(t−1)
+jk )2
+,
+t=2
+N−1
+2
+αjk
+∝α
+jk exp(−
+2 J(1:N)
+′
+jk
+KTMJ(1:N)
+jk ), (11)
+where αjk is the smoothness parameter and αjkKTM is
+the precision matrix of this Gaussian graphical model. We
+
+--- PAGE 4 ---
+𝐴00 𝐴11
+𝜋1 𝑠𝑗𝑘
+(1) 𝑠𝑗𝑘
+(2) 𝑠𝑗𝑘
+(3) ⋯
+𝑠𝑗𝑘
+(𝑁)
+𝑗𝑘
+𝛼𝑗𝑘
+𝐽𝑗𝑘
+(1) 𝐽𝑗𝑘
+(2) 𝐽𝑗𝑘
+⋯
+(3) 𝐽𝑗𝑘
+(𝑁)
+𝑗𝑘
+𝛽
+𝜅𝑗𝑘
+(1) 𝜅𝑗𝑘
+(2) 𝜅𝑗𝑘
+⋯
+(3) 𝜅𝑗𝑘
+(𝑁)
+𝑗𝑘
+𝑥(1) 𝑥(2) 𝑥(3) 𝑥(𝑁)
+⋯
+Fig. 1: Graph representation of BASS.
+further impose a non-informative Jeffrey’s prior on αjk,
+that is, p(αjk) ∝ 1/αjk. The difference between J(t−1)
+jk
+and J(t)
+jk at every two consecutive time points t−1 and t
+is controlled by the smoothness parameter αjk, suggesting
+that αjk determines the smoothness of J(t)
+jk across t. We also
+notice that KTM is the graph Laplacian matrix corresponding
+to the Markov chain: the diagonal entry [KTM]jj equals
+the number of neighbors of node j, while the off-diagonal
+entry [KTM]jk equals−1 if node j and k are adjacent and
+0 otherwise. As a result, KTM is a tri-diagonal matrix in
+our case. Furthermore, it follows from the properties of
+the Laplacian matrix that KTM1 = 0, where 1 denotes a
+vector of all ones. In other words, the thin-membrane model
+is invariant to the addition of c1, where c is an arbitrary
+constant, and it allows the deviation from any overall mean
+level without having to specify the overall mean level itself.
+Such desirable properties make the thin-membrane model a
+popular smoothness prior in practice.
+For diagonal entries in the time-varying precision ma-
+trix, since they can only take positive values, we reparam-
+eterize K(t)
+jj as K(t)
+jj = exp(κ(t)
+j ). To promote the smooth
+variation of κ(t)
+j across t, we assume that κ(1:N)
+j follows a
+thin-membrane model with smoothness parameter β. We
+also impose the Jeffrey’s prior on β.
+Altogether, the proposed Bayesian model is summarized
+as a graphical model in Fig. 1. The joint distribution of all
+variables can be factorized as:
+p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β)
+=
+P
+N
+p(x(t)
+j |κ(t)
+j ,J(t)
+j,−j,s(t)
+j,−j)
+j=1
+t=1
+·
+P
+j=1
+P
+k=j+1
+p(s(1:N)
+jk |π1,A00,A11)p(J(1:N)
+jk |αjk)p(αjk)
+·
+P
+p(κ(1:N)
+j |β)p(π1)p(A00)p(A11)p(β). (12)
+j=1
+3 VARIATIONAL INFERENCE
+In this section, we develop a variational inference algorithm
+to learn the above Bayesian model. We first derive the
+4
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝐴00 𝐴11
+𝜋1 𝜋1 (1:𝑁)
+𝑠𝑗𝑘
+𝜋1 (1:𝑁)
+𝑠𝑗𝑘
+𝑗𝑘
+(1:𝑁)
+𝑠𝑗𝑘
+𝜋1 𝑗𝑘
+𝜋1 𝑗𝑘
+(1:𝑁)
+𝑠𝑗𝑘
+𝜋1 (1:𝑁)
+𝑠𝑗𝑘
+𝑗𝑘
+(1:𝑁)
+𝑠𝑗𝑘
+𝜋1 𝑗𝑘
+𝜋1 𝑗𝑘
+(1:𝑁)
+𝑠𝑗𝑘
+𝜋1 (1:𝑁)
+𝑠𝑗𝑘
+𝑗𝑘
+(1:𝑁)
+𝑠𝑗𝑘
+𝑗𝑘
+𝑗𝑘
+𝛼𝑗𝑘 𝛼𝑗𝑘 (1:𝑁)
+𝐽𝑗𝑘
+𝛼𝑗𝑘 (1:𝑁)
+𝐽𝑗𝑘
+𝑗𝑘
+(1:𝑁)
+𝐽𝑗𝑘
+𝛼𝑗𝑘 𝑗𝑘
+𝛼𝑗𝑘 𝑗𝑘
+(1:𝑁)
+𝐽𝑗𝑘
+𝛼𝑗𝑘 (1:𝑁)
+𝐽𝑗𝑘
+𝑗𝑘
+(1:𝑁)
+𝐽𝑗𝑘
+𝛼𝑗𝑘 𝑗𝑘
+𝛼𝑗𝑘 𝑗𝑘
+(1:𝑁)
+𝐽𝑗𝑘
+𝛼𝑗𝑘 (1:𝑁)
+𝐽𝑗𝑘
+𝑗𝑘
+(1:𝑁)
+𝐽𝑗𝑘
+𝑗𝑘
+𝑗𝑘
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝛽 𝜅𝑗
+(1:𝑁)
+𝑗
+𝑗
+𝑗
+𝑗 𝑗
+𝑗 𝑗
+𝑗 𝑗
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+𝑥(1:𝑁)
+(a)
+(b)
+(c)
+Fig. 2: Message passing scheme for updating (a) q(s(1:N)
+jk )
+(the red dashed arrows), q(π1), q(A00), and q(A11) (the blue
+dotted arrows), (b) q(J(1:N)
+jk ) (the red dashed arrows) and
+q(αjk) (the blue dotted arrow), and (c) q(κ(1:N)
+j ) (the red
+dashed arrows) and q(β) (the blue dotted arrow).
+low-complexity variational inference algorithm for BASS.
+Since the variational inference algorithm is often sensitive to
+local maxima, we further present how to utilize simulated
+annealing to help the algorithm escape from local maxima.
+We refer the readers to the summary of variational inference
+and natural gradients in Section A in the appendix before
+diving into the calculations in the sequel.
+3.1 Variational Inference for BASS
+Our objective is to approximate the intractable posterior dis-
+tribution p(s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β|x(1:N))
+by a tractable variational distribution, that is,
+q(s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β). Specifically,
+we apply the mean-field approximation and factorize the
+variational distribution as:
+=
+q(s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β)
+P
+P
+j=1
+k=j+1
+q(s(1:N)
+jk )q(J(1:N)
+jk )q(αjk)
+P
+j=1
+q(κ(1:N)
+j )q(π1)
+q(A00)q(A11)q(β). (13)
+For ease of exposition, we present the proposed algorithm
+from the perspective of message passing [1]. In a hierarchical
+Bayesian model, the update for each node only requires
+information (i.e., messages) from the nodes in its Markov
+blanket, including this node’s parents, children, and co-
+parents of its children.
+Given the Bayesian model in Fig. 1, the update rule
+of q(s(1:N)
+jk ) can be derived by passing messages in the
+directions of the red dashed arrows in Fig. 2a, resulting in:
+q(s(1:N)
+jk ) ∝exp
+N
+ϕs
+V(s(t)
+jk) +
+N
+ϕs
+E(s(t)
+jk,s(t−1)
+jk ), (14)
+t=1
+t=2
+where the node potential ϕs
+V and edge potential ϕs
+E are
+defined in (S.14)1 and (S.15) in Table S.1 in the appendix that
+1. S stands for equations, tables, and figures in the appendix.
+
+--- PAGE 5 ---
+are functions of those nodes in the Markov blanket of s(1:N)
+jk.
+Moreover, it is apparent that q(s(1:N)
+jk ) can be factorized as
+a binary Markov Chain. As such, the marginal and pairwise
+densities, q(s(t)
+jk) and q(s(t)
+jk,s(t−1)
+jk ), can then be computed
+via message passing in the binary Markov chain (i.e., the
+forward-backward algorithm) with time complexity O(N).
+Given q(s(t)
+jk) and q(s(t)
+jk,s(t−1)
+jk ), the variational distributions
+of the initial state π1 and the transition probabilities A00 and
+A11 can be derived by receiving messages from s(t)
+jk (see blue
+dotted arrows in Fig. 2a):
+q(π1) = Be(a,b), (15)
+q(A00) = Be(c0,d0), (16)
+q(A11) = Be(c1,d1). (17)
+where the shape parameters a, b, c0, d0, c1, and d1 of the
+Beta distributions can be updated as in (S.22)-(S.27).
+Similarly, as denoted by the red dashed arrows in Fig. 2b,
+q(J(1:N)
+jk ) can be updated by collecting messages from nodes
+in its Markov blanket, that is,
+q(J(1:N)
+jk ) ∝exp
+N
+ϕJ
+V(J(t)
+jk ) +
+t=1
+N
+t=2
+ϕJ
+E(J(t)
+jk ,J(t−1)
+jk ),
+(18)
+where the node potentials ϕJ
+V(J(t)
+jk ) and edge potentials
+ϕJ
+E(J(t)
+jk ,J(t−1)
+jk ) are defined in (S.16) and (S.17) in the
+appendix. The above expression corresponds to a Gauss-
+Markov chain, and therefore, the mean and variance for
+each J(t)
+jk and the pairwise covariance of J(t)
+jk and J(t−1)
+jk can
+be obtained via message passing (a.k.a. belief propagation)
+with complexity O(N). We can then update the variational
+distribution of αjk by receiving messages from J(1:N)
+jk (see
+blue dotted arrows in Fig. 2b) as:
+q(αjk) = Ga
+N−1
+2 ,
+N
+t=2⟨(J(t)
+jk−J(t−1)
+jk )2⟩
+2 , (19)
+where Ga(a,b) denotes a Gamma distribution with shape
+parameter aand rate parameter b.
+Finally, let us turn our attention to κ(1:N). The mes-
+sage updates for κ(1:N)
+j are indicated by the red dashed
+arrows in Fig. 2c. Note that the prior and likelihood are
+not conjugate in this case. As mentioned in the Section A
+in the appendix, we need to specify the functional form of
+q(κ(1:N)
+j ), compute the natural gradients, and then update
+the natural parameters of q(κ(1:N)
+j ) following (S.9). Here,
+we choose q(κ(1:N)
+j ) to be Gaussian. Owing to the thin-
+membrane priors on κ(1:N)
+j , q(κ(1:N)
+j ) is also associated with
+a Gauss-Markov chain, in the same fashion as q(J(1:N)
+jk ).
+Therefore, we can parameterize q(κ(1:N)
+j ) as:
+q(κ(1:N)
+j ) ∝exp
+N
+ϕκ
+V(κ(t)
+j ) +
+N
+ϕκ
+E(κ(t)
+j ,κ(t−1)
+j )
+t=1
+t=2
+∝exp
+N
+t=1
+Ωt,t
+−
+κ(t)
+2
+j
++ htκ(t)
+j−
+N
+Ωt,t−1κ(t)
+j κ(t−1)
+j ,
+t=2
+(20)
+2
+5
+where Ω denotes the N ×N tri-diagonal precision matrix
+and his the N-dimensional potential vector. In light of (S.9),
+Ω and h can be updated as in (S.19)-(S.21). Note that
+the step size ρ in (S.19)-(S.21) is chosen via line search.
+After obtaining the mean, the variance and the pairwise
+covariance of κ(1:N)
+j via message passing in the Gauss-
+Markov chain, we can update q(β) as q(β) = Ga((N−
+1)P/2,
+P
+j=1
+N
+t=2⟨(κ(t)
+j−κ(t−1)
+j )2⟩/2). Detailed derivation
+of the variational inference algorithm can be found in Sec-
+tion B in the appendix.
+3.2 Time Complexity
+We notice that the most expensive operations in the up-
+date rules in Table S.1 are the products ⟨K(t)
+j,−jk⟩x(t)
+−jk and
+⟨K(t)
+k,−jk⟩x(t)
+−jk in (S.12) and ⟨K(t)
+j,−j⟩x(t)
+−j in (S.18). The time
+complexity of these operations is O(P). The last prod-
+uct is used for updating the diagonal element κ(t)
+j , and
+hence, the time complexity for updating all NP diagonal
+elements in K(1:N) is O(NP2). On the other hand, the
+first two products are used for updating one off-diagonal
+element K(t)
+jk. Take into account all O(NP2) off-diagonal
+elements in K(1:N), and the overall time complexity of
+BASS should be O(NP3). However, instead of computing
+these products every time when updating an off-diagonal
+element K(t)
+jk, we can first keep a record of ⟨K(t)
+j,−j⟩x(t)
+−j for
+j = 1,···,P at the beginning of BASS. Next, for each off-
+diagonal element K(t)
+jk, the products can be computed as
+⟨K(t)
+j,−jk⟩x(t)
+−jk= ⟨K(t)
+j,−j⟩x(t)
+−j −⟨K(t)
+jk⟩x(t)
+k and likewise for
+⟨K(t)
+k,−jk⟩x(t)
+−jk. After updating the variational distribution of
+this off-diagonal element, we can then update the record as
+⟨K(t)
+j,−j⟩x(t)
+−j= ⟨K(t)
+j,−jk⟩x(t)
+−jk + ⟨K(t)
+jk⟩x(t)
+k and likewise for
+⟨K(t)
+k,−k⟩x(t)
+−k. As a consequence, we can cycle through all
+off-diagonal elements in K(1:N) without recomputing the
+products every time. The resulting time complexity of BASS
+can be reduced to O(NP2).
+3.3 Simulated Annealing
+As introduced in Section A in the appendix, the updated
+rules derived in Section 3.1 can also be written in the manner
+of natural gradient ascent as:
+θ{i+1}= (1−ρ)θ{i}+ ρ∇ηL1 θ{i}
+, (21)
+where θdenotes the parameters to be updated, ∇ηL1 θ{i}
+denotes the natural gradient of the evidence lower bound
+(ELBO) w.r.t. θ, and 0 < ρ < 1 is the step size. Since the
+ELBO is non-convex, the above variational inference algo-
+rithm suffers from the issue of local maxima. To counteract
+this problem, we employ simulated annealing and modify
+the update rule of the variational inference in (S.9) as [30]:
+˜
+θ= (1−ρ)θ{i}+ ρ
+1
+1
+T{i}∇ηL1 θ{i} + 1−
+T{i} ϵ{i}
+,
+(22)
+where T{i}denotes the annealing temperature in iteration
+i, and ϵ{i} denotes the annealing noise vector. Note that
+
+--- PAGE 6 ---
+T{i} →1 as i →∞. The update˜
+θ is accepted with the
+probability:
+˜
+p(θ{i+1}=
+˜
+θ) = min 1,exp
+L(
+θ) −L(θ{i})
+1−1/T{i} , (23)
+otherwise θ{i+1} = θ{i}. When the temperature T{i} is
+high,˜
+θis sufficiently volatile to avoid shallow local maxima.
+As T{i} decreases to 1 , the algorithm mimics the original
+variational inference and converges.
+Next, we discuss how to build the noise vector ϵ{i}
+.
+Currently, there is no generic rule for specifying the
+noise distribution. In this work, we only add noise when
+updating the natural parameters of q(s(1:N)
+jk ), q(J(1:N)
+jk ),
+and q(κ(1:N)
+j ), since the update rules for these param-
+eters are more complicated than the others and so the
+resulting estimates are more likely to converge to local
+maxima. Let ∇ηL1(θ{i}) denote the natural gradient of
+L1 in (S.11) w.r.t. the natural parameters θ of q(s(1:N)
+jk ),
+q(J(1:N)
+jk ), and q(κ(1:N)
+j ). It can be observed from the
+corresponding update rules (cf. Eqs. (S.12)-(S.21) in Ta-
+ble S.1) that ∇ηL1(θ{i}) can be decomposed into two terms:
+∇ηL1(θ{i}) = ∇ηL1(θ{i}
+,x(1:N)) + ∇ηL1(θ{i}
+,ξ), where
+∇ηL1(θ{i}
+,x(1:N)) is a function of the observations x(1:N)
+,
+and ∇ηL1(θ{i}
+,ξ) is a function of the hyperparameters
+ξ= {π1,A00,A11,α,β}. Correspondingly, we decompose
+the noise vector as ϵ{i}= ϵ{i}(x(1:N)) + ϵ{i}(ξ).
+For the hyperparameters ξ, we utilize their variational
+distributions to obtain the noise ϵ{i}(ξ). Concretely, we
+draw a random sample˜
+ξ of ξ from the variational dis-
+tribution in each iteration, and compute the noise vec-
+tor as ϵ{i}(ξ) = ∇ηL1(θ{i}
+˜
+,
+ξ). On the other hand, for
+˜
+the function of the observations, let ∇η
+L1(θ{i}
+,x(1:N)) =
+∇ηL1(θ{i}
+,x(1:N))/T{i}+ (1−1/T{i})ϵ{i}(x(1:N)) denote
+the noisy gradient that is corrupted by the annealing noise.
+As T{i} →1, ∇η
+˜
+L1(θ{i}
+,x(1:N)) becomes less noisy and
+converges to the exact gradient ∇ηL1(θ{i}
+,x(1:N)). Here,
+instead of proposing a distribution for ϵ{i}(x(1:N)), we
+˜
+specify the noisy gradient ∇η
+L1(θ{i}
+,x(1:N)) directly by
+replacing the observations x(1:N) in ∇ηL1(θ{i}
+,x(1:N))
+with its bootstrapped sample set˜
+x(1:N). Such bootstrapped
+sets are often used for time-invariant graphical model se-
+lection [26], [42], [43] so as to find a network that is ro-
+bust to bootstrapping. We borrow this idea and provide
+an empirical distribution for x(1:N) by bootstrapping the
+original observations. More specifically, for each time point
+t, we set˜
+x(t) = x(τ) by sampling τ uniformly from a
+window around t with width w, namely, {t−w,t−w+
+1,···,t+ w}. The noisy gradient can then be computed as
+˜
+∇η
+L1(θ{i}
+,x(1:N)) = ∇ηL1(θ{i}
+,˜
+x(1:N)). Furthermore, we
+set w= (1−1/T{i})N/2 such that the variance of the noisy
+˜
+gradient ∇η
+L1(θ{i}
+,x(1:N)) decreases with the decreases of
+˜
+T and ∇η
+L1(θ{i}
+,x(1:N)) converges to the exact gradient
+∇ηL1(θ{i}
+,x(1:N)) as T{i}→1.
+In practice, we increase R{i} = 1/T{i} instead of de-
+creasing T{i}as iincreases. Concretely, we first specify the
+number of iterations for annealing as Na. We then begin the
+algorithm with R{1} = 0 (i.e., T{1} = ∞) and increases
+R{i}by 10/Na in every 10th iteration. After Na iterations,
+R{Na} = 1 (i.e., T{Na} = 1). In our experiments, we set
+6
+Algorithm 1 BASS
+Input: The observations x(1:N)
+1:P and the number of iterations for
+annealing Na.
+Output: The estimated precision matrices ⟨K(1:N)⟩.
+for i = 1 to Na do
+- Compute w= (1−R{i})N/2.
+- Generate˜
+x(1:N)
+1:P by bootstrapping from x(1:N)
+1:P with window
+width w.
+- Sample˜
+π1,˜
+A00,˜
+A11,˜
+αjk, and˜
+βfrom their variational distribu-
+tions.
+- Update q(s(1:N)
+jk ), q(J(1:N)
+jk ), and q(κ(1:N)
+j ) following the pro-
+posed simulated annealing mechanism in Section 3.3.
+- Update q(π1), q(A00), q(A11), q(αjk), q(β) following their
+update rules as in Section 3.1.
+end for
+repeat
+- Update all variational distributions following their update rules
+as in Section 3.1.
+until convergence.
+false edges true edges
+false edges true edges
+1
+0.8
+0.6
+(t)>
+<sjk
+0.4
+0.2
+0
+1
+0.8
+0.6
+(t)>
+<sjk
+0.4
+0.2
+0
+50 100 150 200 250
+0 100 200 300 400 500
+iteration number
+iteration number
+(a) No annealing
+(b) Annealing
+Fig. 3: Estimation of 200 randomly selected ⟨s(t)
+jk⟩(i.e., zero
+pattern of the off-diagonal elements in K(1:T)) as a function
+of iteration number ifor BASS when applying to synthetic
+data with P = 20 and N = 1000 without and with simu-
+lated annealing. Half of the selected off-diagonal elements
+correspond to the absent edges in the true graph and other
+half correspond to the true edges.
+Na = 500 unless stated otherwise. A brief summary of
+the proposed BASS algorithm is presented in Algorithm 1.
+For the detailed implementation of the proposed simulated
+annealing technique, we refer the readers to Algorithm S.1
+in the appendix.
+In order to demonstrate the usefulness of the proposed
+simulated annealing approach, we depict the convergence
+results of BASS without and with simulated annealing in
+Fig. 3. Here, we consider a synthetic data set. The true time-
+varying graph corresponding to this data set is given. We
+then randomly select 100 true edges (cf. red dashed lines)
+and 100 absent edges (cf. green solid lines) from the true
+graph and check how the corresponding ⟨s(t)
+jk⟩changes as
+the algorithm proceeds. The initial values for all parameters
+are the same in both cases. We can tell from Fig. 3a that
+the true and false edges are partially mixed with each
+other in the original variational inference algorithm without
+annealing. By contrast, in Fig. 3b, after using the proposed
+simulated annealing approach, the red dashed lines clearly
+stand above the green lines as BASS proceeds. Note that
+⟨s(t)
+jk⟩denotes the existence probability of edge (j,k) at time
+t. The estimated ⟨s(t)
+jk⟩given by BASS with annealing is close
+to 1 for true edges and 0 for the false ones, successfully
+separating the true and false edges in an automated manner.
+
+--- PAGE 7 ---
+4 GRAPHICAL MODELS FOR STATIONARY TIME
+SERIES
+In this section, we discuss how to exploit BASS to learn
+interactions among P univariate stationary Gaussian pro-
+cesses (i.e., time series) y(1:N)
+1:P . A graphical model G= (V,E)
+for y(t) can be constructed by letting an abscent edge
+(j,k) ̸∈Edenote that the two entire time series y(1:N)
+j and
+y(1:N)
+k are conditionally independent given the remaining
+collection of time series y(1:N)
+−jk [44], that is,
+cov y(t)
+j ,y(t+τ)
+k |y(1:N)
+−jk = 0, ∀τ. (24)
+In other words, the lagged conditional covariance equals 0
+for all time lags τ. On the other hand, the conditional depen-
+dence can also be defined in the frequency domain of the
+time series. Concretely, we first define the spectral density
+matrix as the Fourier transform of the lagged covariance
+matrix cov(y(t)
+,y(t+τ)):
+S(ω) =
+cov(y(t)
+,y(t+τ)) exp(−iωτ), (25)
+τ
+for ω ∈ [0,2π]. Let K(ω) = [S(ω)]−1, the conditional
+independence between y(1:N)
+j and y(1:N)
+k holds if and only
+if [37], [44]:
+K(ω)
+jk = 0, ∀ω. (26)
+This suggests that one common zero entry in the inverse
+spectral density matrices across a certain frequency band
+is equivalent to the conditional independence between the
+corresponding two time series in this frequency band.
+Therefore, for a multivariate time series, we aim to infer
+the inverse spectral density matrices K(ω)
+.
+Here, we follow the state-of-the-art Whittle approxi-
+mation framework [35]: Suppose that f(ω)
+1:P is the discrete
+Fourier transform of y(1:N)
+1:P at frequency ω:
+f(ω)
+j=
+yt
+jexp(−iωt), (27)
+t
+then f(ω)
+1:P are independent complex Gaussian random vari-
+ables with mean zero and precision matrix given by the
+inverse spectral density matrix K(ω) at the same frequency:
+f(ω)
+1:P ∼Nc 0,K(ω)−1
+. (28)
+As a result, we can learn K(ω) that changes smoothly with
+ωfrom f(ω) using BASS. In this scenario, the covariate is the
+frequency ω. It should be stressed that the complex Gaussian
+distribution in (28) can be written as:
+p(f(ω)|K(ω)) ∝det(K(ω)) exp−f(ω)∗
+K(ω)f(ω)
+, (29)
+where f(ω)∗ denotes the complex conjugate transpose of
+f(ω). The above density function does not have the oper-
+ation of square root as in the density function of the Gaus-
+sian distribution for real numbers (2). The corresponding
+pseudo-likelihood of K(ω) can then be expressed as:
+p(f(ω)
+j |K(ω)
+jj ,K(ω)
+j,−j) ∝K(ω)
+jj exp−K(ω)
+jj f(ω)
+j f(ω)
+j
+−f(ω)
+j K(ω)
+j,−jf(ω)
+−j−f(ω)
+j K(ω)
+j,−jf(ω)
+−j
+7
+−K(ω)
+−1
+K(ω)
+jj
+j,−jf(ω)
+−j K(ω)
+j,−jf(ω)
+−j , (30)
+where f(ω)
+j is the complex conjugate of f(ω)
+j . In addition,
+the prior distribution on J(ω)
+jk is also a complex Gaussian
+distribution. We therefore modify the ELBO Land the cor-
+responding update rules accordingly. The detailed update
+rules are summarized in Table S.2 in the appendix.
+5 EXPERIMENTAL RESULTS
+In this section, we compare the proposed BASS algorithm
+with the state-of-the-art methods in the literature. Specif-
+ically, for the problem of learning time-varying graphical
+models, we consider three benchmark methods:
+1) KERNEL [13]-[16]: Kernel-smoothed covariance matri-
+ces S(t) are first estimated, and then a graphical model
+is inferred at each time point by solving the graphical
+lasso problem:
+K(t) = argmin
+tr(S(t)K(t))−log det K(t) + λ1∥K(t)∥1,
+K(t)≽0
+where λ1 controls the sparsity of K(t)
+.
+2) SINGLE [17], [19], [20]: It further controls the smooth-
+ness of K(t) over t by imposing penalty on the dif-
+ference between the precision matrices at every two
+consecutive time points:
+K(t) = argmin
+K(t)≽0
+N
+t=1
+tr(S(t)K(t))−log det K(t)+
+λ1∥K(t)∥1 + λ2
+N
+∥K(t) −K(t−1)∥1. (31)
+t=2
+3) LOGGLE [25]: It exploits the local group lasso penalty
+to promote the sparsity of K(t) and the smoothness
+across time simultaneously:
+K(t) = argmin
+K(t)≽0 t
+tr(S(t)K(t))−log det K(t)+
+λ1
+j̸=k τ∈D(t,d)
+K(τ)
+2
+jk
+, (32)
+where D(t,d) = {τ : |τ−t|≤d}denotes neighborhood
+around twith width d. The exact likelihood in the above
+expression is replaced by the pseudo-likelihood in the
+implementation to achieve better performance [25].
+The time complexity of the above three methods is O(NP3).
+On the other hand, for the problem of learning graphical
+models for stationary time series in frequency domain, we
+compare BASS with the GMS approach proposed in [37],
+which can be regarded as the counterpart of KERNEL in the
+frequency domain.
+5.1 Time-Varying Graphical Models (Time Domain)
+5.1.1 Synthetic Data
+Given the dimension P, the number of time points N,
+and the average number of edges Ne, we simulate syn-
+thetic Gaussian distributed data from time-varying graph-
+ical models as follows. We first generate the off-diagonal
+elements in the precision matrices K(1:N) as:
+K(t)
+jk= Ajksin πt
+2N + Bjkcos
+πt
+2N
+
+--- PAGE 8 ---
+8
+TABLE 1: Graph recovery results from different methods for synthetic data with different dimensions (P = 20,100,500,
+N = 1000, Ne = P). The standard deviations are shown in the brackets.
+Methods P = 20 Precision Recall F1-score Time(s) P = 100 Precision Recall F1-score Time(s) P = 500
+Precision Recall F1-score Time(s)
+BASS KERNEL (orcale) KERNEL (CV) SINGLE (oracle) SINGLE (CV) LOGGLE (oracle) LOGGLE (CV) 0.89 (5.06e-2) 0.86 (2.31e-2) 0.88 (3.12e-2) 1.76e2 (2.39) 0.83 (1.75e-2) 0.88 (4.37e-2) 0.85 (1.88e-2) 4.81e2 (7.24) 0.63 (1.18e-2) 0.91 (1.91e-2) 0.74 (1.32e-2) 6.51e2 (2.58e1) 0.86 (2.58e-2) 0.90 (3.62e-2) 0.88 (2.56e-2) 1.04e4 (3.19e2) 0.86 (2.54e-2) 0.89 (3.84e-2) 0.88 (2.79e-2) 5.09e4 (2.17e3) 0.89 (1.17e-2) 0.86 (3.98e-2) 0.88 (1.89e-2) 1.75e4 (1.03e3) 0.71 (2.18e-2) 0.93 (3.36e-2) 0.81 (1.78e-2) 5.08e4 (1.75e3) 0.82 (4.06e-2) 0.77 (3.89e-2) 0.80 (2.68e-2) 4.73e3 (2.24e1) 0.71 (1.94e-2) 0.79 (2.02e-2) 0.75 (7.21e-3) 4.50e4 (8.20e2) 0.71 (1.70e-2) 0.79 (2.23e-2) 0.75 (9.03e-3) 6.61e4 (1.07e3) 0.84 (1.26e-2) 0.74 (2.10e-2) 0.79 (1.01e-2) 1.58e6 (2.99e5)
+0.68 (1.60e-2) 0.51 (1.41e-2) 0.58 (7.53e-3) 6.94e6 (1.04e5)
+0.81 (1.51e-2) 0.78 (2.10e-2) 0.80 (9.59e-3) 1.51e6 (3.60e5)
+0.47 (1.15e-2) 0.80 (2.31e-2) 0.59 (1.41e-3) 5.07e6 (4.59e5)
+0.74 (1.02e-2) 0.69 (1.11e-2) 0.72 (1.01e-2) 1.33e5 (3.59e3)
+0.66 (2.45e-3) 0.49 (6.39e-3) 0.58 (4.50e-3) 5.80e6 (1.38e5)
+0.86 (1.72e-1) 0.29 (1.94e-1) 0.38 (1.75e-1) 8.59e6 (1.47e5)
+TABLE 2: Graph recovery results from different methods for synthetic data with different sample size (P = 20, N=
+500,1000,2000, Ne = P). The standard deviations are shown in the brackets.
+Methods N = 500 Precision Recall F1-score Time(s) N = 1000 Precision Recall F1-score Time(s) N = 2000
+Precision Recall F1-score Time(s)
+BASS KERNEL (orcale) KERNEL (CV) SINGLE (oracle) SINGLE (CV) LOGGLE (oracle) LOGGLE (CV) 0.83 (7.02e-2) 0.71 (2.52e-2) 0.77 (2.86e-2) 9.75e1 (1.85) 0.62 (4.25e-2) 0.84 (3.21e-2) 0.71 (1.69e-2) 2.33e2 (5.56) 0.53 (1.78e-2) 0.79 (1.21e-1) 0.61 (1.50e-1) 3.12e2 (5.05) 0.69 (5.37e-2) 0.82 (4.23e-2) 0.75 (1.67e-2) 4.17e3 (5.81e1) 0.70 (4.81e-2) 0.77 (6.95e-2) 0.73 (2.55e-2) 2.39e4 (1.49e3) 0.71 (3.24e-2) 0.83 (3.80e-2) 0.77 (4.77e-3) 8.28e3 (3.20e2) 0.59 (8.98e-2) 0.79 (5.29e-2) 0.67 (7.40e-2) 2.01e4 (7.29e2) 0.89 (5.06e-2) 0.86 (2.31e-2) 0.88 (3.12e-2) 1.76e2 (2.39) 0.83 (1.75e-2) 0.88 (4.37e-2) 0.85 (1.88e-2) 4.81e2 (7.24) 0.63 (1.18e-2) 0.91 (1.91e-2) 0.74 (1.32e-2) 6.51e2 (2.58e1) 0.86 (2.58e-2) 0.90 (3.62e-2) 0.88 (2.56e-2) 1.04e4 (3.19e2) 0.86 (2.54e-2) 0.89 (3.84e-2) 0.88 (2.79e-2) 5.09e4 (2.17e3) 0.89 (1.17e-2) 0.86 (3.98e-2) 0.88 (1.89e-2) 1.75e4 (1.03e3) 0.71 (2.18e-2) 0.93 (3.36e-2) 0.81 (1.78e-2) 5.08e4 (1.75e3) 0.94 (4.30e-2) 0.90 (4.98e-2) 0.92 (2.20e-2) 3.44e2 (6.24)
+0.88 (2.02e-2) 0.91 (2.32e-2) 0.89 (1.34e-2) 1.11e3 (4.48e1)
+0.84 (1.82e-2) 0.93 (1.48e-2) 0.88 (1.15e-2) 1.37e3 (3.10e1)
+0.92 (1.23e-2) 0.92 (2.31e-2) 0.92 (9.80e-3) 2.85e4 (4.99e2)
+0.92 (1.23e-2) 0.92 (2.31e-2) 0.92 (9.80e-3) 1.44e5 (3.81e3)
+0.93 (2.50e-2) 0.92 (3.02e-2) 0.92 (1.93e-2) 3.82e4 (3.25e3)
+0.80 (9.23e-2) 0.94 (3.49e-2) 0.86 (4.60e-2) 1.22e5 (1.05e4)
+TABLE 3: Graph recovery results from different methods for synthetic data with different density (P = 20, N = 1000,
+Ne = 10,20,40). The standard deviations are shown in the brackets.
+Methods Ne = 10 Precision Recall F1-score Time(s) Ne = 20 Precision Recall F1-score Time(s) Ne = 40
+Precision Recall F1-score Time(s)
+BASS KERNEL (orcale) KERNEL (CV) SINGLE (oracle) SINGLE (CV) LOGGLE (oracle) LOGGLE (CV) 0.90 (8.89e-2) 0.94 (2.16e-2) 0.92 (4.63e-2) 1.68e2 (3.18) 0.86 (1.33e-1) 0.88 (1.29e-1) 0.86 (2.52e-2) 4.51e2 (7.54) 0.77 (2.90e-1) 0.80 (1.72e-1) 0.73 (1.16e-1) 6.02e2 (2.92e1) 0.87 (2.58e-2) 0.90 (3.62e-2) 0.89 (2.56e-2) 1.04e4 (3.19e2) 0.67 (7.38e-2) 0.93 (2.42e-2) 0.78 (4.51e-2) 5.43e4 (5.52e3) 0.86 (7.43e-2) 0.89 (8.43e-2) 0.88 (3.11e-2) 1.77e4 (1.36e3) 0.55 (7.16e-2) 0.98 (2.18e-2) 0.70 (5.83e-2) 5.16e4 (2.52e3) 0.89 (5.06e-2) 0.86 (2.31e-2) 0.88 (3.12e-2) 1.76e2 (2.39) 0.83 (1.75e-2) 0.88 (4.37e-2) 0.85 (1.88e-2) 4.81e2 (7.24) 0.63 (1.18e-2) 0.91 (1.91e-2) 0.74 (1.32e-2) 6.51e2 (2.58e1) 0.86 (2.58e-2) 0.90 (3.62e-2) 0.88 (2.56e-2) 1.04e4 (3.19e2) 0.86 (2.54e-2) 0.89 (3.84e-2) 0.88 (2.79e-2) 5.09e4 (2.17e3) 0.89 (1.17e-2) 0.86 (3.98e-2) 0.88 (1.89e-2) 1.75e4 (1.03e3) 0.71 (2.18e-2) 0.93 (3.36e-2) 0.81 (1.78e-2) 5.08e4 (1.75e3) 0.85 (4.57e-2) 0.66 (5.84e-2) 0.74 (2.36e-2) 1.63e2 (1.80)
+0.90 (2.93e-2) 0.59 (6.16e-2) 0.71 (4.27e-2) 4.39e2 (7.26)
+0.58 (2.00e-1) 0.82 (1.36e-1) 0.65 (4.88e-2) 5.57e2 (2.23e1)
+0.87 (3.55e-2) 0.61 (5.38e-2) 0.72 (3.82e-2) 9.83e3 (1.90e2)
+0.65 (2.26e-1) 0.75 (1.20e-1) 0.66 (7.79e-2) 4.79e4 (1.60e3)
+0.86 (8.88e-3) 6.53 (5.24e-2) 0.74 (3.60e-2) 1.62e4 (9.66e2)
+0.76 (1.58e-1) 0.70 (7.45e-2) 0.72 (6.97e-2) 5.01e4 (1.89e3)
+Time
+106
+105
+104
+103
+102
+BADGE, slope=2.059
+KERNEL (oracle), slope=2.9195
+KERNEL (CV), slope=2.9475
+SINGLE (oracle), slope=3.1212
+SINGLE (CV), slope=3.054
+LOGGLE (oracle), slope=2.7697
+LOGGLE (CV), slope=2.8601
+102
+Dimension
+Fig. 4: Computational time as a function of dimension P.
+We fit a straight line to the logarithm of average run time in
+Table 1 vs. the logarithm of P, and compute the slope. The
+slope provides an empirical measure of the time complexity.
++ Cjksin π
+t
+N + Djk , (33)
+where for all j and k Ajk, Bjk, and Cjk are drawn uni-
+formly from [−1,−0.5] ∪[0.5,1], and Djk follows a uniform
+distribution in [−0.25,0.25]. We then set a threshold and
+zero out the off-elements whose magnitude is smaller than
+the threshold such that the average number of edges in
+K(1:N) is Ne. Next, we compute the diagonal entries as
+K(t)
+jj= k̸=j|K(t)
+jk|+ 0.1 to guarantee the positive defi-
+niteness of K(1:N). Finally, we draw a sample x(t) at each
+time point tfrom N(0,K(t)−1).
+We compare all methods in terms of precision, recall, F1-
+score, and computational time. Precision is defined as the
+proportion of correctly estimated edges to all the edges in
+the estimated graph; recall is defined as the proportion of
+correctly estimated edges to all the edges in the true graph;
+F1-score is defined as 2·precision·recall/(precision+recall),
+which is a weighted average of the precision and recall. For
+the benchmark methods, since the ground truth is given, we
+first select the tuning parameters that maximize the F1-score
+and refer to the results as oracle results (a.k.a. optimal re-
+sults). We also show the results when the tuning parameters
+are selected via cross validation (CV), which is commonly
+used in existing works [14], [17], [23]-[25]. More specifically,
+for all three frequentist methods, we choose the kernel band-
+width hfrom 5 candidates {exp(−4)N,exp(−3)N,···,N}
+and λ1 from 5 candidates {exp(−4),exp(−3),···
+,1}. We
+further select λ2 from {exp(−4),exp(−2),···
+,exp(4)}for
+SINGLE and d from {exp(−4)N,exp(−3)N,···,N} for
+LOGGLE. We show the results for graphs with different
+dimensions P, different sample sizes N, and different graph
+densities (characterized by the average number of edges Ne)
+respectively in Table 1, Table 2, and Table 3. The results
+are averaged over 5 trials and the standard deviation is
+presented in the brackets. All methods are implemented
+using R and Rcpp.
+We observe that BASS typically obtains the highest F1-
+score with the shortest period of computational time, re-
+gardless of the dimension, the sample size, and the graph
+density. In other words, BASS can well recover the time-
+varying graph structure in an automated fashion. On the
+other hand, the oracle results of LOGGLE and SINGLE are
+comparable to that of BASS. However, in practice, we have
+
+--- PAGE 9 ---
+no information on the true graphs and therefore cannot
+choose the tuning parameters that maximize the F1-score
+(i.e., minimize the difference between the true and estimated
+graphs). As mentioned before, one practical approach to
+choosing the tuning parameters is CV. Unfortunately, as can
+be observed from Table 1-3, the CV results are typically
+worse than the oracle results, indicating that CV cannot
+always find the optimal tuning parameters. Since we only
+consider 5 candidates for each tuning parameter and so
+the distance between every two combinations of tuning
+parameters is relatively large, the wrong choice of the
+optimal parameters may lead to a large gap between the
+CV and the oracle results. Additionally, we can see that
+LOGGLE and SINGLE outperform KERNEL in terms of
+F1-score after capturing the temporal dependence across
+K(t). Nevertheless, they become prohibitively slow when
+P ≥100, severely hindering their application to large-scale
+problems. By contrast, BASS improves the estimation accu-
+racy while being more efficient. Indeed, as shown in Fig. 4,
+the computational time of BASS approximately increases
+quadratically with P, whereas that of the other methods is
+approximately a cubic function of P. These observations are
+in agreement with the theoretical time complexity. On the
+other hand, the computational time of all methods increases
+linearly with N (see Table 2), while the graph density
+does not have much effect on the computational time (see
+Table 3). Finally, we find that the performance of BASS
+and all oracle results in terms of F1-score improves as the
+dimension P decreases, the graph density Ne decreases or
+the sample size N increases. In general, more information is
+required to reliably estimate the true graphs when P or Ne
+increases, but the sample size N remains invariant in these
+cases, thus degrading the performance of these methods. On
+the other hand, according to Eq. (33), the precision matrix
+K(t) changes more slowly with t as the sample size N
+increases, and so it becomes easier to estimate the time-
+varying graphs. This explains the improvement of the F1-
+score with increasing N.
+5.1.2 Stock Return Data of 78 Banks
+We infer time-varying financial networks from the daily
+stock return data during the 2008 Great Recession (from
+2005 to 2013) of 78 banks in 25 countries around the
+world. Learning financial networks from data greatly helps
+to model the system risk in a financial market [45]; such
+networks can be utilized to find the interactions between fi-
+nancial institutions for risk contagion that impair the system
+stability as well as to determine which institutions are more
+contagious or subject to contagion. The 78 banks are those
+in the world’s top 150 (by assets) whose data are publicly
+available at Yahoo Finance (https://finance.yahoo.com/)
+from 2005 to 2013. In total, we have 2348 observations for
+each of the 78 variables. 6.49% of the data are missing at
+random. The proposed Bayesian method, BASS, can deal
+with the missing data, by inferring their variational distri-
+butions along with the distribution of the precision matrices,
+whereas the frequentist methods cannot. As such, we use the
+data imputed by BASS as the input to KERNEL, SINGLE,
+and LOGGLE. The tuning parameters in these methods are
+selected by CV. Before applying all methods, we normalize
+the data to have unit variance. The time-varying variance
+9
+number of edges
+400
+350
+300
+250
+200
+BASS
+KERNEL
+SINGLE
+LOGGLE
+Lehman bankruptcy
+Range of the three peaks in [48]
+2005-01-03
+2006-01-02
+2007-01-01
+2008-01-01
+2009-01-02
+2010-01-01
+2011-01-03
+2012-01-02
+2013-01-01
+2013-12-31
+time
+(a)
+average number of connections
+10
+8
+6
+4
+2005-01-03
+US
+Europe
+Asia-Pacific
+2006-01-02
+2007-01-01
+2008-01-01
+2009-01-02
+2010-01-01
+2011-01-03
+2012-01-02
+2013-01-01
+2013-12-31
+time
+(b)
+Fig. 5: Results of the stock return data of 78 banks: (a)
+the number of edges as a function of time resulting from
+different methods; (b) the average number of connections
+for banks in US, Europe, and Asia-Pacific given by BASS.
+for data normalization is inferred via kernel smoothing, and
+the kernel bandwidth is chosen via CV.
+The estimated number of edges in the time-varying net-
+works as a function of time resulting from different methods
+is summarized in Fig. 5a. The critical point during the 2008
+global financial crisis is the Lehman bankruptcy on Sept.
+15, 2008 when the US government started to implement a
+huge stimulus package so as to alleviate the influence of the
+financial crisis [46]. As demonstrated in Fig. 5a, the number
+of edges resulting from all methods tends to increase before
+the Lehman bankruptcy and then decreases gradually after
+it. In the viewpoint of system risk, all banks in the financial
+system would progressively suffer from the financial crisis
+due to the risk contagion, leading to similar stock price
+movement and more connections in the networks during the
+financial crisis [47]. Apart from the major peak in 2008, BASS
+further yields another two peaks in 2010 and 2011. These
+two peaks correspond to the Greek debt crisis of 2009-2010
+and the subsequent sovereign debt crisis of 2011 in Europe.
+Interestingly, Demirer et al. [48] analyzed the volatilities of
+96 banks in the world’s top 150 and further constructed
+time-varying networks by inferring sparse vector autore-
+gressive approximation models in sliding windows of the
+volatility data. The three peaks were also observed in their
+experiment; the range of the three peaks in [48] is shown in
+Fig. 5a. Here we learn networks from the stock return data
+by means of BASS, instead of extracting them from volatil-
+ities, yet we obtain similar results. As opposed to BASS,
+
+--- PAGE 10 ---
+10
+US
+Canada
+Brazil
+UK
+France
+Germany
+Netherlands
+Spain
+Italy
+Swizerland
+(a) 2005-01-03 (b) 2006-01-02 (c) 2007-01-01 (d) 2008-01-01 (e) 2009-01-02
+Sweden
+Denmark
+Norway
+Belgium
+Ireland
+Greece
+Portugal
+China
+Japan
+Korea
+Singapore
+Malaysia
+New Zealand
+Australia
+South Africa
+and Europe, the European banks also lost a tremendous
+amount on toxic assets and from bad loans. Consequently,
+the connections for European banks also increased. In late
+2007 and 2008, the 2007 subprime mortgage crisis in US
+finally led to the global financial crisis [46], since US sat
+in the center of the network. We can see that the entire
+financial network in 2008 (see Fig. 6d-6e) is much denser
+than the one before and after the crisis (see Fig. 6a and
+Fig. 6j). In the post-Lehman period, the US market calmed
+after the government injected a massive amount of capital
+into major US banks [46]. Thus, the number of connections
+for US banks decreased correspondingly. On the other hand,
+the European debt crisis occurred in Greece in late 2009
+and further spread to Ireland and Portugal [49]. The delay
+of the rescue package for Greece caused the second peak
+of connections for European banks in May 2010. Later in
+2011, the debt crisis further affected Spain and Italy [49],
+leading to the third peak for Europe from June to August in
+2011 in Fig. 5b. Note that the number of connections for US
+banks was low when the debt crisis first happened in 2009.
+However, due to risk contagion in the financial network, the
+number of connections for US banks also reached another
+peak in 2011. On the other hand, since there is a fewer
+number of connections between Asia-Pacific countries and
+US and Europe (see Fig. 6), the financial crisis did not impact
+Asia-Pacific countries as severely as US and Europe.
+(f) 2010-01-01 (g) 2011-01-03 (h) 2012-01-02 (i) 2013-01-01 (j) 2013-12-31
+Fig. 6: Financial networks resulting from BASS from 2005 to 2013. The networks are time-varying. The banks are clustered
+according to their regions in an automatic fashion.
+the three peaks are not very obvious for KERNEL, SINGLE,
+and LOGGLE. The results of these methods may become
+better by selecting the tuning parameters from a larger set
+of candidates, at the expense of increased computational
+time. Unfortunately, the computational time for KERNEL,
+SINGLE, and LOGGLE is already 1.48e5, 4.90e7, and 8.06e6
+seconds respectively, and testing more candidates of the
+tuning parameters will make these methods distressingly
+slow. On the other hand, BASS only takes 3.08e4 seconds to
+converge. In summary, BASS can better capture the changes
+in the financial networks in less amount of run time.
+Next, let us delve into the results given by BASS. We plot
+the estimated financial networks at the beginning of each
+year from 2005 to 2013 in Fig. 6. In this figure, the banks are
+clustered according to their regions automatically, as banks
+in the same region are expected to have more interactions.
+We further choose the cluster of US, Europe (including
+UK), and Asia-Pacific and depict the average number of
+connections for banks in each cluster as a function of time
+in Fig. 5b. Both Fig. 5b and Fig. 6 tell us that number of
+connections for US and European banks is larger than that
+of banks in Asia-Pacific. In light of the theory of system risk,
+the financial institutions with more connections are called
+central institutions (i.e., sit in the center of the financial
+system). Such institutions are more sensitive to financial
+crises, and conversely, their failure can lead to the break-
+down of the entire system with a larger probability [45].
+With this theory in mind, we can now analyze how the
+networks changed during the financial crisis. Before the
+Lehman bankruptcy, the average number of connections
+for US banks first increased in 2006, due to the Govern-
+ment’s unexpected decision to tighten monetary policy in
+May and June that year [48]. There was no other major
+shock in 2006 though, and therefore, the average number
+of connections for US banks decreased later in 2006 [48].
+In early 2007, the collapse of several mortgage originators
+led to the sharp increase of connections in US [46]. Due
+to the large number of connections between banks in US
+5.2 Graphical Models for Time Series (Frequency Do-
+main)
+5.2.1 Synthetic Data
+To test the proposed method for inferring graphical models
+in the frequency domain, we consider simulated time series
+with length N generated from a first order vector autore-
+gressive process for P variables. Specifically, we simulate
+data from the model
+y(t) = Ay(t−1) + ϵ(t)
+, (34)
+
+--- PAGE 11 ---
+11
+TABLE 4: Graph recovery results from BASS and GMS for synthetic time series with different dimensions (P = 20,100,
+N = 1000, Ne = P). The standard deviations are shown in the brackets.
+Methods P = 20 Precision Recall F1-score Time(s) P = 100
+Precision Recall F1-score Time(s)
+BASS GMS (orcale) GMS (CV) 0.90 (3.14e-2) 0.88 (4.23e-2) 0.89 (3.09e-2) 2.18e2 (2.10e1) 0.83 (1.05e-1) 0.72 (8.27e-2) 0.76 (7.17e-2) 3.36e3 (5.13e1) 0.63 (1.02e-1) 0.78 (1.20e-1) 0.69 (8.18e-2) 4.32e3 (7.93e2) 0.88 (4.90e-2) 0.71 (3.92e-2) 0.78 (4.20e-2) 4.75e3 (2.85e2)
+0.71 (1.94e-2) 0.79 (2.02e-2) 0.75 (7.21e-3) 4.16e5 (6.20e3)
+0.71 (7.69e-2) 0.68 (2.53e-2) 0.69 (3.69e-2) 5.05e5 (9.34e3)
+TABLE 5: Graph recovery results from BASS and GMS for synthetic time series with different lengths (P = 20, N=
+500,1000,2000, Ne = P). The standard deviations are shown in the brackets.
+Methods N = 500 N = 1000 N = 2000
+Precision Recall F1-score Time(s) Precision Recall F1-score Time(s) Precision Recall F1-score Time(s)
+BASS GMS (orcale) GMS (CV) 0.90 (6.51e-2) 0.81 (9.32e-2) 0.85 (6.74e-2) 1.11e2 (8.26) 0.90 (1.15e-1) 0.70 (1.09e-1) 0.78 (9.26e-2) 1.70e3 (9.68) 0.50 (3.17e-1) 0.76 (1.61e-1) 0.53 (1.94e-1) 2.76e3 (1.55e2) 0.90 (3.14e-2) 0.88 (4.23e-2) 0.89 (3.09e-2) 2.18e2 (2.10e1) 0.83 (1.05e-1) 0.72 (8.27e-2) 0.76 (7.17e-2) 3.36e3 (5.13e1) 0.63 (1.02e-1) 0.78 (1.20e-1) 0.69 (8.18e-2) 4.32e3 (7.93e2) 0.89 (8.40e-2) 0.94 (3.60e-2) 0.91 (5.74e-2) 4.44e2 (5.56e1)
+0.80 (2.74e-2) 0.73 (1.12e-1) 0.76 (6.04e-2) 7.28e3 (5.12e2)
+0.75 (7.56e-2) 0.73 (1.03e-1) 0.74 (7.36e-2) 9.01e3 (9.79e2)
+TABLE 6: Graph recovery results from BASS and GMS for synthetic time series with different graph density (P = 20,
+N = 1000, Ne = 10,20,40). The standard deviations are shown in the brackets.
+Methods Ne = 10 Precision Recall F1-score Time(s) Ne = 20 Precision Recall F1-score Time(s) Ne = 40
+Precision Recall F1-score Time(s)
+BASS GMS (orcale) GMS (CV) 0.93 (1.16e-1) 0.97 (6.88e-2) 0.95 (6.49e-2) 2.28e2 (1.18e1) 0.90 (6.87e-2) 0.81 (2.64e-2) 0.85 (3.77e-2) 3.46e3 (9.44e1) 0.79 (1.62e-1) 0.80 (3.60e-2) 0.79 (8.35e-2) 4.70e3 (7.87e2) 0.90 (3.14e-2) 0.88 (4.23e-2) 0.89 (3.09e-2) 2.18e2 (2.10e1) 0.83 (1.05e-1) 0.72 (8.27e-2) 0.76 (7.17e-2) 3.36e3 (5.13e1) 0.63 (1.02e-1) 0.78 (1.20e-1) 0.69 (8.18e-2) 4.32e3 (7.93e2) 0.93 (4.20e-2) 0.72 (2.89e-2) 0.81 (2.37e-2) 2.04e2 (7.90)
+0.74 (7.61e-2) 0.68 (2.10e-2) 0.71 (4.12e-2) 3.68e3 (3.32e1)
+0.74 (7.61e-2) 0.68 (2.10e-2) 0.71 (4.12e-2) 5.03e3 (7.12e2)
+where y(t) ∈ RP
+, A ∈ RP×P, and ϵ(t) ∼ N(0,I). The
+inverse spectral density of the process is then given by [38]:
+K(ω) = I+ A′A+ exp(−iω)A+ exp(iω)A′
+. (35)
+We consider time series with different dimensions, sample
+sizes, and graph density, and compare the results given by
+BASS with those of GMS [37]. The graph density is charac-
+terized by the number of non-zero elements in A, which is
+denoted as Ne in the sequel. For GMS, the kernel bandwidth
+h is selected from {exp(−4)N,exp(−2)N,···
+,exp(4)N}
+and λ1 is chosen from {exp(−4),exp(−3),···
+,1}. Again,
+we select the tuning parameters by maximizing the F1-
+score between the estimated and true graphs (i.e., the oracle
+results) as well as using CV. Before applying these methods,
+we first normalize the data y(1:N)
+1:P to have unit variance. We
+then apply the normalized Fourier transform to obtain the
+Fourier coefficients f(1:N)
+1:P such that the variance of f(1:N)
+1:P
+does not increase with N. The results averaged over 5 trials
+are summarized in Table 4-6.
+The results are similar to those in the time domain.
+Hence, we only provide a brief summary of the results here.
+BASS yields the best performance in the terms of the F1-
+score with the least amount of computational time in all
+cases. The oracle results are the second best. CV cannot
+always select the optimal tuning parameters, and so the CV
+results are worse than the oracle results. We can also observe
+that the increase of dimension P or the graph density Ne
+deteriorates the performance, whereas the increase of the
+sample size N improves the performance, as expected. The
+computational time of BASS and GMS is approximately a
+linear function of NP2 and NP3 respectively.
+5.2.2 Scalp EEG of AD Patients
+In this section, we consider the problem of inferring func-
+tional brain networks from scalp EEG recordings. Specifi-
+cally, we analyze two data sets. The first one contains 22
+patients with mild cognitive impairment (MCI, a.k.a. pre-
+dementia) and 38 healthy control subjects [6]. The patients
+complained of the memory problem, and later on, they all
+number of edges
+50
+40
+30
+20
+10
+number of edges
+150
+100
+50
+patients controls
+(a) BASS
+patients controls
+(b) GMS
+Fig. 7: Boxplots of the number of edges given by BASS and
+GMS for the first data set with MCI patients.
+number of edges
+60
+40
+20
+200
+number of edges
+180
+160
+140
+patients controls
+patients controls
+(a) BASS
+(b) GMS
+Fig. 8: Boxplots of the number of edges given by BASS and
+GMS for the second data set with Mild AD patients.
+developed mild AD (i.e., the first stage of AD). The second
+data set consists of 17 patients with mild AD and 24 control
+subjects [7]. For more details, please refer to Section C in
+the appendix. Although AD cannot be cured at present,
+existing symptom-delaying medications are proven to be
+more effective at early stages of AD, such as MCI and mild
+AD [6]. On the other hand, scalp EEG recording systems
+are inexpensive and potentially mobile, thus making it a
+useful tool to screen a large population for the risk of
+AD. As a result, it is crucial to identify the patients from
+scalp EEG signals at early stages of AD. Learning functional
+brain networks can help to distinguish between patients and
+healthy people [52].
+We first perform the normalized Fourier transform on
+
+--- PAGE 12 ---
+all channels of EEG signals to obtain f(ω). We only consider
+f(ω) in the frequency band 4−30Hz in order to filter out the
+noise in the signal. K(ω) is then inferred from f(ω) by apply-
+ing the proposed BASS algorithm. We further split K(ω) into
+three frequency ranges: 4−8Hz, 8−12Hz, and 12−30Hz,
+as suggested by previous works on the same data sets [6],
+[7]. For each frequency band, we infer the corresponding
+graphical models by finding the common zero patterns of
+all K(ω) for ω in this band. We compare BASS with GMS
+(CV) in this experiment to check which method can yield
+graphs that can better distinguish between the patients
+and the control subjects. The candidate set of the kernel
+bandwidth hand the penalty parameter λ1 for GMS (CV) is
+respectively {exp(−3)N,exp(−2.5)N,···
+,exp(−1)N}and
+{exp(−5),exp(−4.5),···
+,exp(−0.5)}
+First, we count the number of edges in the graphical
+models, which can be regarded as a measure of synchrony
+between different EEG channels. We observe that graphical
+models in 4−8Hz can best distinguish between patients and
+controls for both data sets and both methods. We depict in
+Fig. 7-8 the boxplots of the number of edges in the graphical
+models. Clearly, the graphical models for patients are more
+sparse than those for healthy people, and this phenomenon
+becomes more pronounced for Mild AD patients. Such
+findings are consistent with the loss of synchrony within the
+EEG signals for AD patients as reported in the literature [6],
+[7]. We further conduct the Mann-Whitney test on the num-
+ber of edges in the two sets of graphical models, respectively
+for the patients and the controls. The resulting p-value given
+by BASS for the two data sets is respectively 7.55 ×10−3
+and 1.49 ×10−3, which are statistically significant. As a
+comparison, the p-value resulting from GMS is 3.99 ×10−1
+for the MCI data and 9.26 ×10−2 for the Mild AD data.
+Next, we further train a random forest classifier based on
+the estimated brain networks to differentiate between the
+patients and the controls. The input to the classifier is the
+adjacency matrices associated with the networks. We then
+use the leave-one-out CV to evaluate the performance of the
+classifier. The accuracy yielded by BASS for the two data
+sets is 80.00% and 85.37% respectively, whereas that of GMS
+is 65.85% and 70%. On the other hand, the computational
+time averaged over all subjects is 3.50 ×102 seconds for
+BASS and 1.40 ×104 seconds for GMS. Apparently, BASS
+can better describe the perturbations in the EEG synchrony
+for MCI and mild AD patients, while being more efficient.
+6 CONCLUSIONS
+In this paper, we propose a novel Bayesian model BASS to
+solve the problem of estimating dynamic graphical models.
+In contrast to the existing methods that have a high time
+complexity of O(NP3) and require extensive parameter
+tuning, the time complexity of BASS is only O(NP2) and it
+is free of tuning. Specifically, we develop a natural gradient
+based variational inference algorithm to learn the Bayesian
+model. To deal with the problem of local maxima, we resort
+to simulated annealing and propose to use bootstrapping to
+generate the annealing noise. Compared with the existing
+methods, BASS can better recover the true graphs with the
+least amount of computational time. We then apply BASS to
+analyze the stock return data of 78 banks worldwide, and
+12
+observe that the resulting financial network becomes denser
+during the 2008 global financial crisis and the subsequent
+European debt crises. On the other hand, we find the resem-
+blance between inferring time-varying inverse covariance
+matrices and frequency-varying inverse spectral density
+matrices, and extend BASS to learn graphical models among
+a multitude of stationary time series in the frequency do-
+main. Results from EEG data of MCI and mild AD patients
+show that the proposed model may help to diagnose AD
+from scalp EEG at an early stage.
+As BASS can only tackle Gaussian distributed data at
+present, we intend to extend it to non-Gaussian data by
+means of Gaussian copulas [53] in future work. Addition-
+ally, it is interesting to extend BASS to deal with piece-
+wise constant graphical models [52]. In this case, the data
+can be partitioned into a certain number of time segments.
+The graph within each segment remains unchanged, but
+the graphs for every two consecutive segments can be com-
+pletely different. Such piece-wise constant graphical models
+also find wide applications in practice [12], [52].
+REFERENCES
+[1] H. Yu, and J. Dauwels, “Variational Bayes Learning of Time-Varying
+Graphcial Models,” Proc. MLSP, 2016.
+[2] D. Koller and N. Friedman, “Probabilistic Graphical Models,” The
+MIT Press, 2009.
+[3] N. Meinshausen, and B. B ¨uhlmann, “High-dimensional graphs and
+variable selection with the lasso,” The annals of statistics, vol. 34, no.
+3, pp. 1436-1462, 2006.
+[4] M. Yuan, “High dimensional inverse covariance matrix estimation
+via linear programming,” J. Mach. Learn. Res., vol. 11, pp. 2261-2286,
+2010.
+[5] T. Sun, and C. H. Zhang, “Sparse matrix inversion with scaled
+lasso,” J. Mach. Learn. Res., vol. 14, no. 1, pp. 3385-3418, 2013.
+[6] S. Oh, O. Dalal, K. Khare, and B. Rajaratnam, “Optimization meth-
+ods for sparse pseudo-likelihood graphical model selection,” In
+Proc. NIPS, pp. 667-675, 2014.
+[7] H. Liu, and L. Wang, “Tiger: A tuning-insensitive approach for
+optimally estimating gaussian graphical models,” Electronic Journal
+of Statistics, vol. 11, no. 1, pp. 241-294, 2017.
+[8] J. Friedman, T. Hastie, and R. Tibshirani, “Sparse inverse covariance
+estimation with the graphical lasso,” Biostatistics, 9 (3): 432-441,
+2008.
+[9] C. J. Hsieh, M. A. Sustik, I. S. Dhillon, and P. Ravikumar, “QUIC:
+quadratic approximation for sparse inverse covariance estimation,”
+J. Mach. Learn. Res., 15(1), 2911-2947, 2014.
+[10] H. Yu, L. Xin, and J. Dauwels, “Variational Wishart Approximation
+for Graphical Model Selection: Monoscale and Multiscale Models,”
+IEEE Trans. Signal Process., 67(24), 6468-6482, 2019.
+[11] H. Yu, S. Wu, L. Xin, and J. Dauwels, “Fast Bayesian inference of
+sparse networks with automatic sparsity determination,” J. Mach.
+Learn. Res., 21(124), 1-54, 2020.
+[12] M. A. Kramer, U. T. Eden, E. D. Kolaczyk, R. Zepeda, E. N. Es-
+kandar, and S. S. Cash, “Coalescence and Fragmentation of Cortical
+Networks during Focal Seizures”, J. Neurosci., 30 (30): 10076-10085,
+2010.
+[13] S. Zhou, J. Lafferty, and L. Wasserman, “Time varying undirected
+graphs,” Mach. Learn., 80: 295-319, 2010.
+[14] M. Kolar, L. Song, A. Ahmed, and E. P. Xing, “Estimating Time-
+Varying Networks,” Ann. Appl. Math., 4 (1): 94-123, 2010.
+[15] M. Kolar and E. P. Xing, “On Time Varying Undirected Graphs,”
+J. Mach. Learn. Res., 15 W&CP, 2011.
+[16] H. Qiu and F. Han, “Joint estimation of multiple graphical models
+from high dimensional time series,” J. R. Statist. Soc. B, 78 (2): 487-
+507, 2016.
+[17] R. P. Monti, P. Hellyer, D. Sharp, R. Leech, C. Anagnostopoulos,
+G. Montana, “Estimating time-varying brain connectivity networks
+from functional MRI time series,” NeuroImage, 103: 427-443, 2014.
+[18] A. Ahmed and E. P. Xing, “Recovering time-varying networks of
+dependencies in social and biological studies,” Proc. Natl. Acad. Sci.
+USA, 106 (29): 11878-11883, 2009.
+
+--- PAGE 13 ---
+[19] A. J. Gibberd and J. D. B. Nelson, “High Dimensional Changepoint
+Detection with a Dynamic Graphical Lasso,” Proc. ICASSP, 2014.
+[20] S. Yang, Z. Lu, X. Shen, P. Wonka, and J. Ye, “Fused Multiple
+Graphical Lasso,” SIAM J. Optim., 25 (2): 916-943, 2015.
+[21] A. J. Gibberd and J. D. B. Nelson, “Estimating Dynamic Graphical
+Models from Multivariate Time-Series Data,” Proc. AALTD, 2015.
+[22] E. C. Wit and A. Abbruzzo, “Inferring slowly-changing dynamic
+gene-regulatory networks,” BMC bioinformatics, vol. 16(S6), no. S5,
+2015.
+[23] A. J. Gibberd and J. D. Nelson, “Regularized estimation of piece-
+wise constant gaussian graphical models: The group-fused graph-
+ical lasso,” Journal of Computational and Graphical Statistics, vol. 26,
+no. 3, pp. 623-634, 2017.
+[24] D. Hallac, Y. Park, S. Boyd, and J. Leskovec, “Network inference
+via the time-varying graphical lasso,” In Proc. SIGKDD, pp. 205-213,
+2017.
+[25] J. Yang and J. Peng, “Estimating time-varying graphical models,”
+Journal of Computational and Graphical Statistics, vol. 29, no. 1, pp.
+191-202, 2020.
+[26] H. Liu, K. Roeder, and L. Wasserman, “Stability Approach to
+Regularization Selection (StARS) for High Dimensional Graphical
+Models,” Proc. NIPS, 2010.
+[27] J. Ziniel and P. Schniter, “Dynamic Compressive Sensing of Time-
+Varying Signals via Approximate Message Passing,” IEEE Trans.
+Signal Process., vol. 61, no. 21, pp. 5270-5284, 2013.
+[28] M. R. Andersen, O. Winther, and L. K. Hansen, “Bayesian Infer-
+ence for Structured Spike and Slab Priors,” Proc. NIPS, 2014.
+[29] H. Yu, J. Dauwels, and P. Johnathan, “Extreme-Value Graphical
+Models with Multiple Covariates,” IEEE Trans. Signal Process., 62
+(21): 5734-5747, 2014.
+[30] S. Gultekin, A. Zhang, and J. Paisley, “Asymptotic Simulated
+Annealing for Variational Inference,” In 2018 IEEE Global Communi-
+cations Conference (GLOBECOM), pp. 1-7, 2018.
+[31] R. Dahlhaus, ”Graphical interaction models for multivariate time
+series,” Metrika, vol. 51, no. 2, pp. 157-172, 2000.
+[32] Y. Matsuda, “A test statistic for graphical modelling of multivari-
+ate time series,” Biometrika, vol. 93 no. 2, pp. 399–409, 2006.
+[33] R. J. Wolstenholme and A. T. Walden, ”An efficient approach to
+graphical modeling of time series,” IEEE Trans. Signal Process., vol.
+63, no. 12, pp. 3266-3276, 2015.
+[34] J. K. Tugnait, “Edge Exclusion Tests for Graphical Model Selection:
+Complex Gaussian Vectors and Time Series,” IEEE Trans. Signal
+Process., 67(19), 5062-5077, 2019.
+[35] P. Whittle, “The analysis of multiple stationary time series,” J. R.
+Statist. Soc. B, vol. 15, no. 1, pp. 125-139, 1953.
+[36] F. R. Bach and M. I. Jordan, “Learning graphical models for
+stationary time series,” IEEE Trans. Signal Process., vol. 52, no. 8,
+pp. 2189–2199, 2004.
+[37] A. Jung, G. Hannak, and N. Goertz, “Graphical LASSO based
+Model Selection for Time Series,” IEEE Signal Process. Lett., vol. 22,
+no. 10, pp. 1781-1785, 2015.
+[38] J. Songsiri and L. Vandenberghe, “Topology selection in graphical
+models of autoregressive processes,” J. Mach. Learn. Res., vol. 11,
+pp. 2671-2705, 2010.
+[39] A. Tank, N. J. Foti, and E. B. Fox, E. B. “Bayesian structure learning
+for stationary time series,” In Proc. UAI, pp. 872-881, 2015.
+[40] H. Ishwaran and J. S. Rao, “Spike and slab variable selection:
+Frequentist and Bayesian strategies,” Ann. Stat., vol. 33, no. 2, pp.
+730-773, 2005.
+[41] C. Zhang, J. Butepage, H. Kjellstr¨om, and S. Mandt, “Advances
+in variational inference,” IEEE transactions on pattern analysis and
+machine intelligence, 41(8), 2008-2026, 2019.
+[42] N. Meinshausen, P. B ¨uhlmann, “Stability Selection,” J. Roy. Statist.
+Soc. B - Stat. Methodol., vol. 72, pp. 417-473, 2010.
+[43] S. Li, L. Hsu, J. Peng, and P. Wang, “Bootstrap inference for net-
+work construction with an application to a breast cancer microarray
+study,” Ann. Appl. Stat., vol. 7, no. 1, pp. 391-417, 2013.
+[44] J. Dauwels, H. Yu, X. Wang, F. Vialatte, C. Latchoumane, J. Jeong,
+and A. Cichocki, “Inferring Brain Networks through Graphical
+Models with Hidden Variables”, Mach. Learn. & Interpretation in
+Neuroimaging, Lecture Notes in Comput. Sci., Springer, pp. 194-201,
+2012.
+[45] M. Billio, M. Getmansky, A. W Lo, and L. Pelizzon, “Econometric
+measures of connectedness and systemic risk in the finance and
+insurance sectors,” Journal of financial economics, 104(3):535–559,
+2012.
+13
+[46] M. Williams. “Uncontrolled risk: lessons of Lehman brothers and
+how systemic risk can still bring down the world financial system,”
+McGraw Hill Professional, 2010.
+[47] P. Glasserman, and H. P. Young, H. P, “Contagion in financial
+networks,” Journal of Economic Literature, 54(3), 779-831, 2016.
+[48] M. Demirer, F. X. Diebold, L. Liu, and K. Yilmaz, “Estimating
+global bank network connectedness,” Journal of Applied Econo-
+metrics, 33(1), 1-15, 2018.
+[49] V. Constancio, “Contagion and the European debt crisis,” Finan-
+cial Stability Review, 16, 109-121, 2012.
+[50] J. Dauwels, F. Vialatte, T. Musha, and A. Cichocki, “A comparative
+study of synchrony measures for the early diagnosis of Alzheimer’s
+disease based on EEG,” NeuroImage, vol. 49, pp. 668-693, 2010.
+[51] G. Henderson, E. Ifeachor, N. Hudson, C. Goh, N. Outram, S.
+Wimalaratna, C. Del Percio, and F. Vecchio, “Development and
+assessment of methods for detecting dementia using the human
+electroencephalogram,” IEEE Trans. Biom. Eng, vol. 53, pp. 1557-
+1568, 2006.
+[52] H. Yu and J. Dauwels. “Modeling functional networks via
+piecewise-stationary graphical models,” In Signal Process. and Mach.
+Learn. for Biomedical Big Data, pp. 193–208. CRC Press, 2018.
+[53] H. Yu, J. Dauwels, and X. Wang, “Copula Gaussian Graphical
+Models with Hidden Variables,” Proceedings of ICASSP 2012, pp.
+2177–2180, 2012.
+Hang Yu (S’12-M’15) is a Senior Algorithm Ex-
+pert at Ant Group, China. Before joining Ant
+Group, he was a Senior Research Fellow at
+Nanyang Technological University (NTU), Singa-
+pore. He received the Ph.D. degree in electrical
+and electronics engineering from NTU in 2015.
+His research interests include graphical models,
+Bayesian inference, stochastic optimization, ex-
+treme value statistics, deep learning, and ma-
+chine learning.
+Songwei Wu received his B.S. degree in statis-
+tics from Sun Yat-Sen University (SYSU), China
+in 2011, and the Ph.D. degree in electrical and
+electronic engineering from Nanyang Techno-
+logical University(NTU), Singapore in 2020. He
+now works as a quantitative researcher. His re-
+search interest lies in convex optimization, ma-
+chine learning, and quantitative finance.
+Justin Dauwels (S’02-M’05-SM’12) is an Asso-
+ciate Professor at TU Delft since January 2021.
+Prior to this, he was an Associate Professor
+with the School of Electrical and Electronic En-
+gineering at Nanyang Technological University
+(NTU), Singapore. His research interests are
+in Bayesian statistics, iterative signal process-
+ing, and computational neuroscience. He ob-
+tained the PhD degree in electrical engineering
+at the Swiss Polytechnical Institute of Technol-
+ogy (ETH) in Zurich in December 2005. He was
+a postdoctoral fellow at the RIKEN Brain Science Institute (2006-2007)
+and a research scientist at the Massachusetts Institute of Technology
+(2008-2010). He has been a JSPS postdoctoral fellow (2007), a BAEF
+fellow (2008), a Henri-Benedictus Fellow of the King Baudouin Founda-
+tion (2008), and a JSPS invited fellow (2010, 2011). His research team
+has won several best paper awards at international conferences. He has
+filed 5 US patents related to data analytics.
+
+--- PAGE 14 ---
+14
+APPENDIX A
+VARATIONAL INFERENCE AND NATURAL GRADIENTS
+Suppose that variables x, z1, and z2 form a hierarchical Bayesian model, in which xis observed whereas z1 and z2 are the
+latent variables. The joint distribution can be factorized as: p(x,z1,z2) = p(x|z1)p(z1|z2)p(z2). The ultimate goal of the
+variational inference is to approximate the exact but intractable posterior p(z1,z2|x) by a tractable variational distribution
+q(z1,z2) that is closest in Kullback-Leibler (KL) divergence to p(z1,z2|x). Minimizing the KL divergence is equivalent to
+maximizing a lower bound of the evidence log p(x), that is [1],
+L= Eq(z1,z2)[log p(x,z1,z2)]−Eq(z1,z2)[log q(z1,z2)], (S.1)
+where Eq(z1,z2) is the expectation over the distribution q(z1,z2) and Lis often referred to as evidence lower bound
+(ELBO) [1], [2]. The inequality stems from Jensen’s inequality and the equality holds when q(z1,z2) = p(z1,z2|x).
+Typically, we apply the mean-field approximation and factorize the variational distribution as q(z1,z2) = q(z1)q(z2).
+Next, we choose q(z1) and q(z2) that maximize the ELBO L. In the case where all distributions in the Bayesian model
+are from the exponential family and are conditionally conjugate, the classical expectation-maximization variational Bayes
+algorithm [1], [2] provides an efficient tool to update the variational distributions. Suppose that p(z2) takes the following
+exponential form:
+p(z2) ∝exp γ′φ(z2), (S.2)
+where γ is a vector of natural parameters (a.k.a. canonical parameters) and φ(z2) = [φ1(z2),···,φm(z2)] denotes the
+vector of sufficient statistics. Since the prior p(z2) is conjugate to the likelihood p(z1|z2), we can express the likelihood in
+the same functional form as the prior w.r.t. z2:
+p(z1|z2) ∝exp φ(z2)′ψ(z1), (S.3)
+where φ(z2) denotes the natural parameters, and ψ(z1) depending on z1 only denotes the sufficient statistics. The
+variational distribution q(zi) for i∈{1,2}that maximizes Lcan be derived as [1], [2]:
+q(zi) ∝exp Eq(z−i)[log p(x,z1,z2)] (S.4)
+Note that the expectation inside the exponential is taken over all latent variables except the one whose variational
+distribution is to be updated. The expectation-maximization variational Bayes algorithm then cycles through the update
+rules for q(z1) and q(z2) until convergence. This algorithm fully exploits the geometry of the posterior and implicitly
+adopts natural gradients, resulting in simple close-form update rules and faster convergence than standard gradients [2]-
+[4]. However, (S.4) yields a distribution with a close-form expression only under the conjugate scenario.
+In the case where the pair of prior and the likelihood is not conjugate, we first specify the functional form of the
+variational distribution, compute the natural gradient w.r.t. the natural parameters of the distribution, and then follow the
+direction of the natural gradients to update these parameters. Concretely, we still specify the variational distribution to be
+the exponential family distributions, due to their generality and many useful algebraic properties. As such, q(z2) can be
+expressed as:
+q(z2|θ) = exp θ′φ(z2)−A(θ), (S.5)
+where θ is a vector of natural parameters and A(θ) = log exp[θ′φ(z2)]dz2 is the log-partition function. We call the
+above representation minimal if all components of the vector of sufficient statistics φ(z2) = [φ1(z2),···,φm(z2)] are
+linearly independent for all z2. Minimal representation suggests that every distribution q(z2|θ) has a unique natural
+parameterization θ. We further define the mean parameter vector as η= E[φ(z2)]. It is easy to show that:
+η= ∇θA(θ). (S.6)
+Note that this mapping is one-to-one if and only if the representation is minimal. Next, we consider optimizing the natural
+parameters θ of the variational distribution following the direction of the natural gradient. The natural gradient pre-
+multiplies the standard gradient by the inverse of the Fisher information matrix I. In particular for distributions in the
+minimal exponential family (i.e., q(z2|θ)), the resulting Fisher information matrix is given by:
+I(θ) =−Eq(z2) ∇2
+θlog q(z2|θ) = ∇2
+θA(θ) = ∂η
+∂θ. (S.7)
+The last equality follows directly from (S.6). Thus, the natural gradient of Lw.r.t. θcan be simplified as:
+I(θ)−1∇θL= I(θ)−1 ∂η
+∂θ∇ηL= ∇ηL. (S.8)
+In other words, for variational distributions in the minimal exponential family, the natural gradient of the ELBO Lw.r.t.
+to the natural parameters θis equivalent to the standard gradient of Lw.r.t. the corresponding mean parameters η. We
+further notice that the second term in L(S.1) is the entropy of q(z2|θ) and its gradient w.r.t. η is−θ. As a result, let
+
+--- PAGE 15 ---
+15
+L1 = Eq(z1,z2)[log p(x,z1,z2)] denote the first term in L(S.1) and 0 <ρ≤1 be the step size, the update rule of θfor the
+natural gradient algorithm is:
+θ{i+1}= (1−ρ)θ{i}+ ρ∇ηL1 θ{i}
+. (S.9)
+Note that the above natural gradient update rule amounts to the expectation-maximization update rule in (S.4) when p(z2)
+and p(z1|z2) are conjugate as in (S.2) and (S.3) and ρ = 1. For instance, the update rule for q(z2) resulting from both
+algorithms is the same and can be written as:
+q(z2) ∝exp γ+ ⟨ψ(z1)⟩′φ(z2). (S.10)
+In other words, the expectation-maximization algorithm is a special case of the natural gradient algorithm when the
+Bayesian model is conditionally conjugate. The natural gradient variational inference algorithm is guaranteed to achieve
+linear convergence with a constant step size ρunder mild conditions [4]. In practice, to further accelerate the convergence,
+we follow [3] to set ρ= 1 for the conjugate pairs (i.e., applying the expectation-maximization variational Bayes update rule
+in (S.4)) and to use the line search method to determine the step size ρfor the non-conjugate pairs. The convergence with
+this step size scheme can be easily proven as in [5], since the ELBO is guaranteed to increase in every iteration.
+APPENDIX B
+DERIVATION OF THE ELBO AND THE VARIATIONAL INFERENCE ALGORITHM
+In this section, we derive the closed-form expressions of the first term L1 in the ELBO and the variational inference
+algorithm for BASS.
+Recall that the joint of distribution can be factorized as:
+p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β)
+= p(x(1:N)|s(1:N),J(1:N)
+,κ(1:N))p(s(1:N)|π1,A00,A11)p(J(1:N)|α)p(κ(1:N)|β)p(π1)p(A00)p(A11)p(α)p(β)
+=
+P
+N
+p(x(t)
+j |κ(t)
+j ,J(t)
+j,−j,s(t)
+j,−j)
+P
+P
+j=1
+t=1
+j=1
+k=j+1
+p(s(1:N)
+jk |π1,A00,A11)p(J(1:N)
+jk |αjk)p(αjk)
+P
+p(κ(1:N)
+j |β)
+j=1
+·p(π1)p(A00)p(A11)p(β). (S.28)
+Correspondingly, the first term L1 in the ELBO can be expanded as:
+L1 = Eq log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β)
+=
+P
+N
+Eq log p(x(t)
+j |κ(t)
+j ,J(t)
+j,−j,s(t)
+j,−j) +
+P
+P
+j=1
+t=1
+j=1
+k=j+1
+Eq log p(s(1:N)
+jk |π1,A00,A11) + Eq log p(J(1:N)
+jk |αjk) +
+Eq log p(αjk) +
+P
+Eq log p(κ(1:N)
+j |β) + Eq log p(π1) + Eq log p(A00) + Eq log p(A11) + Eq log p(β).
+j=1
+(S.29)
+Note the that expectations are over the variational distribution q(s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β). Next, we focus
+on each expectation individually:
+Eq log p(x(t)
+j |κ(t)
+j ,J(t)
+j,−j,s(t)
+j,−j) =
+1
+2⟨κ(t)
+j ⟩−1
+2⟨exp κ(t)
+j ⟩x(t)
+2
+−x(t)
+j
+j ⟨K(t)
+j,−j⟩x(t)
+−j
+1
+−
+2⟨exp−κ(t)
+j ⟩x(t)
+′
+−j
+⟨K−j,jKj,−j⟩x(t)
+−j, (S.30)
+Eq log p(s(1:N)
+jk |π1,A00,A11) = ⟨δ(s(1)
+jk = 1)⟩⟨log π1⟩+ ⟨δ(s(1)
+jk = 0)⟩⟨log(1−π1)⟩+ ⟨δ(s(t−1)
+jk = 0,s(t)
+jk = 0)⟩⟨log A00⟩
++ ⟨δ(s(t−1)
+jk = 0,s(t)
+jk = 1)⟩⟨log(1−A00)⟩+ ⟨δ(s(t−1)
+jk = 1,s(t)
+jk = 0)⟩⟨log(1−A11)⟩
++ ⟨δ(s(t−1)
+jk = 1,s(t)
+jk = 1)⟩⟨log A11⟩, (S.31)
+Eq log p(J(1:N)
+jk |αjk) = N−1
+2 ⟨log αjk⟩−1
+2⟨αjk⟩
+N
+⟨J(t)
+jk−J(t−1)
+jk
+2⟩, (S.32)
+t=2
+Eq log p(αjk) = −⟨log αjk⟩, (S.33)
+Eq log p(κ(1:N)
+j |β) =
+P(N−1)
+2 ⟨log β⟩−1
+2⟨β⟩
+N
+⟨κ(t)
+j−κ(t−1)
+j
+2⟩, (S.34)
+t=2
+Eq log p(β) = −⟨log β⟩, (S.35)
+Eq log p(π1) = Eq log p(A00) = Eq log p(A11) = 0. (S.36)
+
+--- PAGE 16 ---
+16
+TABLE S.1: ELBO and detailed update rules of BASS.
+L1 =
+N
+t=1
+P
+j=1
+1
+2 ⟨κ(t)
+j ⟩−
+1
+2 ⟨exp κ(t)
+j ⟩x(t)
+2
+j
+−x(t)
+j ⟨K(t)
+j,−j ⟩x(t)
+−j−
+1
+2 ⟨exp−κ(t)
+j ⟩x(t)
+′
+−j
+⟨K−j,j Kj,−j ⟩x(t)
+−j +
+P
+j=1
+P
+k=j+1
+⟨δ(s(1)
+jk = 1)⟩⟨log π1⟩+
+⟨δ(s(1)
+jk = 0)⟩⟨log(1−π1)⟩ +
+N
+t=2
+P
+j=1
+P
+k=j+1
+⟨δ(s(t−1)
+jk = 0,s(t)
+jk = 0)⟩⟨log A00⟩+ ⟨δ(s(t−1)
+jk = 0,s(t)
+jk = 1)⟩⟨log(1−A00)⟩+
+⟨δ(s(t−1)
+jk = 1,s(t)
+jk = 0)⟩⟨log(1−A11)⟩+ ⟨δ(s(t−1)
+jk = 1,s(t)
+jk = 1)⟩⟨log A11⟩−
+1
+2 ⟨αjk⟩⟨J(t)
+jk
+−J(t−1)
+jk
+2⟩ −
+1
+2 ⟨β⟩⟨κ(t)
+j−κ(t−1)
+j
+2⟩
++
+N−1
+2
+−1
+P
+P
+⟨log αjk⟩+
+P(N−1)
+2
+−1 ⟨log β⟩. (S.11)
+j=1
+k=j+1
+∂L1
+∂⟨K(t)
+jk ⟩=−2x(t)
+j x(t)
+k −⟨exp(−κ(t)
+j )⟩x(t)
+k ⟨K(t)
+j,−jk⟩x(t)
+−jk −⟨exp(−κ(t)
+k )⟩x(t)
+j ⟨K(t)
+k,−jk⟩x(t)
+−jk. (S.12)
+∂L1
+1
+∂⟨K(t)
+2
+⟩=−
+2 ⟨exp(−κ(t)
+j )⟩x(t)
+2
+k
++ ⟨exp(−κ(t)
+k )⟩x(t)
+2
+j
+). (S.13)
+jk
+s
+ϕ
+V(s(t)
+jk ) =
+
+δ(s(t)
+jk = 1)⟨log π1⟩+ δ(s(t)
+jk = 0)⟨log(1−π1)⟩−
+∂L1
+⟨J(t)
+∂L1
+jk ⟩+ 2
+∂⟨K(t)
+jk ⟩
+∂⟨K(t)
+2
+jk
+⟨J(t)
+2
+jk
+⟩
+⟩ s(t)
+jk , t= 1.
+(S.14)
+−
+∂L1
+⟨J(t)
+jk ⟩+ 2
+∂L1
+⟨J(t)
+2
+∂⟨K(t)
+jk ⟩
+∂⟨K(t)
+2
+jk
+⟩
+⟩ s(t)
+jk , t>1.
+jk
+s
+ϕ
+E(s(t)
+jk ,s(t−1)
+jk ) = δ(s(t−1)
+jk = 0,s(t)
+jk = 1)⟨log A01⟩+ δ(s(t−1)
+jk = 0,s(t)
+jk = 0)⟨log(1−A01)⟩+ δ(s(t−1)
+jk = 1,s(t)
+jk = 1)⟨log A11⟩
++ δ(s(t−1)
+jk = 1,s(t)
+jk = 0)⟨log(1−A11). (S.15)
+J
+ϕ
+V(J(t)
+jk ) =
+
+∂L1
+2
+⟨s(t)
+1
+jk ⟩−
+∂⟨K(t)
+⟩
+2 ⟨αjk⟩ J(t)
+2
+∂L1
++
+jk
+⟨s(t)
+jk ⟩J(t)
+∂⟨K(t)
+jk
+jk ⟩
+jk , t∈{1,N}.
+(S.16)
+∂L1
+⟨s(t)
+∂⟨K(t)
+2
+⟩
+jk ⟩−⟨αjk⟩ J(t)
+2
+∂L1
++
+jk
+⟨s(t)
+jk ⟩J(t)
+∂⟨K(t)
+jk , 1 <t<N.
+jk
+jk ⟩
+J
+ϕ
+E(J(t)
+jk ,J(t−1)
+jk ) = −⟨αjk⟩J(t)
+jk J(t−1)
+jk. (S.17)
+∂L1
+1
+x(t)
+′
+⟨K(t)
+1
+x(t)
+′
+⟨K(t)
+∂⟨exp(−κ(t)
+j )⟩=−
+2
+−j
+−j,j K(t)
+j,−j ⟩x(t)
+−j=−
+2
+−j
+−j,j ⟩⟨K(t)
+j,−j ⟩x(t)
+−j + V[K(t)
+j,−j ]x(t)
+−j
+2
+. (S.18)
+h{i+1}
+t = (1−ρ)h{i}
+t + ρ
+2
+1−x(t)
+2
+j
+⟨exp(κ(t)
+j )⟩(1 −⟨κ(t)
+∂L1
+j ⟩)−2
+⟨exp(−κ(t)
+j )⟩(1 + ⟨κ(t)
+∂⟨exp(−κ(t)
+j ⟩). (S.19)
+j )⟩
+Ω{i+1}
+t,t =
+
+(1−ρ)Ω{i+1}
+t,t + ρ ⟨β⟩+
+(1−ρ)Ω{i+1}
+t,t + ρ 2⟨β⟩+
+1
+2
+x(t)
+2
+j
+⟨exp(κ(t)
+∂L1
+j )⟩−2
+∂⟨exp(−κ(t)
+j )⟩
+1
+2
+x(t)
+2
+j
+⟨exp(κ(t)
+∂L1
+j )⟩−2
+∂⟨exp(−κ(t)
+j )⟩
+⟨exp(−κ(t)
+j )⟩ , t∈{1,N}.
+⟨exp(−κ(t)
+j )⟩, 1 <t<N.
+(S.20)
+Ω{i+1}
+t,t−1 = (1−ρ)Ω{i+1}
+t,t−1−ρ⟨β⟩. (S.21)
+c0 = 1 +
+j k
+c1 = 1 +
+j k
+a= 1 +
+j k
+N
+t=2
+N
+t=2
+q(s(1)
+jk = 1). (S.22) b= 1 +
+j k
+q(s(t)
+jk = 0,s(t−1)
+jk = 0). (S.24) d0 = 1 +
+j k
+N
+t=2
+q(s(t)
+jk = 1,s(t−1)
+jk = 1). (S.26) d1 = 1 +
+j k
+N
+t=2
+q(s(1)
+jk = 0). (S.23)
+q(s(t)
+jk = 1,s(t−1)
+jk = 0). (S.25)
+q(s(t)
+jk = 0,s(t−1)
+jk = 1). (S.27)
+By substituting (S.30)-(S.36) into (S.29), we can obtain the expression of L1 in (S.11) in Table S.2.
+On the other hand, we factorize the variational distribution q(s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β) as:
+q(s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β)
+=
+P
+P
+j=1
+k=j+1
+q(s(1:N)
+jk )q(J(1:N)
+jk )q(αjk)
+P
+q(κ(1:N)
+j )q(π1)q(A00)q(A11)q(β). (S.37)
+j=1
+Recall that the priors and likelihoods of all variables except κ(1:N)
+j are conjugate to each other. For the conjugate pairs,
+the variational distributions can be updated following the expectation maximization variational Bayes algorithm in (S.4).
+Specifically,
+q(s(1:N)
+jk ) ∝exp E
+q(s(1:N)
+−jk ,J(1:N),κ(1:N),π1,A00,A11,α,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β), (S.38)
+q(J(1:N)
+jk ) ∝exp E
+q(s(1:N),J(1:N)
+−jk ,κ(1:N),π1,A00,A11,α,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β), (S.39)
+q(αjk) ∝exp Eq(s(1:N),J(1:N),κ(1:N),π1,A00,A11,α−jk,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β), (S.40)
+q(π1) ∝exp Eq(s(1:N),J(1:N),κ(1:N),A00,A11,α,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β), (S.41)
+
+--- PAGE 17 ---
+17
+q(A00) ∝exp Eq(s(1:N),J(1:N),κ(1:N),π1,A11,α,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β), (S.42)
+q(A11) ∝exp Eq(s(1:N),J(1:N),κ(1:N),π1,A00,α,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β), (S.43)
+q(β) ∝exp Eq(s(1:N),J(1:N),κ(1:N),π1,A00,A11,α) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β). (S.44)
+The expectations inside the exponential functions are taken over the variational distributions of all variables except the one
+to be updated in the expressions. By substituting (S.30)-(S.36) into the above expressions and then removing the irrelevant
+constant terms, we can obtain the expressions of the variational distributions in (14)-(19) in the main body of the paper.
+Next, let us focus on q(κ(1:N)
+j ) whose prior and likelihood are not conjugate. The expectation maximization variational
+Bayes algorithm will not work in this case, since the log-partition function is intractable for the following expression
+exp E
+q(s(1:N),J(1:N),κ(1:N)
+−j ,π1,A00,A11,α,β) log p(x(1:N)
+,s(1:N),J(1:N)
+,κ(1:N),π1,A00,A11,α,β). (S.45)
+Instead, we follow the natural gradient variational inference algorithm. Under this scenario, we need to specify the
+functional of q(κ(1:N)
+j ) first. More specifically, we specify q(κ(1:N)
+j ) to be a Gaussian distribution with precision matrix
+Ω and potential vector h. Moreover, we can tell from (S.45) that q(κ(1:N)
+j ) corresponds to Markov chain, in which κ(t)
+j only
+have conditional dependence with κ(t−1)
+j and κ(t+1)
+j . As a result, Ω should be a tri-diagonal matrix. On the other hand, L1
+in terms of q(κ(1:N)
+j ) can be expressed as:
+L1(q(κ(1:N)
+j )) = 1
+2
+N
+t=1
+⟨κ(t)
+j ⟩−⟨exp(κ(t)
+j )⟩x(t)
+2
+j
+−⟨exp(−κ(t)
+j )⟩x(t)
+′
+−j
+⟨K−j,jKj,−j⟩x(t)
+−j−
+⟨β⟩
+N
+⟨(κ(t)
+j−κ(t−1)
+j )2⟩,
+t=2
+2
+(S.46)
+−⟨κ(t)
+2
+j
+∂L1
+⟩/2
+We then compute the gradient of L1 w.r.t. the mean parameters ⟨κ(t)
+j ⟩, −⟨κ(t)
+2
+j
+⟩/2, and −⟨κ(t−1)
+j κ(t)
+j ⟩as:
+∂L1
+⟨κ(t)
+j ⟩=
+1
+2
+1−x(t)
+2
+j
+⟨exp(κ(t)
+j )⟩(1 −⟨κ(t)
+j ⟩)−2 ∂L1
+∂⟨exp(−κ(t)
+j )⟩⟨exp(−κ(t)
+j )⟩(1 + ⟨κ(t)
+j ⟩), (S.47)
+∂L1
+=
+
+1
+⟨β⟩+
+2
+x(t)
+2
+j
+⟨exp(κ(t)
+j )⟩−2 ∂L1
+∂⟨exp(−κ(t)
+j )⟩⟨exp(−κ(t)
+j )⟩, t∈{1,N},
+(S.48)
+1
+2⟨β⟩+
+2
+x(t)
+2
+j
+⟨exp(κ(t)
+j )⟩−2 ∂L1
+∂⟨exp(−κ(t)
+j )⟩⟨exp(−κ(t)
+j )⟩, 1 <t<N,
+−⟨κ(t−1)
+j κ(t)
+j ⟩= −⟨β⟩. (S.49)
+where
+⟨exp(κ(t)
+j )⟩= exp ⟨κ(t)
+1
+j ⟩+
+2 ⟨κ(t)
+2
+j
+⟩−⟨κ(t)
+j ⟩2
+, (S.50)
+⟨exp(−κ(t)
+j )⟩= exp −⟨κ(t)
+1
+j ⟩+
+2 ⟨κ(t)
+2
+j
+⟩−⟨κ(t)
+j ⟩2
+, (S.51)
+∂L1
+1
+x(t)
+′
+∂⟨exp(−κ(t)
+j )⟩=−
+2
+−j
+⟨K(t)
+−j,jK(t)
+j,−j⟩x(t)
+−j. (S.52)
+It follows from the natural gradient variational inference algorithm (S.9) that
+h{i+1}
+t = (1−ρ)h{i}
+∂L1
+t + ρ
+⟨κ(t)
+j ⟩, (S.53)
+Ω{i+1}
+t,t = (1−ρ)Ω{i+1}
+∂L1
+t,t + ρ+ ρ
+−⟨κ(t)
+2
+, (S.54)
+j
+⟩/2
+Ω{i+1}
+t,t−1 = (1−ρ)Ω{i+1}
+∂L1
+t,t−1 + ρ
+−⟨κ(t−1)
+j κ(t)
+j ⟩. (S.55)
+(S.56)
+Substitute (S.47)-(S.49) into (S.53)-(S.55), and we can get the update rules for q(κ(1:N)
+j ) as in (S.20)-(S.69) in Table S.2.
+
+--- PAGE 18 ---
+18
+Algorithm S.1 BASS
+Input: The observations x(1:N)
+1:P and the number of iterations for annealing Na.
+Output: The estimated precision matrices ⟨K(1:N)⟩.
+Initialize all variational distributions and set R{1}= 0.
+- Compute ⟨K(t)
+j,−j⟩x(t)
+−j for j = 1,···,P and t= 1,···,N.
+for i = 1 to Na do
+- Compute w= (1−R{i})N/2.
+- Generate˜
+x(1:N)
+1:P by bootstrapping from x(1:N)
+1:P with window width w.
+- Compute ⟨K(t)
+j,−j⟩˜
+x(t)
+−j for j = 1,···,P and t= 1,···,N.
+for j = 1 to P do
+for k = j + 1 to P do
+- Compute ⟨K(t)
+j,−jk⟩x(t)
+−jk= ⟨K(t)
+j,−j⟩x(t)
+−j −⟨K(t)
+jk⟩x(t)
+k and ⟨K(t)
+k,−jk⟩x(t)
+−jk= ⟨K(t)
+k,−k⟩x(t)
+−k −⟨K(t)
+jk⟩x(t)
+k.
+- Compute ⟨K(t)
+j,−jk⟩˜
+x(t)
+−jk= ⟨K(t)
+j,−j⟩˜
+x(t)
+−j −⟨K(t)
+jk⟩˜
+x(t)
+k and ⟨K(t)
+k,−jk⟩˜
+x(t)
+−jk= ⟨K(t)
+k,−k⟩˜
+x(t)
+−k −⟨K(t)
+jk⟩˜
+x(t)
+k.
+- Compute ∂L1/∂⟨K(t)
+jk⟩and ∂L1/∂⟨K(t)
+2
+jk
+⟩as in (S.57) and (S.58).
+- Compute ∂˜
+L1/∂⟨K(t)
+jk⟩and ∂˜
+L1/∂⟨K(t)
+2
+jk
+⟩by replacing x(1:N)
+1:P in(S.57) and (S.58) with˜
+x(1:N)
+1:P.
+- Compute the ELBO w.r.t. q(s(1:N)
+jk ) as
+L(q(s(1:N)
+jk )) = ⟨s(1)
+jk ⟩⟨log π1⟩+ (1 −⟨s(1)
+jk ⟩)⟨log(1−π1)⟩+ N
+t=1⟨s(t)
+jk⟩(⟨J(t)
+jk ⟩∂L1/∂⟨K(t)
+jk⟩+ ⟨J(t)
+2
+jk
+⟩∂L1/∂⟨K(t)
+2
+jk
+⟩)+
+N
+t=2[q(s(t−1)
+jk = 0,s(t)
+jk = 0)⟨log A00⟩+ q(s(t−1)
+jk = 0,s(t)
+jk = 1)⟨log(1−A00)⟩+
+q(s(t−1)
+jk = 1,s(t)
+jk = 0)⟨log(1−A11)⟩+ q(s(t−1)
+jk = 1,s(t)
+jk = 1)⟨log A11⟩] + H(q(s(1:N)
+jk )).
+- Sample˜
+π1 ∼q(π1),˜
+A00 ∼q(A00), and˜
+A11 ∼q(A11).
+- Compute q(˜s(1:N)
+jk ) by replacing in (14) x(1:N)
+1:P with˜
+x(1:N)
+1:P , ⟨log π1⟩with R{i}⟨log π1⟩+ (1−R{i}) log ˜π1 and likewise for the
+remaining
+terms regarding π1, A00 and A11.
+- Compute q(˜s(t)
+jk) and q(˜s(t)
+jk,˜
+s(t−1)
+jk ) for all tvia message passing and further evaluate L(q(˜s(1:N)
+jk )).
+- Set q(s(1:N)
+jk ) = q(˜s(1:N)
+jk ) with probability min(1,exp((L(q(˜s(1:N)
+jk )) −L(q(s(1:N)
+jk )))/(1−R{i}))).
+- Compute the ELBO w.r.t. q(J(1:N)
+jk ) as
+L(q(J(1:N)
+jk )) = N
+t=1⟨s(t)
+jk⟩(⟨J(t)
+jk ⟩∂L1/∂⟨K(t)
+jk⟩+ ⟨J(t)
+2
+jk
+⟩∂L1/∂⟨K(t)
+2
+jk
+⟩) −⟨αjk⟩/2 N
+t=2⟨(J(t)
+jk−J(t−1)
+jk )2⟩+ H(q(J(1:N)
+jk )).
+- Sample˜
+αjk∼q(αjk).
+˜
+- Compute q(
+J(1:N)
+jk ) by replacing in (18) x(1:N)
+1:P with˜
+x(1:N)
+1:P and ⟨αjk⟩with R{i}⟨αjk⟩+ (1−R{i})˜αjk.
+˜
+- Compute q(
+J(t)
+˜
+˜
+˜
+jk ) and q(
+J(t)
+J(t−1)
+jk ,
+jk ) for all tvia message passing and further evaluate L(q(
+J(1:N)
+jk )).
+- Set q(J(1:N)
+˜
+jk ) = q(
+J(1:N)
+˜
+jk ) with probability min(1,exp((L(q(
+J(1:N)
+jk )) −L(q(J(1:N)
+jk )))/(1−R{i}))).
+- Update q(αjk) following (19) if q(J(1:N)
+jk ) is updated.
+- Update ⟨K(t)
+j,−j⟩x(t)
+−j= ⟨K(t)
+j,−jk⟩x(t)
+−jk + ⟨K(t)
+jk⟩x(t)
+k and likewise for ⟨K(t)
+k,−k⟩x(t)
+−k, ⟨K(t)
+j,−j⟩˜
+x(t)
+−j, and ⟨K(t)
+k,−k⟩˜
+x(t)
+−k.
+end for
+end for
+- Update q(π1), q(A00), and q(A11) following (15)-(17).
+for j = 1 to P do
+- Compute the ELBO w.r.t. q(κ(1:N)
+j ) as
+L(q(κ(1:N)
+j )) = N
+t=1[⟨κ(t)
+j ⟩/2−⟨exp(κ(t)
+j )⟩x(t)
+2
+j
+/2−x(t)
+j ⟨K(t)
+j,−j⟩x(t)
+−j−⟨exp(−κ(t)
+j )⟩x(t)
+′
+−j
+⟨K−j,jKj,−j⟩x(t)
+−j/2]−⟨β⟩/2 N
+t=2⟨(κ(t)
+j−
+κ(t−1)
+j )2⟩+ H(q(κ(1:N)
+j )).
+- Determine the step size ρvia line search along the direction of the exact gradient.
+- Sample˜
+β∼q(β).
+- Compute q(˜κ(1:N)
+j ) by replacing in (20) x(1:N)
+1:P with˜
+x(1:N)
+1:P and ⟨β⟩with R{i}⟨β⟩+ (1−R{i})
+˜
+β.
+- Set q(κ(1:N)
+j ) = q(˜κ(1:N)
+j ) with probability min(1,exp((L(q(˜κ(1:N)
+j )) −L(q(κ(1:N)
+j )))/(1−R{i}))).
+end for
+- Update q(β).
+- R{i+1}= R{i}−10/Na if iis divisible by 10. Otherwise, R{i+1}= R{i}
+.
+end for
+repeat
+for j = 1 to P do
+for k = j + 1 to P do
+- Compute ⟨K(t)
+j,−jk⟩x(t)
+−jk= ⟨K(t)
+j,−j⟩x(t)
+−j −⟨K(t)
+jk⟩x(t)
+k and ⟨K(t)
+k,−jk⟩x(t)
+−jk= ⟨K(t)
+k,−k⟩x(t)
+−k −⟨K(t)
+jk⟩x(t)
+k.
+- Update q(s(1:N)
+jk ) following (14) and compute q(s(t)
+jk) and q(s(t)
+jk,s(t−1)
+jk ) for all tvia message passing.
+- Update q(J(1:N)
+jk ) following (18) and compute q(J(t)
+jk ) and q(J(t)
+jk ,J(t−1)
+jk ) for all tvia message passing.
+- Update q(αjk) following (19).
+- Update ⟨K(t)
+j,−j⟩x(t)
+−j= ⟨K(t)
+j,−jk⟩x(t)
+−jk + ⟨K(t)
+jk⟩x(t)
+k and likewise for ⟨K(t)
+k,−k⟩x(t)
+−k.
+end for
+end for
+- Update q(π1), q(A00), and q(A11) following (15)-(17).
+for j = 1 to P do
+- Determine the step size ρvia line search along the direction of the exact gradient such that L(q(κ(1:N)
+j )) is maximized.
+- Update q(κ(1:N)
+j ) following (20) and compute q(κ(t)
+j ) and q(κ(t)
+j ,κ(t−1)
+j ) for all tvia message passing.
+end for
+- Update q(β).
+until convergence.
+- Compute ⟨K(t)
+jk⟩= ⟨s(t)
+jk⟩⟨J(t)
+jk ⟩for j ̸= kand for all t, and ⟨K(t)
+jj ⟩= ⟨exp(κ(t)
+j )⟩for all jand t.
+
+--- PAGE 19 ---
+19
+TABLE S.2: Detailed update rules of BASS for inferring graphical models for stationary time series in the frequency domain.
+∂L1
+∂⟨K(ω)
+jk ⟩
+∂L1
+∂⟨K(ω)
+jk ⟩
+∂L1
+∂L1
+∂⟨K(ω)
+jk ⟩=−2f(ω)
+j f(ω)
+k −⟨exp(−κ(ω)
+j )⟩f(ω)
+k ⟨K(ω)
+j,−jk⟩f(ω)
+−jk −⟨exp(−κ(ω)
+k )⟩f(ω)
+j ⟨K(ω)
+k,−jk⟩f(ω)
+−jk. (S.57)
+∂L1
+= −⟨exp(−κ(ω)
+j )⟩f(ω)
+k f(ω)
+k −⟨exp(−κ(ω)
+k )⟩f(ω)
+j f(ω)
+j. (S.58)
+∂⟨K(ω)
+jk K(ω)
+jk ⟩
+s
+ϕ
+V(s(1)
+jk ) = δ(s(1)
+jk = 1)⟨log π1⟩+ δ(s(1)
+jk = 0)⟨log(1−π1)⟩−
+∂L1
+⟨J(1)
+jk ⟩+
+⟨J(1)
+∂L1
+jk ⟩+ 2
+⟨J(1)
+jk J(1)
+∂⟨K(1)
+jk ⟩
+∂⟨K(1)
+jk ⟩
+∂⟨K(1)
+jk ⟩ s(1)
+jk. (S.59)
+jk K(1)
+jk ⟩
+s
+ϕ
+V(s(ω)
+jk ) =−
+∂L1
+⟨J(ω)
+∂L1
+jk ⟩+
+⟨J(ω)
+∂L1
+jk ⟩+ 2
+⟨J(ω)
+jk J(ω)
+∂⟨K(ω)
+jk ⟩
+∂⟨K(ω)
+jk ⟩
+∂⟨K(ω)
+jk ⟩ s(ω)
+jk , ∀ω>1. (S.60)
+jk K(ω)
+jk ⟩
+s
+ϕ
+E(s(ω)
+jk ,s(ω−1)
+jk ) = δ(s(ω−1)
+jk = 0,s(ω)
+jk = 1)⟨log A01⟩+ δ(s(ω−1)
+jk = 0,s(ω)
+jk = 0)⟨log(1−A01)⟩+ δ(s(ω−1)
+jk = 1,s(ω)
+jk = 1)⟨log A11⟩
++ δ(s(ω−1)
+jk = 1,s(ω)
+jk = 0)⟨log(1−A11). (S.61)
+J
+ϕ
+V(J(ω)
+jk ) =
+∂L1
+⟨s(ω)
+∂⟨K(ω)
+jk ⟩−⟨αjk⟩ J(ω)
+jk J(ω)
+∂L1
+jk +
+⟨s(ω)
+jk ⟩J(ω)
+∂L1
+jk +
+⟨s(ω)
+jk ⟩J(ω)
+jk , ∀ω∈{1,N}. (S.62)
+jk K(ω)
+jk ⟩
+J
+ϕ
+V(J(ω)
+jk ) =
+∂L1
+⟨s(ω)
+∂⟨K(ω)
+jk ⟩−2⟨αjk⟩ J(ω)
+jk J(ω)
+jk +
+⟨s(ω)
+jk ⟩J(ω)
+jk +
+⟨s(ω)
+jk ⟩J(ω)
+jk , ∀1 <ω<N. (S.63)
+jk K(ω)
+jk ⟩
+∂⟨K(ω)
+jk ⟩
+∂⟨K(ω)
+jk ⟩
+J
+ϕ
+E(J(ω)
+jk ,J(ω−1)
+jk ) = −⟨αjk⟩J(ω)
+jk J(ω−1)
+jk + J(ω)
+jk J(ω−1)
+jk. (S.64)
+L1
+⟨exp(−κ(ω)
+−j
+j )⟩=−f(ω)
+∗
+⟨K(ω)
+−j,j K(ω)
+j,−j ⟩f(ω)
+−j. (S.65)
+h{i+1}
+t = (1−ρ)h{i}
+t + ρ 1−f(ω)
+j f(ω)
+j ⟨exp(κ(ω)
+j )⟩(1 −⟨κ(ω)
+L1
+j ⟩)−
+⟨exp(−κ(ω)
+j )⟩(1 + ⟨κ(ω)
+⟨exp(−κ(ω)
+j ⟩). (S.66)
+j )⟩
+Ω{i+1}
+t,t = (1−ρ)Ω{i+1}
+t,t + ρ ⟨β⟩+ f(ω)
+j f(ω)
+j ⟨exp(κ(ω)
+L1
+j )⟩−
+⟨exp(−κ(ω)
+⟨exp(−κ(ω)
+j )⟩
+j )⟩ , ω∈{1,N}. (S.67)
+Ω{i+1}
+t,t = (1−ρ)Ω{i+1}
+t,t + ρ 2⟨β⟩+ f(ω)
+j f(ω)
+j ⟨exp(κ(ω)
+L1
+j )⟩−
+⟨exp(−κ(ω)
+⟨exp(−κ(ω)
+j )⟩
+j )⟩, 1 <ω<N. (S.68)
+Ω{i+1}
+t,t−1 = (1−ρ)Ω{i+1}
+t,t−1−ρ⟨β⟩. (S.69)
+q(αjk) = Ga N−1,
+N
+⟨(J(t)
+jk
+t=2
+−J(t−1)
+jk )2⟩. (S.70) q(β) = Ga (N−1)P
+2
+,
+P
+j=1
+N
+t=2⟨(κ(t)
+j−κ(t−1)
+j )2⟩
+2. (S.71)
+a= 1 +
+j k
+q(s(1)
+jk = 1). (S.72) b= 1 +
+j k
+q(s(1)
+jk = 0). (S.73)
+N
+t=2
+q(s(t)
+jk = 0,s(t−1)
+jk = 0). (S.74) d0 = 1 +
+j k
+N
+t=2
+N
+t=2
+q(s(t)
+jk = 1,s(t−1)
+jk = 1). (S.76) d1 = 1 +
+j k
+N
+t=2
+c0 = 1 +
+j k
+c1 = 1 +
+j k
+q(s(t)
+jk = 1,s(t−1)
+jk = 0). (S.75)
+q(s(t)
+jk = 0,s(t−1)
+jk = 1). (S.77)
+APPENDIX C
+DESCRIPTION OF THE AD DATA
+The first data set contains 22 patients with mild cognitive impairment (MCI, a.k.a. pre-dementia) and 38 healthy control
+subjects [6]. The patients complained of the memory problem, and later on, they all developed mild AD (i.e., the first stage
+of AD). The ages of the two groups are 71.9 ±10.2 and 71.7 ±8.3, respectively. We provide some more details in the
+recording setup. Ag/AgCl electrodes (disks of diameter 8mm) were placed on 21 sites according to the 10-20 international
+system, with the reference electrode on the right ear-lobe. EEG was recorded with Biotop 6R12 (NEC San-ei, Tokyo, Japan)
+at a sampling rate of 200Hz.
+The second data set consists of 17 patients with mild AD and 24 control subjects [7]. The ages of the two groups
+are 77.6 ±10.0 and 69.4 ±11.5, respectively. The patient group underwent full battery of cognitive tests (Mini Mental
+State Examination, Rey Auditory Verbal Learning Test, Benton Visual Retention Test, and memory recall tests). The EEG
+time series were recorded using 21 electrodes positioned according to Maudsley system, similar to the 10-20 international
+system, at a sampling frequency of 128 Hz.
+REFERENCES
+[1] C. Zhang, J. Butepage, H. Kjellstr¨om, and S. Mandt, “Advances in variational inference,” IEEE transactions on pattern analysis and machine
+intelligence, 41(8), 2008-2026, 2019.
+[2] M. D Hoffman, D. M Blei, C. Wang, and J. W. Paisley, “Stochastic variational inference,” Journal of Machine Learning Research, vol. 14, no. 1, pp.
+1303-1347, 2013.
+[3] A. Honkela, T. Raiko, M. Kuusela, M. Tornio, and J. Karhunen “Approximate Riemannian conjugate gradient learning for fixed-form
+variational Bayes,” Journal of Machine Learning Research, vol. 11, pp. 3235-3268, 2010.
+
+--- PAGE 20 ---
+20
+[4] M. E. Khan, R. Babanezhad, W. Lin, M. Schmidt, and M. Sugiyama, “Faster stochastic variational inference using Proximal-Gradient methods
+with general divergence functions,” In Proceedings of the Thirty-Second Conference on Uncertainty in Artificial Intelligence, pp. 319-328, 2016.
+[5] R. Salakhutdinov, S. Roweis, and Z. Ghahramani, “On the convergence of bound optimization algorithms,” In Proceedings of the Nineteenth
+conference on Uncertainty in Artificial Intelligence, pp. 509-516, 2002.
+[6] J. Dauwels, F. Vialatte, T. Musha, and A. Cichocki, “A comparative study of synchrony measures for the early diagnosis of Alzheimer’s disease
+based on EEG,” NeuroImage, vol. 49, pp. 668-693, 2010.
+[7] G. Henderson, E. Ifeachor, N. Hudson, C. Goh, N. Outram, S. Wimalaratna, C. Del Percio, and F. Vecchio, “Development and assessment of
+methods for detecting dementia using the human electroencephalogram,” IEEE Trans. Biom. Eng, vol. 53, pp. 1557-1568, 2006.
