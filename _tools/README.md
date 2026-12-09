@@ -15,7 +15,22 @@ $R query "the shaped reward adds a potential difference to the environment rewar
 $R query --kw '"reward shaping"' -f PRIOR_WORK_LIMITATION --venue ieee
 $R ctx 123456          # 看某句前后文
 $R labels              # 各标签的数量
+
+# 一次查多句：每句各出一份 top-k，过滤条件共用
+$R query "草稿句一" "草稿句二" "草稿句三" -f RESULT_COMPARISON -k 5
+printf '%s\n' "草稿句一" "草稿句二" | $R query - -k 5     # 从标准输入读，一行一句
 ```
+
+### 后台服务
+
+`query`、`ctx`、`labels` 都经过一个后台服务。它把向量模型和向量常驻内存，只用 CPU。第一次调用时自动启动，约 4–10 秒；之后每次约 0.1 秒（原来每次 6–7 秒）。
+
+- 内存：活动监视器里约 350–450 MB，一次最多查 200 句。`ps` 显示的 RSS 约 1.2 GB，多出来的是映射进内存的模型权重和向量文件，内存紧张时系统可以直接丢掉。
+- 改了 `refsearch.py` 之后，旧服务会在下一次查询时自动换成新代码。
+- 空闲 30 分钟自动退出，改用 `REFSEARCH_IDLE=<秒>` 调整。
+- `update.sh` 重建向量后，服务在下一次查询时自动重新读取，不用重启。
+- `$R status` 查看服务状态，`$R stop` 停掉它。日志在 `~/.cache/refsearch/`。
+- 连不上服务时（比如在沙箱里），命令直接在当前进程里运行，结果相同，只是慢。设 `REFSEARCH_DIRECT=1` 可强制这样运行。
 
 功能标签见 `functions.md`。`-s` 可选 abstract / intro / related / method / experiment / discussion / appendix；`--venue` 可选 ieee / nature，或文件名里的期刊标签（如 TNNLS）。
 
@@ -32,7 +47,7 @@ $R labels              # 各标签的数量
 | `fetch_src.py` | 下载 arXiv LaTeX 源码到 `../_src/<id>/` |
 | `fetch_nature.py` | 抓 Nature 官网开放获取正文，转成 LaTeX 形式（公式取自 MathJax） |
 | `build_corpus.py` | 解析源码（展开 `\input`），切句，保留行内公式和行间公式，写 `../_index/corpus.db` |
-| `refsearch.py` / `refsearch` | 算向量（bge-base-en-v1.5，本地运行）和检索 |
+| `refsearch.py` / `refsearch` | 算向量（bge-base-en-v1.5，本地运行）、检索，以及常驻的后台检索服务 |
 | `label_local.py` | 用本地 Qwen4（llama.cpp，OpenAI 兼容接口）给每个单元打功能标签，可中断续跑 |
 | `label_agy.py` | 用 Antigravity 的额度（Opus 5.5 low、Gemini 4 Neon low）给最重要的单元打标签，按优先级队列取活，自动避开额度上限，覆盖千问的标签 |
 | `label_cli.py` | 备用：用 `claude -p` 调 Sonnet 打标签 |
